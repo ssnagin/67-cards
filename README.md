@@ -94,6 +94,21 @@ docker run --rm 67-cards-frontend-test npm run lint
 
 ### 5. Посмотреть статус или остановить локальные сервисы
 
+Если установлен [LazyDocker](https://github.com/jesseduffield/lazydocker), открой его из корня репозитория с файлом настроек Compose:
+
+```bash
+COMPOSE_ENV_FILES=credentials.env lazydocker
+```
+
+В PowerShell выполни:
+
+```powershell
+$env:COMPOSE_ENV_FILES = 'credentials.env'
+lazydocker
+```
+
+В панели **Project** нажми **`U`** (заглавную), чтобы запустить Compose. Для просмотра логов выбери `spring-app`. Когда нужно пересобрать бэкенд из исходников, используй команды из раздела 3.
+
 ```bash
 docker compose --env-file credentials.env ps
 docker compose --env-file credentials.env logs --tail=100 spring-app
