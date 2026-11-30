@@ -44,6 +44,8 @@ public class CardService {
         card.setBack(changes.getBack());
         // Older clients omit position; preserve the established order.
         if (changes.getPosition() != null) card.setPosition(changes.getPosition());
+        // Старые клиенты не передают глубину и не должны сбрасывать вложенность.
+        if (changes.getDepth() != null) card.setDepth(changes.getDepth());
         return cardRepository.save(card);
     }
 

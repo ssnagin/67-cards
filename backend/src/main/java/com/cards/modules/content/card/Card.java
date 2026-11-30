@@ -5,6 +5,9 @@ import org.springframework.data.annotation.TypeAlias;
 import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -25,4 +28,8 @@ public class Card {
     private CardSide back;
     // Старые карточки могут не иметь позиции до первого сохранения порядка.
     private Integer position;
+    // Отсутствующая глубина старых карточек соответствует корневому уровню (0).
+    @Min(0)
+    @Max(64)
+    private Integer depth;
 }

@@ -16,6 +16,7 @@ export type Card = {
   id: string
   deckId: string
   position?: number | null
+  depth?: number | null
   front: CardSide
   back: CardSide
 }

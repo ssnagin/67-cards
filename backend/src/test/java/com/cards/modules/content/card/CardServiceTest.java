@@ -63,6 +63,30 @@ class CardServiceTest {
     }
 
     @Test
+    void updateSavesDepthIncludingRootLevel() {
+        Card existing = card("deck-1", "card-1");
+        existing.setDepth(1);
+        when(cardRepository.findById("card-1")).thenReturn(Optional.of(existing));
+        when(cardRepository.save(existing)).thenReturn(existing);
+
+        Card changes = new Card();
+        changes.setDepth(3);
+        assertEquals(3, cardService.update("deck-1", "card-1", 42L, changes).getDepth());
+        changes.setDepth(0);
+        assertEquals(0, cardService.update("deck-1", "card-1", 42L, changes).getDepth());
+    }
+
+    @Test
+    void updateWithoutDepthPreservesExistingDepth() {
+        Card existing = card("deck-1", "card-1");
+        existing.setDepth(2);
+        when(cardRepository.findById("card-1")).thenReturn(Optional.of(existing));
+        when(cardRepository.save(existing)).thenReturn(existing);
+
+        assertEquals(2, cardService.update("deck-1", "card-1", 42L, new Card()).getDepth());
+    }
+
+    @Test
     void updateRejectsCardFromAnotherDeck() {
         when(cardRepository.findById("card-1")).thenReturn(Optional.of(card("deck-2", "card-1")));
 

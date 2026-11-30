@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.cards.commons.security.CurrentUserId;
 
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 
 @RestController
@@ -25,7 +26,7 @@ public class CardController {
     private final CurrentUserId currentUserService;
 
     @PostMapping
-    public ResponseEntity<Card> create(@PathVariable String deckId, @RequestBody Card card) {
+    public ResponseEntity<Card> create(@PathVariable String deckId, @Valid @RequestBody Card card) {
         Card saved = cardService.create(deckId, currentUserService.getCurrentUserId(), card);
         return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
@@ -41,7 +42,7 @@ public class CardController {
     }
 
     @PutMapping("/{cardId}")
-    public Card update(@PathVariable String deckId, @PathVariable String cardId, @RequestBody Card changes) {
+    public Card update(@PathVariable String deckId, @PathVariable String cardId, @Valid @RequestBody Card changes) {
         return cardService.update(deckId, cardId, currentUserService.getCurrentUserId(), changes);
     }
 
