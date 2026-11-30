@@ -21,6 +21,8 @@ export const apiEndpoints = {
         } as EndpointConfig<undefined, UserResponse>
     },
     decks: {
+        get: (id: string) => ({ path: `/api/decks/${id}`, method: 'GET' } as EndpointConfig<undefined, Deck>),
+        update: (id: string) => ({ path: `/api/decks/${id}/title`, method: 'PATCH' } as EndpointConfig<{ title: string }, Deck>),
         list: {
             path: '/api/decks',
             method: 'GET'

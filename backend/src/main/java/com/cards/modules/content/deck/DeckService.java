@@ -48,6 +48,13 @@ public class DeckService {
         return deckRepository.save(deck);
     }
 
+    public Deck rename(String deckId, Long userId, String title) {
+        Deck deck = accessService.getDeckForWrite(deckId, userId);
+        deck.setTitle(title);
+        deck.setUpdatedAt(Instant.now());
+        return deckRepository.save(deck);
+    }
+
     public void delete(String deckId, Long userId) {
         accessService.getDeckForWrite(deckId, userId);
         cardRepository.deleteByDeckId(deckId);

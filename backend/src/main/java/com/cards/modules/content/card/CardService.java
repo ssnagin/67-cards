@@ -1,6 +1,7 @@
 package com.cards.modules.content.card;
 
 import java.util.List;
+import java.util.Comparator;
 
 import org.springframework.stereotype.Service;
 
@@ -25,7 +26,10 @@ public class CardService {
 
     public List<Card> list(String deckId, Long userId) {
         accessService.getDeckForRead(deckId, userId);
-        return cardRepository.findByDeckId(deckId);
+        // Стабильная сортировка сохраняет исходный порядок карточек без позиции.
+        return cardRepository.findByDeckId(deckId).stream()
+            .sorted(Comparator.comparing(Card::getPosition, Comparator.nullsLast(Comparator.naturalOrder())))
+            .toList();
     }
 
     public Card get(String deckId, String cardId, Long userId) {
@@ -38,6 +42,8 @@ public class CardService {
         Card card = getOwnedCard(deckId, cardId);
         card.setFront(changes.getFront());
         card.setBack(changes.getBack());
+        // Older clients omit position; preserve the established order.
+        if (changes.getPosition() != null) card.setPosition(changes.getPosition());
         return cardRepository.save(card);
     }
 

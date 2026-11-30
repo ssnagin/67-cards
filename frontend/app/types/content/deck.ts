@@ -2,6 +2,7 @@
 // { content: Deck[], totalElements, ... } — для списка используем поле content.
 export type Deck = {
   id: string
+  ownerId: number
   title: string
   description: string | null
   isPublic: boolean

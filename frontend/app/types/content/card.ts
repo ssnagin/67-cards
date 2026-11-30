@@ -15,6 +15,7 @@ export type CardSide = {
 export type Card = {
   id: string
   deckId: string
+  position?: number | null
   front: CardSide
   back: CardSide
 }

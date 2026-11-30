@@ -7,6 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -44,6 +45,11 @@ public class DeckController {
     @PutMapping("/{deckId}")
     public Deck update(@PathVariable String deckId, @Valid @RequestBody UpdateDeckRequest request) {
         return deckService.update(deckId, currentUserService.getCurrentUserId(), request);
+    }
+
+    @PatchMapping("/{deckId}/title")
+    public Deck rename(@PathVariable String deckId, @Valid @RequestBody RenameDeckRequest request) {
+        return deckService.rename(deckId, currentUserService.getCurrentUserId(), request.title());
     }
 
     @DeleteMapping("/{deckId}")

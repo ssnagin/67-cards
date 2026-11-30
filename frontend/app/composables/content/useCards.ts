@@ -9,52 +9,45 @@ export function useCards(deckId: string) {
   const error = ref('')
 
   async function list() {
+    error.value = ''
     pending.value = true
-    try{
+    try {
       cards.value = await api.request(apiEndpoints.cards(deckId).list)
-    }catch {
+    } catch (cause) {
       error.value = 'Не удалось загрузить карточки.'
+      throw cause
     } finally {
       pending.value = false
     }
-
   }
 
   async function create(card: Card) {
-    pending.value = true
-    try{
-      const cardn = await api.request(apiEndpoints.cards(deckId).create , {body: card})
-      return cardn
-
-
-  }catch {
+    error.value = ''
+    try {
+      return await api.request(apiEndpoints.cards(deckId).create, { body: card })
+    } catch (cause) {
       error.value = 'Не удалось создать карточку.'
-    } finally {
-      pending.value = false
+      throw cause
     }
-
   }
 
   async function update(cardId: string, card: Card) {
-    pending.value = true
-    try{
-      const updated = await api.request(apiEndpoints.cards(deckId).update(cardId), {body:card})
-      return updated
-    }catch {
+    error.value = ''
+    try {
+      return await api.request(apiEndpoints.cards(deckId).update(cardId), { body: card })
+    } catch (cause) {
       error.value = 'Не удалось обновить карточку.'
-    } finally {
-      pending.value = false
+      throw cause
     }
   }
 
   async function remove(cardId: string) {
-    pending.value = true
-    try{
+    error.value = ''
+    try {
       await api.request(apiEndpoints.cards(deckId).delete(cardId))
-    }catch {
+    } catch (cause) {
       error.value = 'Не удалось удалить карточку.'
-    } finally {
-      pending.value = false
+      throw cause
     }
   }
 
