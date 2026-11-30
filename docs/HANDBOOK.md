@@ -401,7 +401,7 @@ sequenceDiagram
 
 | Хранилище | Коллекция/таблица | Модель | Комментарий |
 |---|---|---|---|
-| PostgreSQL | `users` | `com.cards.modules.accounts.persistence.Users` | `id` (IDENTITY), `email` unique, `password_hash`, `role`, `created_at`. Схема создаётся Hibernate (`ddl-auto=update`), Flyway нет. |
+| PostgreSQL | `users` | `com.cards.modules.accounts.persistence.Users` | `id` (IDENTITY), `email` unique, `password_hash`, `role`, `created_at`. Схемой управляет Flyway, Hibernate проверяет её при запуске. |
 | MongoDB | `decks` | `com.cards.modules.content.deck.Deck` | `id` (ObjectId-строка), `ownerId` (Long из Postgres), `title`, `description`, `isPublic`, `createdAt`, `updatedAt`. Индекс по `ownerId`. |
 | MongoDB | `cards` | `com.cards.modules.content.card.Card` | `id`, `deckId` (индекс), `front`, `back`. |
 | Redis | — | — | контейнер поднят, зависимости в Gradle закомментированы |
@@ -718,7 +718,7 @@ CRUD через HTTP с PostgreSQL и MongoDB, сохранение обеих �
 | Маршрут | Файл | Состояние |
 |---|---|---|
 | `/` | `pages/index.vue` | дашборд: шапка, приветствие, «недавние» (пустое), «мои коллекции» ← `GET /api/decks` |
-| `/auth/login` | `pages/auth/login.vue` → `AuthForm mode="login"` | форма входа по макету (почта + пароль, Turnstile-заглушка) |
+| `/auth/login` | `pages/auth/login.vue` → `AuthForm mode="login"` | вход по почте и паролю |
 | `/auth/register` | `pages/auth/register.vue` → `AuthForm mode="register"` | форма регистрации (имя, почта, пароль 8–72); после — авто-вход |
 | `/user/profile` | `pages/user/profile.vue` | пустая разметка |
 
@@ -907,17 +907,16 @@ Spring **не читает** `backend/.env` — переменные надо п
 
 ## 15. CI/CD и деплой
 
-Два независимых workflow, оба реагируют на пуш в `main`:
+Два независимых workflow с разными условиями запуска.
 
 | Файл | Что делает |
 |---|---|
-| `.github/workflows/backend.yml` | создаёт `credentials.env` из секретов, ставит JDK 25, `./gradlew clean build`, копирует `app.jar` + compose + Dockerfile на сервер по SSH, `docker compose down` → `up -d --build`, чистит образы |
+| `.github/workflows/backend.yml` | ручной запуск из `main` в окружении `production`. Проверяет секреты и Compose, запускает Gradle, передаёт исходники и конфигурацию, собирает образ до обновления контейнеров |
 | `.github/workflows/github_pages.yml` | Node 24, `npm ci`, `npm run lint`, `npm run generate` с `apiBase=https://backend-ssnagin.ssngn.ru`, выкладка `frontend/.output/public` на GitHub Pages |
 
 Следствия, которые важно помнить:
 
-- **Пуш в `main` = выкладка.** Плана «сначала проверить, потом релизить» пока нет; PLAN.md требует
-  разделить это в 67C-14. Работайте в `dev`/ветках, `main` — релизная.
+- Бэкенд выкладывается вручную. GitHub Pages по-прежнему обновляется при пуше в `main`.
 - Frontend на Pages — статика; фронт всегда ходит на живой бэкенд по `apiBase`.
 - Backend публикуется только на `127.0.0.1:16768`; внешний доступ — через reverse proxy на хосте
   (HTTPS/WSS, NF.2.5).
@@ -946,7 +945,7 @@ Spring **не читает** `backend/.env` — переменные надо п
 | Шесть механик | 🔴 нет | |
 | Динамический баланс | 🔴 нет | |
 | Redis (кэш сессий) | 🔴 нет | контейнер есть, кода нет |
-| Миграции Flyway | 🔴 нет | `ddl-auto=update` |
+| Миграции Flyway | 🟡 настроены | V1 создаёт схему, V2 заполняет `username`; Hibernate использует `ddl-auto=validate` |
 | Изображения/файлы | 🔴 нет | |
 | Резервное копирование | 🔴 нет | |
 | Тесты | 🟢 Юнит-тесты, HTTP-тесты и интеграционные тесты | Регистрация, профиль, права доступа, колоды и карточки (§11.1–§11.4). |
@@ -1051,9 +1050,7 @@ Gradle и CI не формируют отчёт о покрытии.
 
 ### 19.2. High — ломает поддерживаемость или требования
 
-1. **Нет миграций.** `spring.jpa.hibernate.ddl-auto=update` меняет схему «как получится»; карточка
-   67C-08 требует Flyway. На хосте Raspberry Pi 5 это ещё и риск молчаливой потери типа или индекса
-   при обновлении зависимостей.
+1. **Добавлены миграции Flyway.** V2 заполняет отсутствующие имена значением `Пользователь <id>` и устанавливает `NOT NULL`. Откат к версии приложения до появления поля `username` потребует отдельной миграции, поскольку та версия не заполняет поле при регистрации.
 2. **Redis объявлен, но не используется.** В `application.properties` есть `spring.data.redis.*` и
    целый блок `app.replication.*` (master + две реплики), при этом зависимость `spring-boot-starter-data-redis`
    закомментирована, а в коде нет ни одного обращения. Мёртвая конфигурация вводит в заблуждение:

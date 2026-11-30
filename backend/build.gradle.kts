@@ -40,6 +40,8 @@ dependencies {
 
  //   JPA (postgres)
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
+    runtimeOnly("org.flywaydb:flyway-database-postgresql")
     runtimeOnly("org.postgresql:postgresql")
 
     // Validation (RegisterRequest/LoginRequest)

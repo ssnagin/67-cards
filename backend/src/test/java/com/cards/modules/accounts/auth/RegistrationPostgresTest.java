@@ -6,10 +6,12 @@ import com.cards.modules.accounts.persistence.Role;
 import com.cards.modules.accounts.persistence.UserRepository;
 import com.cards.modules.accounts.persistence.Users;
 import org.assertj.core.api.ObjectAssert;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
 import org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.persistence.autoconfigure.EntityScan;
@@ -38,6 +40,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.sql.DriverManager;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -54,7 +57,6 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppC
 
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(classes = RegistrationPostgresTest.Context.class, properties = {
-    "spring.jpa.hibernate.ddl-auto=create-drop",
     "logging.file.name="
 })
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
@@ -73,10 +75,49 @@ class RegistrationPostgresTest {
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry properties) {
-        properties.add("spring.datasource.url", () ->
-            "jdbc:postgresql://%s:%d/%s".formatted(POSTGRES.getHost(), POSTGRES.getMappedPort(5432), DATABASE));
+        properties.add("spring.datasource.url", RegistrationPostgresTest::databaseUrl);
         properties.add("spring.datasource.username", () -> DATABASE);
         properties.add("spring.datasource.password", () -> DATABASE);
+    }
+
+    private static String databaseUrl() {
+        return "jdbc:postgresql://%s:%d/%s".formatted(POSTGRES.getHost(), POSTGRES.getMappedPort(5432), DATABASE);
+    }
+
+    @Test
+    void backfillsLegacyAccountsWithoutChangingExistingNamesOrCredentials() throws Exception {
+        try (var connection = DriverManager.getConnection(databaseUrl(), DATABASE, DATABASE);
+             var statement = connection.createStatement()) {
+            statement.execute("CREATE SCHEMA legacy");
+            statement.execute("SET search_path TO legacy");
+            statement.execute("""
+                CREATE TABLE users (id bigint PRIMARY KEY, email varchar(255), password_hash varchar(255))
+                """);
+            statement.execute("""
+                INSERT INTO users VALUES (1, 'legacy@example.test', 'legacy-hash')
+                """);
+
+            Flyway flyway = Flyway.configure()
+                .dataSource(databaseUrl(), DATABASE, DATABASE)
+                .schemas("legacy")
+                .baselineOnMigrate(true)
+                .baselineVersion("1")
+                .load();
+
+            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+            try (var row = statement.executeQuery("SELECT * FROM users WHERE id = 1")) {
+                assertThat(row.next()).isTrue();
+                assertThat(row.getString("email")).isEqualTo("legacy@example.test");
+                assertThat(row.getString("password_hash")).isEqualTo("legacy-hash");
+                assertThat(row.getString("username")).isEqualTo("Пользователь 1");
+            }
+            statement.execute("UPDATE users SET username = 'Моё имя' WHERE id = 1");
+            assertThat(flyway.migrate().migrationsExecuted).isZero();
+            try (var row = statement.executeQuery("SELECT username FROM users WHERE id = 1")) {
+                assertThat(row.next()).isTrue();
+                assertThat(row.getString("username")).isEqualTo("Моё имя");
+            }
+        }
     }
 
     @Configuration(proxyBeanMethods = false)
@@ -87,6 +128,7 @@ class RegistrationPostgresTest {
     })
     @ImportAutoConfiguration({
         DataSourceAutoConfiguration.class,
+        FlywayAutoConfiguration.class,
         HibernateJpaAutoConfiguration.class,
         TransactionAutoConfiguration.class
     })

@@ -72,19 +72,12 @@ async function submit() {
           </div>
 
           <div class="mb-5">
-            <label for="auth-email" class="mb-2.5 block text-[14px] font-medium text-content">{{ isRegistration ? 'Почта' : 'Логин или почта' }}</label>
-            <BaseInput id="auth-email" v-model="email" name="email" type="email" autocomplete="email" :placeholder="isRegistration ? 'anton@example.com' : 'anton_s или anton@example.com'" required maxlength="254" :readonly="registered" />
+            <label for="auth-email" class="mb-2.5 block text-[14px] font-medium text-content">Почта</label>
+            <BaseInput id="auth-email" v-model="email" name="email" type="email" autocomplete="email" placeholder="anton@example.com" required maxlength="254" :readonly="registered" />
           </div>
 
           <div class="mb-5">
-            <div class="mb-2.5 flex items-center justify-between">
-              <label for="auth-password" class="block text-[14px] font-medium text-content">Пароль</label>
-              <NuxtLink
-                v-if="!isRegistration"
-                to="/auth/login"
-                class="text-[14px] font-medium text-link hover:text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus"
-              >Забыли пароль?</NuxtLink>
-            </div>
+            <label for="auth-password" class="mb-2.5 block text-[14px] font-medium text-content">Пароль</label>
             <BaseInput id="auth-password" v-model="password" name="password" :type="showPassword ? 'text' : 'password'" :autocomplete="isRegistration ? 'new-password' : 'current-password'" :placeholder="isRegistration ? 'Придумайте пароль' : ''" required minlength="8" maxlength="72">
               <template #trailing>
                 <button type="button" class="grid h-11 w-11 place-items-center text-muted hover:text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" :aria-label="showPassword ? 'Скрыть пароль' : 'Показать пароль'" @click="showPassword = !showPassword">
@@ -93,19 +86,6 @@ async function submit() {
               </template>
             </BaseInput>
             <p v-if="isRegistration" id="password-hint" class="mt-2 text-[14px] text-muted">От 8 до 72 символов</p>
-          </div>
-
-          <!-- Заглушка-плейсхолдер Cloudflare Turnstile (визуально по макету; интеграция не подключена). -->
-          <div
-            v-if="!isRegistration"
-            class="mx-auto mb-5 flex h-[65px] w-[300px] items-center gap-3.5 rounded-control bg-raised px-4"
-            title="Cloudflare Turnstile — заглушка, интеграция не подключена"
-          >
-            <span class="grid h-6 w-6 place-items-center rounded-control bg-canvas text-muted"><AppIcon name="check" :size="14" /></span>
-            <span class="text-[14px] leading-tight">
-              <span class="block font-medium text-content">Подтвердите, что вы человек</span>
-              <span class="block text-muted">Cloudflare Turnstile</span>
-            </span>
           </div>
 
           <p v-if="error" class="mb-5 break-words text-[14px] text-danger" role="alert"><span aria-hidden="true">⚠ </span>{{ error }}</p>
