@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import AppIcon from '~/components/base/AppIcon.vue'
-import BrandLogo from '~/components/brand/BrandLogo.vue'
+import EditorChrome from '~/components/content/EditorChrome.vue'
+import InlineDocument from '~/components/content/InlineDocument.vue'
 import DeckTitleEditor from '~/components/content/DeckTitleEditor.vue'
 import DeckTraining from '~/components/content/DeckTraining.vue'
 import CardTableEditor from '~/components/content/CardTableEditor.vue'
@@ -8,7 +8,7 @@ import { useApi } from '~/composables/api/useApi'
 import { useCards } from '~/composables/content/useCards'
 import { apiEndpoints } from '~/utils/apiEndpoints'
 import { parseCardLine } from '~/utils/content/notebook.mjs'
-import { parseOutline, outlineCard, cardKey, ANSWER_MARK } from '~/utils/content/outline.mjs'
+import { parseOutline, outlineCard, cardKey, ANSWER_MARK, repairOutlineDeletion } from '~/utils/content/outline.mjs'
 import { setTable } from '~/utils/content/tables.mjs'
 import type { Card, CardSide } from '~/types/content/card'
 import type { Deck } from '~/types/content/deck'
@@ -25,6 +25,8 @@ const saving = ref(false)
 const failure = ref('')
 const help = ref(false)
 const training = ref(false)
+const documentView = ref(false)
+const titleStatus = ref<'saved' | 'saving' | 'error' | 'dirty'>('saved')
 const trainingCards = ref<Card[]>([])
 const editor = ref<HTMLTextAreaElement | null>(null)
 const cursorLine = ref(0)
@@ -35,7 +37,23 @@ const tableRows = ref<string[][]>([['', ''], ['', '']])
 const tableBusy = ref(false)
 const tableError = ref('')
 const actionError = ref('')
+const toast = ref('')
+const pendingClear = ref(false)
+let toastTimer: ReturnType<typeof setTimeout> | undefined
+function showToast(message: string) {
+  if (!message) return
+  toast.value = message
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => { toast.value = '' }, 5000)
+}
+watch(failure, showToast)
+watch(actionError, showToast)
+watch(tableError, showToast)
+const titleEditor = ref<{ retry: () => void } | null>(null)
+
 let timer: ReturnType<typeof setTimeout> | undefined
+let beforeInput: string | null = null
+let beforeSelection: { start: number; end: number } | undefined
 let savedText = ''
 const persisted = shallowRef<Card[]>([])
 const sideText = (side?: CardSide) => side?.blocks?.find(block => block?.type === 'text')?.content ?? ''
@@ -58,7 +76,7 @@ const unsupported = computed(() => persisted.value.some(card => [card.front, car
   const blocks = side?.blocks ?? []
   return blocks.filter(block => block?.type === 'text').length > 1 || blocks.some(block => !block || (block.type !== 'text' && block.type !== 'table') || (block.type === 'text' && /[\r\n]/.test(block.content ?? '')))
 }) || (!sideText(card.front).trim() && !!sideText(card.back).trim()) || ((!sideText(card.front).trim() && !sideText(card.back).trim()) && [card.front, card.back].some(side => (side?.blocks ?? []).some(block => block?.type === 'table'))) || ((card.back?.blocks ?? []).some(block => block && (block.type !== 'text' || Boolean(block.content))) && /->|→/.test(sideText(card.front))) || sideText(card.front).startsWith('↳ ') || sideText(card.front).startsWith(ANSWER_MARK) || sideText(card.front).startsWith('\t') || (card.depth ?? 0) < 0 || (card.depth ?? 0) > 64))
-const status = computed(() => failure.value ? 'Не удалось сохранить' : saving.value || text.value !== savedText ? 'Сохраняем…' : 'Сохранено')
+const status = computed(() => failure.value || tableError.value || titleStatus.value === 'error' ? 'Не удалось сохранить' : saving.value || tableBusy.value || titleStatus.value !== 'saved' || text.value !== savedText ? 'Сохраняем…' : tableCard.value ? 'Изменения таблицы не сохранены' : 'Сохранено')
 function sideWithText(side: CardSide | undefined, value: string): CardSide {
   const blocks = [...(side?.blocks ?? [])]
   const i = blocks.findIndex(block => block?.type === 'text')
@@ -67,6 +85,7 @@ function sideWithText(side: CardSide | undefined, value: string): CardSide {
   return { ...side, blocks }
 }
 function schedule() {
+  pendingClear.value = false
   failure.value = ''
   clearTimeout(timer)
   timer = setTimeout(() => void save(), 900)
@@ -96,9 +115,11 @@ async function save() {
     const key = keyFor(card)
     const duplicate = available.filter(item => keyFor(item) === key).length > 1
     const hasTable = [card.front, card.back].some(side => (side?.blocks ?? []).some(block => block?.type === 'table'))
-    return duplicate && hasTable && (!lines[index] || cardKey(lines[index]!.front, lines[index]!.back) !== key || lines[index]!.depth !== (card.depth ?? 0))
+    const originalCount = available.filter(item => keyFor(item) === key).length
+    const newCount = lines.filter(item => cardKey(item.front, item.back) === key).length
+    return duplicate && hasTable && (originalCount !== newCount || !lines[index] || cardKey(lines[index]!.front, lines[index]!.back) !== key || lines[index]!.depth !== (card.depth ?? 0))
   })
-  if (risky) {
+  if (risky && lines.length !== 0) {
     failure.value = 'Нельзя однозначно сопоставить одинаковые карточки с таблицами. Измените их по отдельности.'
     saving.value = false
     return
@@ -126,7 +147,8 @@ async function save() {
     if (index >= 0) matched[i] = available.splice(index, 1)[0]
   }
   const changedCount = matched.filter(item => !item).length
-  if (available.length && changedCount && (available.length !== changedCount || changedCount > 1)) {
+  const unmatchedTables = available.some(card => [card.front, card.back].some(side => (side?.blocks ?? []).some(block => block?.type === 'table')))
+  if (unmatchedTables && available.length && changedCount && (available.length !== changedCount || changedCount > 1)) {
     failure.value = 'Не удалось однозначно сопоставить изменённые строки. Отмените изменение и внесите его по частям.'
     saving.value = false
     return
@@ -151,23 +173,65 @@ async function save() {
       }
     }
     for (const old of available) {
-      await remove(old.id)
+      await removeExisting(old.id)
       persisted.value = persisted.value.filter(card => card.id !== old.id)
     }
     savedText = sent
+    if (!lines.length) documentView.value = false
   } catch (cause) {
+    // Requests before the failure may already have changed the server snapshot.
+    savedText = [...persisted.value].sort((a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER)).map(lineOf).join('\n')
     failure.value = cause instanceof Error && cause.message === 'ambiguous saved question'
       ? 'В сохранённом вопросе есть стрелка. Изменение этой карточки пока недоступно.'
       : 'Изменения не сохранены. Проверьте соединение и повторите попытку.'
   } finally {
     saving.value = false
     if (!failure.value && text.value !== savedText) schedule()
+    else if (!failure.value && !tableCard.value && document.activeElement !== editor.value && persisted.value.some(card => [card.front, card.back].some(side => (side?.blocks ?? []).some(block => block?.type === 'table')))) documentView.value = true
   }
 }
+// A missing card already satisfies deletion after a lost response.
+async function removeExisting(id: string) {
+  try { await remove(id) } catch (cause) {
+    const error = cause as { statusCode?: number; response?: { status?: number } }
+    if (error.statusCode !== 404 && error.response?.status !== 404) throw cause
+  }
+}
+async function clearDocument() {
+  if (!canEdit.value || saving.value || tableCard.value) return
+  clearTimeout(timer)
+  pendingClear.value = true
+  saving.value = true
+  failure.value = ''
+  try {
+    for (const card of [...persisted.value]) {
+      await removeExisting(card.id)
+      persisted.value = persisted.value.filter(item => item.id !== card.id)
+    }
+    text.value = ''
+    savedText = ''
+    documentView.value = false
+    pendingClear.value = false
+    await nextTick()
+    editor.value?.focus()
+    resizeEditor()
+  } catch {
+    // Confirmed deletions stay reflected locally; retry continues with remaining ids.
+    text.value = [...persisted.value].sort((a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER)).map(lineOf).join('\n')
+    savedText = text.value
+    failure.value = 'Не удалось удалить все карточки. Повторите попытку.'
+  } finally { saving.value = false }
+}
+function retryFailure() {
+  if (titleStatus.value === 'error') { titleEditor.value?.retry(); return }
+  if (tableError.value && tableCard.value) { void saveTable(); return }
+  if (pendingClear.value) void clearDocument()
+  else void save()
+}
 async function openTraining() {
-  if (saving.value || tableCard.value) return
+  if (saving.value || tableCard.value || titleStatus.value !== 'saved') return
   if (canEdit.value && !unsupported.value && text.value !== savedText) await save()
-  if (failure.value || (!unsupported.value && text.value !== savedText)) return
+  if (failure.value || titleStatus.value !== 'saved' || tableCard.value || (!unsupported.value && text.value !== savedText)) return
   // Training uses a stable, server-confirmed snapshot, including older typed arrows.
   trainingCards.value = [...persisted.value]
     .sort((a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER))
@@ -180,6 +244,31 @@ async function openTraining() {
     })
   training.value = true
 }
+async function editorBlur() {
+  await save()
+  if (!failure.value && text.value === savedText && persisted.value.some(card => [card.front, card.back].some(side => (side?.blocks ?? []).some(block => block?.type === 'table')))) {
+    if (document.activeElement !== editor.value && !tableCard.value) documentView.value = true
+  }
+}
+function captureBeforeInput(event: Event) {
+  const element = event.target as HTMLTextAreaElement
+  beforeInput = element.value
+  beforeSelection = { start: element.selectionStart, end: element.selectionEnd }
+}
+function handleEditorInput(event: Event) {
+  const element = event.target as HTMLTextAreaElement
+  const caret = element.selectionStart
+  const repaired = beforeInput === null ? element.value : repairOutlineDeletion(beforeInput, element.value, beforeSelection)
+  beforeInput = null
+  beforeSelection = undefined
+  if (repaired !== element.value) {
+    const offset = element.value.length - repaired.length
+    element.value = repaired
+    element.setSelectionRange(Math.max(0, caret - offset), Math.max(0, caret - offset))
+  }
+  text.value = repaired
+  schedule(); rememberCursor(); resizeEditor()
+}
 function rememberCursor() {
   const element = editor.value
   if (element) cursorLine.value = element.value.slice(0, element.selectionStart).split('\n').length - 1
@@ -189,6 +278,7 @@ function selectedEntry() {
   return entries.findIndex(entry => entry.line === cursorLine.value || entry.answerLine === cursorLine.value)
 }
 function addAnswer() {
+  if (documentView.value) { actionError.value = 'Выберите карточку для редактирования.'; return }
   if (!editor.value || !canEdit.value || unsupported.value || tableCard.value) return
   actionError.value = ''
   rememberCursor()
@@ -233,6 +323,7 @@ function visibleTables(side: 'front' | 'back') {
 }
 async function openTable(side: 'front' | 'back', blockIndex = -1) {
   if (saving.value || !canEdit.value || unsupported.value || tableCard.value) return
+  if (documentView.value) { actionError.value = 'Выберите карточку для редактирования.'; return }
   if (blockIndex >= 0 && text.value !== savedText) return
   actionError.value = ''
   let index: number
@@ -277,6 +368,7 @@ async function saveTable() {
       savedText = text.value
     }
     tableCard.value = null
+    documentView.value = true
   } catch { tableError.value = 'Не удалось сохранить таблицу. Повторите попытку.' }
   finally { tableBusy.value = false }
 }
@@ -286,18 +378,6 @@ function indent(event: KeyboardEvent) {
   const element = editor.value
   const start = element.selectionStart
   const end = element.selectionEnd
-  // A text deletion must not merge or detach an answer from its question.
-  if (event.key === 'Backspace' || event.key === 'Delete') {
-    const left = start === end && event.key === 'Backspace' ? Math.max(0, start - 1) : start
-    const right = start === end && event.key === 'Delete' ? Math.min(element.value.length, end + 1) : end
-    const removed = element.value.slice(left, right)
-    const nextLine = element.value.slice(right).match(/^\n\t*\u2063/)
-    if (removed.includes(ANSWER_MARK) || (removed.includes('\n') && /^\t*\u2063/.test(element.value.slice(right))) || (nextLine && event.key === 'Delete')) {
-      event.preventDefault()
-      actionError.value = 'Чтобы удалить ответ, выделите и очистите его текст.'
-      return
-    }
-  }
   const from = start === 0 ? 0 : element.value.lastIndexOf('\n', start - 1) + 1
   let to = element.value.indexOf('\n', end)
   if (to < 0) to = element.value.length
@@ -399,28 +479,76 @@ function pasteOutline(event: ClipboardEvent) {
   text.value = element.value
   schedule()
 }
+function closeTraining() {
+  training.value = false
+  nextTick(() => { measureIndent(); resizeEditor() })
+}
+function editInlineTable(id: string, side: 'front' | 'back', index: number) {
+  if (!canEdit.value || unsupported.value || tableCard.value || saving.value || text.value !== savedText) return
+  const card = persisted.value.find(item => item.id === id)
+  if (!card) return
+  const block = index >= 0 ? card[side]?.blocks?.[index] : undefined
+  const data = block?.data as { rows?: unknown } | undefined
+  if (index >= 0 && (block?.type !== 'table' || !data || !Array.isArray(data.rows) || !data.rows.length || !data.rows.every(row => Array.isArray(row) && row.length && row.every(cell => typeof cell === 'string')))) {
+    actionError.value = 'Формат таблицы не поддерживается; данные сохранены.'; return
+  }
+  tableRows.value = data?.rows ? (data.rows as string[][]).map(row => [...row]) : [['', ''], ['', '']]
+  tableBlockIndex.value = index
+  tableSide.value = side
+  tableCard.value = card
+  tableError.value = ''
+}
+function resizeEditor() {
+  nextTick(() => {
+    if (!editor.value) return
+    editor.value.style.height = 'auto'
+    editor.value.style.height = `${Math.max(180, editor.value.scrollHeight)}px`
+  })
+}
+function activateCard(id: string, side: 'front' | 'back', tableIndex?: number) {
+  if (tableCard.value || saving.value) return
+  const sorted = [...persisted.value].sort((a, b) => (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER))
+  const index = sorted.findIndex(card => card.id === id)
+  try {
+    const entry = parseOutline(text.value)[index]
+    if (!entry) return
+    cursorLine.value = side === 'back' && entry.answerLine !== undefined ? entry.answerLine : entry.line
+    documentView.value = false
+    nextTick(() => {
+      const element = editor.value
+      if (!element) return
+      const lines = element.value.split('\n')
+      const offset = lines.slice(0, cursorLine.value + 1).reduce((sum, line) => sum + line.length + 1, 0) - 1
+      element.focus(); element.setSelectionRange(offset, offset); resizeEditor()
+      if (tableIndex !== undefined) void openTable(side, tableIndex)
+    })
+  } catch { actionError.value = 'Не удалось открыть карточку для редактирования.' }
+}
 function warnUnsaved(event: BeforeUnloadEvent) {
-  if (saving.value || tableCard.value || text.value !== savedText) { event.preventDefault(); event.returnValue = '' }
+  if (titleStatus.value !== 'saved' || saving.value || tableCard.value || text.value !== savedText) { event.preventDefault(); event.returnValue = '' }
 }
 onBeforeRouteLeave(async () => {
-  if (saving.value || tableBusy.value) return false
+  if (saving.value || tableBusy.value || titleStatus.value !== 'saved') return false
   if (tableCard.value && !window.confirm('Закрыть таблицу без сохранения?')) return false
   if (text.value !== savedText) await save()
   return !failure.value && text.value === savedText
 })
 onMounted(async () => {
   window.addEventListener('beforeunload', warnUnsaved)
+  window.addEventListener('resize', resizeEditor)
   try {
     const [result, user] = await Promise.all([api.request(apiEndpoints.decks.get(deckId)), api.request(apiEndpoints.users.me), list()])
     deck.value = result
     canEdit.value = result.ownerId === user.id
     persisted.value = [...cards.value]
+    documentView.value = persisted.value.some(card => [card.front, card.back].some(side => (side?.blocks ?? []).some(block => block?.type === 'table')))
     text.value = persisted.value.map(lineOf).join('\n')
     savedText = text.value
     loaded.value = true
     await nextTick()
     measureIndent()
-    void document.fonts.ready.then(measureIndent)
+    resizeEditor()
+    void document.fonts.ready.then(() => { measureIndent(); resizeEditor() })
     // Empty text-only items are unused; remove them after the initial load.
     if (canEdit.value && !unsupported.value && persisted.value.some(card => !lineOf(card).trim())) {
       savedText = `${text.value}\n`
@@ -428,39 +556,25 @@ onMounted(async () => {
     }
   } catch { failure.value = 'Не удалось загрузить коллекцию.' }
 })
-onBeforeUnmount(() => { clearTimeout(timer); window.removeEventListener('beforeunload', warnUnsaved) })
+onBeforeUnmount(() => { clearTimeout(timer); clearTimeout(toastTimer); window.removeEventListener('beforeunload', warnUnsaved); window.removeEventListener('resize', resizeEditor) })
 </script>
 
 <template>
-  <div class="min-h-dvh md:flex">
-    <aside class="shrink-0 border-b border-divider bg-surface p-5 md:min-h-dvh md:w-56 md:border-b-0 md:border-r" aria-label="Навигация">
-      <BrandLogo />
-      <NuxtLink to="/" class="mt-4 inline-flex min-h-11 items-center gap-2 text-link focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"><AppIcon name="arrow-left" :size="24" /><span>{{ deck?.title || 'Коллекции' }}</span></NuxtLink>
-    </aside>
-    <div class="min-w-0 flex-1">
-      <header class="flex min-h-[72px] flex-wrap items-center gap-2 border-b border-divider bg-surface px-6 py-2" aria-label="Инструменты редактора">
-        <template v-if="loaded && !training && canEdit">
-          <button type="button" :disabled="!!tableCard || saving" class="min-h-11 rounded-control bg-raised px-3 text-sm text-content disabled:opacity-50" @mousedown.prevent @click="addAnswer">Добавить ответ</button>
-          <button type="button" :disabled="!!tableCard || saving" class="min-h-11 rounded-control bg-raised px-3 text-sm text-content disabled:opacity-50" @mousedown.prevent @click="openTable('front')">Таблица вопроса</button>
-          <button type="button" :disabled="!!tableCard || saving" class="min-h-11 rounded-control bg-raised px-3 text-sm text-content disabled:opacity-50" @mousedown.prevent @click="openTable('back')">Таблица ответа</button>
-        </template>
-        <button type="button" class="min-h-11 rounded-control px-3 text-sm text-muted hover:bg-raised focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" :aria-expanded="help" @click="help = !help">Управление</button>
-        <button v-if="!training" type="button" :disabled="saving || !!tableCard || !loaded" class="min-h-11 rounded-control px-3 text-sm text-link hover:bg-raised focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50" @click="openTraining">Предпросмотр</button>
-        <button v-else type="button" class="min-h-11 px-3 text-sm text-link" @click="training = false">К редактору</button>
-      </header>
-    <main class="mx-auto min-w-0 max-w-[1000px] px-6 pb-16 pt-8">
-      <DeckTitleEditor v-if="deck && canEdit" :deck="deck" @saved="deck = $event" />
+  <DeckTraining v-if="training" :cards="trainingCards" @close="closeTraining" />
+  <EditorChrome v-else :title="deck?.title || ''" :status="loaded ? status : 'Загрузка…'" :help="help" :training="false" :editable="canEdit" :disabled="!loaded || !!tableCard || saving" @back="navigateTo('/')" @help="help = !help" @preview="openTraining" @answer="addAnswer" @table-front="openTable('front')" @table-back="openTable('back')" @retry="retryFailure">
+    <main class="mx-auto min-w-0 max-w-[1000px] px-6 pb-16 pt-16">
+      <DeckTitleEditor v-if="deck && canEdit" ref="titleEditor" :deck="deck" @saved="deck = $event" @sync-status="titleStatus = $event" />
       <h1 v-else-if="deck" class="mb-3 text-3xl font-semibold text-content">{{ deck.title }}</h1>
-      <p v-if="failure" class="my-4 text-danger" role="alert">{{ failure }} <button v-if="loaded" class="underline" type="button" @click="save">Повторить</button></p>
-      <p v-if="actionError" class="my-4 text-danger" role="alert">{{ actionError }} <button type="button" class="underline" @click="actionError = ''">Закрыть</button></p>
+      <div v-if="toast" class="fixed bottom-6 right-6 z-50 max-w-sm rounded-control border border-divider bg-raised p-4 text-content shadow-lg" role="alert"><span>{{ toast }}</span> <button v-if="failure && loaded" type="button" class="ml-2 text-link underline" @click="retryFailure">Повторить</button><button type="button" class="ml-2 text-link underline" @click="toast = ''">Закрыть</button></div>
       <p v-if="unsupported" class="my-4 text-muted" role="status">В этой коллекции есть сложное содержимое. Для его сохранности текст доступен только для просмотра.</p>
       <div v-if="loaded && !training" class="relative mt-6">
-        <label for="notebook" class="sr-only">Блокнот коллекции</label>
-        <div class="notebook-wrap">
+        <InlineDocument v-if="documentView && text === savedText" :cards="persisted" :editable="canEdit && !unsupported && !saving" :can-clear="canEdit && !saving" :editing-id="tableCard?.id" :editing-side="tableSide" :editing-index="tableBlockIndex" :rows="tableRows" :busy="tableBusy" error="" @edit="activateCard" @table="editInlineTable" @update:rows="tableRows = $event" @save="saveTable" @cancel="tableCard = null" @clear="clearDocument" />
+        <label v-if="!documentView || text !== savedText" for="notebook" class="sr-only">Блокнот коллекции</label>
+        <div v-if="!documentView || text !== savedText" class="notebook-wrap">
           <div class="notebook-mirror" aria-hidden="true"><div :style="{ transform: `translateY(-${scrollTop}px)` }"><div v-for="(line, index) in mirrorLines" :key="index" class="notebook-line" :style="{ '--depth': depthOf(line), '--tab-width': `${tabWidth}px` }">{{ line || '\u200b' }}</div></div></div>
-          <textarea id="notebook" ref="editor" v-model="text" :readonly="unsupported || !canEdit || !!tableCard" spellcheck="true" placeholder="Начните писать…" class="notebook" @input="schedule(); rememberCursor()" @click="rememberCursor" @keyup="rememberCursor" @select="rememberCursor" @keydown="indent" @paste="pasteOutline" @blur="save" @scroll="scrollTop = ($event.target as HTMLTextAreaElement).scrollTop" />
+          <textarea id="notebook" ref="editor" v-model="text" :readonly="unsupported || !canEdit || !!tableCard" spellcheck="true" placeholder="Начните писать…" class="notebook" @beforeinput="captureBeforeInput" @input="handleEditorInput" @click="rememberCursor" @keyup="rememberCursor" @select="rememberCursor" @keydown="indent" @paste="pasteOutline" @blur="editorBlur" @scroll="scrollTop = ($event.target as HTMLTextAreaElement).scrollTop" />
         </div>
-        <div v-if="!tableCard && selectedCard" class="mt-4 space-y-3">
+        <div v-if="!documentView && !tableCard && selectedCard" class="mt-4 space-y-3">
           <div v-for="side in (['front', 'back'] as const)" :key="side">
             <div v-for="table in visibleTables(side)" :key="table.index" class="mb-4 overflow-x-auto">
               <div class="mb-2 flex items-center gap-3 text-sm text-muted"><span>Таблица {{ side === 'front' ? 'вопроса' : 'ответа' }}</span><button v-if="canEdit" type="button" class="min-h-11 text-link underline" @mousedown.prevent @click="openTable(side, table.index)">Изменить</button></div>
@@ -469,18 +583,15 @@ onBeforeUnmount(() => { clearTimeout(timer); window.removeEventListener('beforeu
           </div>
         </div>
         <p v-if="help" class="mt-4 text-sm text-muted">Выберите вопрос и нажмите «Добавить ответ». Enter — новая карточка · Tab и Shift+Tab — вложенность · Esc — выход.</p>
-        <section v-if="tableCard" class="mt-6 space-y-4 border-t border-divider pt-5" aria-label="Таблица карточки">
+        <section v-if="tableCard && !documentView" class="mt-6 space-y-4 border-t border-divider pt-5" aria-label="Таблица карточки">
           <h2 class="text-lg font-semibold">Таблица: {{ tableSide === 'front' ? 'вопрос' : 'ответ' }}</h2>
           <CardTableEditor v-model="tableRows" :disabled="tableBusy" />
-          <p v-if="tableError" class="text-danger" role="alert">{{ tableError }}</p>
           <div class="flex gap-3"><button type="button" :disabled="tableBusy" class="min-h-11 rounded-control bg-brand-primary px-4 text-content disabled:opacity-50" @click="saveTable">Сохранить таблицу</button><button type="button" :disabled="tableBusy" class="min-h-11 px-4 text-muted" @click="tableCard = null">Отмена</button></div>
         </section>
-        <p class="mt-4 text-right text-sm text-muted" role="status">{{ status }}</p>
+
       </div>
-      <DeckTraining v-if="training" :cards="trainingCards" @close="training = false" />
     </main>
-    </div>
-  </div>
+  </EditorChrome>
 </template>
 
 <style scoped>
@@ -488,7 +599,7 @@ onBeforeUnmount(() => { clearTimeout(timer); window.removeEventListener('beforeu
 .notebook-mirror { font-family: inherit; font-size: 1rem; position: absolute; inset: 0; overflow: hidden; pointer-events: none; padding: 8px 8px 8px 28px; color: transparent; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
 .notebook-line { position: relative; min-height: 1.8em; }
 .notebook-line::before { content: '•'; position: absolute; left: calc(var(--depth) * var(--tab-width) - 18px); color: var(--color-focus); }
-.notebook { font-family: inherit; font-size: 1rem; position: relative; display: block; width: 100%; min-height: 55vh; resize: vertical; border: 0; background: transparent; color: var(--color-text); padding: 8px 8px 8px 28px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+.notebook { font-family: inherit; font-size: 1rem; position: relative; display: block; width: 100%; min-height: 180px; resize: none; overflow: hidden; border: 0; background: transparent; color: var(--color-text); padding: 8px 8px 8px 28px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
 .notebook:focus-visible { outline: none; caret-color: var(--color-focus); }
 .notebook::placeholder { color: var(--color-muted); }
 </style>
