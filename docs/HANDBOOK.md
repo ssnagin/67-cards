@@ -430,7 +430,7 @@ com.cards
 ├── config/
 │   ├── SecurityConfig.java       CORS, stateless, правила авторизации, JWT→authorities
 │   ├── JwtConfig.java            SecretKey (HMAC-SHA256), JwtEncoder/Decoder
-│   ├── PasswordConfig.java       BCryptPasswordEncoder
+│   ├── PasswordConfig.java       BcryptSha256PasswordEncoder
 │   ├── AuthenticationConfig.java AuthenticationManager
 │   └── RepositoryConfig.java     JPA → com.cards.user, Mongo → com.cards.content
 ├── controller/                   AuthController, UserController, ProfileController,
@@ -480,7 +480,10 @@ com.cards
 - **JWT HS256**, срок 15 минут (`app.jwt.access-token-ttl`, по умолчанию `PT15M`), issuer `cards-api`.
 - Claims: `sub` (email), `uid` (users.id), `role` (например `ROLE_USER`), `iat`, `exp`.
 - Секрет — Base64, минимум 32 байта после декодирования; иначе приложение не стартует (`JwtConfig`).
-- Пароли — BCrypt с солью; `@Size(min=8, max=72)` (72 — предел bcrypt).
+- Регистрация и смена пароля хранят в PostgreSQL хеш BCrypt с солью в формате
+  `bcrypt_sha256` v2. HMAC-SHA256 с солью BCrypt обрабатывает весь пароль перед
+  хешированием BCrypt. Вход поддерживает прежние хеши BCrypt.
+  [Формат Passlib bcrypt_sha256](https://passlib.readthedocs.io/en/stable/lib/passlib.hash.bcrypt_sha256.html)
 - Разрешённые источники CORS — `app.cors.allowed-origins` (список через запятую),
   по умолчанию `http://localhost:3000,https://backend-ssnagin.ssngn.ru`.
 
@@ -506,7 +509,7 @@ com.cards
 
 | ID | Требование | Как обеспечивается |
 |---|---|---|
-| NF.2.1 | bcrypt с солью | `BCryptPasswordEncoder`, в БД нет открытых паролей |
+| NF.2.1 | bcrypt с солью | `BcryptSha256PasswordEncoder`, в БД хранится хеш пароля |
 | NF.2.2 | защищённые токены | JWT + Bearer, `oauth2ResourceServer` |
 | NF.2.3 | ответы не уходят клиенту до раскрытия | разные проекции состояния по ролям |
 | NF.2.4 | чужие файлы недоступны | проверка прав на бэкенде, не «по ссылке» |
@@ -527,10 +530,30 @@ com.cards
 | POST | `/api/auth/register` | `{ email, username, password }` | `201 { status: "OK" }` |
 | POST | `/api/auth/login` | `{ email, password }` | `200 { accessToken, tokenType: "Bearer" }` |
 
-Ограничения: `email` ≤ 254 и валидный, `username` ≤ 100 (обрезается `.strip()`), `password` 8–72
-(предел bcrypt). Регистрация больше не возвращает ни `id`, ни токен — только `{ "status": "OK" }`,
+Валидация требует непустые поля, корректный `email` длиной до 254, `username`
+длиной до 100 перед `.strip()` и `password` длиной от 8 до 72 символов.
+Регистрация больше
+не возвращает ни `id`, ни токен — только `{ "status": "OK" }`,
 поэтому клиент сразу выполняет отдельный вход. Логин принимает только email: макет обещает
 «Логин или почта», кода для входа по username нет (§13.6).
+
+#### Тесты регистрации
+
+| Уровень | Сценарии |
+|---|---|
+| Валидация DTO через MockMvc | Отсутствующее, пустое и состоящее из пробелов значение в каждом поле, неверный email, длина email 254/255, имени 100/101, ASCII-пароля 7/8/72/73 и кириллического пароля 72/73 символа. |
+| Юнит-тесты сервиса | Новый email, обрезка пробелов в имени и сохранение хеша с ролью `USER`. При занятом email пароль не хешируется и запись не сохраняется. Ошибка сохранения передаётся вызывающему коду. |
+| HTTP | Запрос без токена получает `201` и ровно `{"status":"OK"}`. Некорректное тело даёт `400`, точный дубликат email даёт `409`. |
+| Интеграционные тесты PostgreSQL | Проверить сохранённые поля и хеш, вход с кириллическим паролем из 72 символов и со старым BCrypt-хешем, уникальность email, повторный запрос без изменений существующего аккаунта и два параллельных запроса на один email. |
+
+При двух одновременных запросах с одинаковым email один получает `201`,
+второй — `409`, а в PostgreSQL создаётся одна запись. Регистр email пока
+не нормализуется.
+
+Для запуска из `backend` используйте
+`./gradlew test --tests 'com.cards.registration.*' --tests 'com.cards.service.AuthServiceTest' --tests 'com.cards.security.BcryptSha256PasswordEncoderTest'`.
+PostgreSQL запускается в отдельном контейнере Testcontainers. При недоступном
+Docker пропускаются только тесты с PostgreSQL.
 
 ### 11.2. Текущий пользователь и профиль
 
@@ -828,6 +851,8 @@ docker compose --env-file credentials.env up -d --build
 ```
 
 Только БД для отладки из IDE: `docker compose --env-file credentials.env up -d postgresql mongo`.
+В IntelliJ IDEA импортируйте `backend` как Gradle-проект. Локальные настройки
+и сгенерированные файлы модулей из `.idea` игнорируются Git.
 Spring **не читает** `backend/.env` — переменные надо передать процессу явно.
 Подробности и подводные камни — [DOCKER.md](DOCKER.md).
 
@@ -859,7 +884,7 @@ Spring **не читает** `backend/.env` — переменные надо п
 
 | Область | Состояние | Комментарий |
 |---|---|---|
-| Регистрация/вход/выход | 🟢 работает (сборка зелёная, тесты прошли) | NuxtAuth + `{status:"OK"}`; `/api/users/me` отдаёт `UserResponse{id,username,email,role}` через `CurrentUserService` — конфликт маршрутов и 401 устранены (см. ниже) |
+| Регистрация/вход/выход | 🟢 реализовано | NuxtAuth + `{status:"OK"}`. `/api/users/me` отдаёт `UserResponse{id,username,email,role}` через `CurrentUserService`. Регистрация покрыта тестами (§11.1). |
 | Профиль (чтение себя) | 🟢 один источник | `GET /api/users/me` → `UserController`; `ProfileController` оставил только PATCH/DELETE |
 | Профиль (редактирование) | 🟡 API готов, UI нет | страница `profile.vue` пустая |
 | Удаление аккаунта | 🟡 API готов | удаляет пользователя, наборы, карточки; токены не отзывает |
@@ -877,7 +902,20 @@ Spring **не читает** `backend/.env` — переменные надо п
 | Миграции Flyway | 🔴 нет | `ddl-auto=update` |
 | Изображения/файлы | 🔴 нет | |
 | Резервное копирование | 🔴 нет | |
-| Тесты | 🟢 2 класса юнит-тестов | `CardServiceTest`, `UserServiceTest` (Mockito, без БД) |
+| Тесты | 🟢 Юнит-тесты, HTTP-тесты и интеграционные тесты | `CardServiceTest`, `UserServiceTest` и тесты регистрации (§11.1). |
+
+### Покрытие тестами бэкенда
+
+Замер от 30 ноября 2026 года на коммите `a1776be`: JaCoCo 0.8.15 зафиксировал
+**15,0% строк (35 из 233)** и **34,4% ветвей (11 из 32)** по коду
+`backend/src/main/java`. Все семь юнит-тестов прошли. Из-за ограничения среды
+на локальные сокеты исходники скомпилированы JDK 25, а тесты запущены напрямую
+через JUnit Platform с зависимостями из локального кэша Gradle.
+
+На момент замера четыре теста проверяли обновление профиля, три — обновление карточки.
+`CardServiceTest` подменяет `AccessService` и проверяет реакцию на отказ в
+записи. Тесты регистрации добавлены после замера. Вход, JWT, правила доступа
+и операции с колодами ещё не покрыты. Gradle и CI не формируют отчёт о покрытии.
 
 Коротко: **готов фундамент доступа и библиотеки материалов на уровне API; продуктовая часть
 (мероприятия, сессии, механики) не начата.** Интерфейс существует только для входа и регистрации.

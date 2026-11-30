@@ -19,6 +19,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter")
     implementation("org.springframework.boot:spring-boot-starter-web")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
+    testImplementation("org.testcontainers:testcontainers-junit-jupiter")
 
     // Spring Security
     implementation("org.springframework.boot:spring-boot-starter-security")
@@ -26,8 +27,6 @@ dependencies {
     // Redis
     // implementation("org.springframework.boot:spring-boot-starter-data-redis")
     // implementation("org.redisson:redisson:4.7.0")
-    // testImplementation("org.testcontainers:testcontainers")
-    // testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     
     // Swagger
     // implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.1")
