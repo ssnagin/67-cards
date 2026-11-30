@@ -5,6 +5,7 @@ import CollectionRow from '~/components/workspace/CollectionRow.vue'
 import useAppAuth from '~/composables/auth/useAppAuth'
 import { useWorkspace } from '~/composables/content/useWorkspace'
 import auth from '~/middleware/auth/auth'
+import type { Deck } from '~/types/content/deck'
 
 definePageMeta({
   layout: 'default',
@@ -14,6 +15,18 @@ useHead({ title: '67 Cards — Рабочее пространство' })
 
 const { user } = useAppAuth()
 const { collections, recentCards, pending, error, refresh, createDeck } = useWorkspace()
+const collectionNotice = ref('')
+
+function collectionUpdated(deck: Deck) {
+  collections.value = collections.value.map(item => item.id === deck.id ? deck : item)
+  collectionNotice.value = `Коллекция «${deck.title}» переименована.`
+}
+
+function collectionDeleted(id: string) {
+  const deck = collections.value.find(item => item.id === id)
+  collections.value = collections.value.filter(item => item.id !== id)
+  collectionNotice.value = `Коллекция «${deck?.title ?? ''}» удалена.`
+}
 
 // --- Создание коллекции ---
 const creating = ref(false)
@@ -166,6 +179,7 @@ onMounted(() => refresh())
           </div>
         </form>
 
+        <p v-if="collectionNotice" class="mt-4 text-content" role="status">{{ collectionNotice }}</p>
         <!-- Пустое -->
         <div v-if="!pending && collections.length === 0" class="mt-4 flex h-[96px] items-center justify-center rounded-control border border-dashed border-divider text-[15px] text-muted">
           Пока нет коллекций. Создайте первую, чтобы начать.
@@ -173,14 +187,14 @@ onMounted(() => refresh())
 
         <!-- Список: строки идут вплотную, разделены 1px-линией (как в макете) -->
         <div v-else class="mt-4 flex flex-col">
-          <NuxtLink
+          <CollectionRow
             v-for="(deck, i) in collections"
             :key="deck.id"
-            :to="{ path: `/decks/${deck.id}`, query: { title: deck.title } }"
-            class="relative flex h-[62px] items-center rounded-control bg-surface hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-          >
-            <CollectionRow :deck="deck" :divider="i > 0" />
-          </NuxtLink>
+            :deck="deck"
+            :divider="i > 0"
+            @updated="collectionUpdated"
+            @deleted="collectionDeleted"
+          />
         </div>
       </section>
     </main>

@@ -95,7 +95,7 @@ Get-Content ..\credentials.env | ForEach-Object {
 
 ## Nuxt в локальном Compose
 
-`frontend/Dockerfile` выполняет `npm ci` и `npm run build` на Node 22,
+`frontend/Dockerfile` выполняет `npm ci` и `npm run build` на Node 24,
 затем переносит только `.output` в runtime-образ. Сервер запускается
 от пользователя `node` на порту 3000. Локальные node_modules, .env и
 результаты прежних сборок исключены из контекста Docker.
