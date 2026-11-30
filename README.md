@@ -9,189 +9,106 @@
 
 ---
 
-## Структура
+## Локальная разработка
 
-| Папка | Что это | Технологии | Порт (локально) |
-|---|---|---|---|
-| `backend/` | REST API + авторизация | Spring Boot 4, Java 25, PostgreSQL, MongoDB | `8080` |
-| `frontend/` | SPA-интерфейс | Nuxt 4, Vue 3, Tailwind | `3000` |
+Команды ниже запускай из корня репозитория. Для запуска и проверок нужны Docker и Docker Compose. Для режима с автообновлением фронтенда дополнительно нужен Node.js 24 с npm.
 
----
+### 1. Первый запуск бэкенда
 
-## Что нужно для запуска
-
-- **JDK 25** (например, Eclipse Temurin).
-- **Node.js 22+** и `npm`.
-- **Docker** (для баз данных; сам бэкенд можно запускать и без Docker).
-- Файл `credentials.env` в корне (копия `credentials.env.example` с заполненным `JWT_SECRET`).
-
----
-
-## Быстрый старт (Docker — всё сразу)
-
-Собирает бэкенд в JAR и поднимает фронт + бэкенд + PostgreSQL + MongoDB + Redis в контейнерах.
+Создай локальный файл настроек один раз. Если файл уже есть, команда его сохранит.
 
 ```bash
-# 1. Один раз: подготовить конфиг
-cp credentials.env.example credentials.env
-#   → заполни POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB
-#   → и JWT_SECRET (например: openssl rand -base64 32)
-
-# 2. Собрать бэкенд (Dockerfile берёт готовый app.jar)
-cd backend
-./gradlew clean build
-cd ..
-
-# 3. Поднять всё
-docker compose --env-file credentials.env up -d --build
+[ -f credentials.env ] || cp credentials.env.example credentials.env
+openssl rand -base64 32
 ```
 
-После запуска:
-- Фронтенд → http://localhost:3000
-- Бэкенд → http://127.0.0.1:16768 (внутри контейнера 8080)
-
-⚠️ В этом режиме фронт ходит на бэкенд по `http://localhost:16768`, а не `:8080`
-(порт мапится в Compose: `127.0.0.1:16768:8080`).
-
----
-
-## Запуск для разработки (вручную, без Docker для приложения)
-
-### 1. Поднять базы данных
-
-Нужны PostgreSQL и MongoDB. Redis поднимается, но код его пока не использует.
+В `credentials.env` заполни `POSTGRES_USER`, `POSTGRES_PASSWORD` и `POSTGRES_DB`, а результат последней команды вставь в `JWT_SECRET`. При повторных запусках сохрани прежний ключ и параметры уже созданной БД.
 
 ```bash
-docker compose --env-file credentials.env up -d postgresql mongo
+docker compose --env-file credentials.env config --quiet &&
+docker compose --env-file credentials.env up -d --build spring-app
 ```
 
-### 2. Запустить бэкенд
+Compose запустит бэкенд, PostgreSQL, MongoDB и Redis. Dockerfile сам соберёт JAR из исходников. API доступен на `http://127.0.0.1:16768`, внутри контейнера используется порт `8080`.
 
-```powershell
-cd backend
-./gradlew bootRun
-```
+### 2. Запуск фронтенда
 
-Бэкенд слушает **8080** (дефолт из `server.port=${SERVER_PORT:8080}`).
+**Для разработки с автообновлением.** В новом терминале из корня репозитория:
 
-> Spring **не читает** `backend/.env` автоматически. Переменные нужно задать в окружении,
-> либо передать при запуске:
-> `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT`, `JWT_SECRET`,
-> `SPRING_MONGODB_URI=mongodb://localhost:27017/cards`.
-
-### 3. Запустить фронтенд
-
-```powershell
+```bash
 cd frontend
-npm install        # только первый раз
+npm ci
 npm run dev
 ```
 
-Фронт поднимется на **http://127.0.0.1:3000**.
+Открой [фронтенд на порту 3000](http://127.0.0.1:3000/67-cards/). По умолчанию он использует API на `http://127.0.0.1:16768`. Другой адрес можно задать через `NUXT_PUBLIC_API_BASE` в `frontend/.env`.
 
----
-
-## Адрес бэкенда
-
-Фронт всегда ходит на настоящий Spring-бэкенд (отдельного «мок»-режима больше нет).
-Адрес задаётся в `frontend/nuxt.config.ts` → `runtimeConfig.public.apiBase`:
-
-```ts
-apiBase: 'http://127.0.0.1:16768'
-```
-
-| Сценарий | apiBase | Где |
-|---|---|---|
-| Локально, бэкенд через Docker | `http://127.0.0.1:16768` | локально |
-| Локально, бэкенд через `bootRun` | `http://127.0.0.1:8080` | локально |
-| **Продакшн** | `https://backend-ssnagin.ssngn.ru` | сервер |
-
-> Позже адрес планируется вынести в переменную окружения `NUXT_PUBLIC_API_BASE`
-> (она уже поддерживается и переопределяет значение из конфига).
-
----
-
-## Частые проблемы и решения
-
-### 1. Фронт показывает `Failed to fetch`
-
-Причина почти всегда — **несовпадение порта**. Проверь, на каком порту реально бэкенд:
-
-```powershell
-# проверь, что бэкенд отвечает:
-Invoke-WebRequest http://127.0.0.1:8080/api/auth/login -Method POST `
-  -Body '{"email":"a@b.c","password":"12345678"}' -ContentType "application/json"
-```
-
-- Бэкенд через `bootRun` → порт **8080** → фронту ставить `NUXT_PUBLIC_API_BASE=http://127.0.0.1:8080`.
-- Бэкенд через Docker → порт **16768** → фронту ставить `http://127.0.0.1:16768`.
-
-### 2. CORS-ошибка (бэкенд отвечает, но браузер блокирует)
-
-Разрешённые origin задаются в `backend/src/main/resources/application.properties`:
-
-```properties
-app.cors.allowed-origins=${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://127.0.0.1:3000,https://backend-ssnagin.ssngn.ru}
-```
-
-Если фронт на другом origin — добавь его в этот список (или задай `CORS_ALLOWED_ORIGINS`).
-
-### 3. Ошибка `column "username" ... contains null values`
-
-В базе остались старые пользователи, созданные до появления обязательной колонки `username`.
-Для локальной тестовой БД проще всего сбросить данные:
+**Для запуска через Docker.** Сервис frontend в корневом Compose закомментирован, поэтому его контейнер запускается отдельно. Освободи порт 3000, если на нём уже работает `npm run dev`.
 
 ```bash
-docker compose --env-file credentials.env down -v   # «-v» стирает тома с данными
-docker compose --env-file credentials.env up -d postgresql mongo
+docker build -t 67-cards-frontend-local frontend &&
+docker run -d --rm --name 67-cards-frontend-local \
+  -p 127.0.0.1:3000:3000 \
+  -e NUXT_PUBLIC_API_BASE=http://127.0.0.1:16768 \
+  67-cards-frontend-local
 ```
 
-### 4. `gradlew` не запускается («Отказано в доступе» / lock)
+Чтобы обновить этот контейнер после правок, сначала собери образ той же командой `docker build`, затем выполни `docker stop 67-cards-frontend-local` и повтори команду `docker run`.
 
-Это происходит в песочнице/при несовпадении прав на кэш Gradle (`~/.gradle`). В обычном
-терминале (вне песочницы) проблема не возникает.
+### 3. Пересобрать только бэкенд после правок
 
----
-
-## Продакшн
-
-Для продакшена:
-
-1. Бэкенд разворачивается на сервере и публикуется за reverse proxy (HTTPS/WSS).
-2. Фронт собирается в статику и кладётся на GitHub Pages (см. `.github/workflows/github_pages.yml`).
-3. Значения в `credentials.env` — **другие** (не локальные), секреты хранятся в CI-секретах.
-4. Любое действие на production-сервере — только после явного подтверждения владельца.
-
-Раздел «Известные нюансы» ниже перечисляет, что нужно докрутить перед реальной выкладкой.
-
----
-
-## Известные нюансы (до продакшена)
-
-Эти пункты отмечены в [docs/HANDBOOK.md §19](docs/HANDBOOK.md):
-
-- **CORS** содержит только dev-адреса — перед продом добавить origin GitHub Pages.
-- **Миграции** — используется `ddl-auto=update`, а не Flyway (план: 67C-08).
-- **Выход не отзывает токен** — JWT живёт 15 минут после «Выйти» (план: серверный отзыв).
-- **Redis** поднят, но код его не использует.
-
----
-
-## Полезные команды
+Когда PostgreSQL, MongoDB и Redis уже запущены:
 
 ```bash
-# Бэкенд
-cd backend
-./gradlew build       # собрать JAR
-./gradlew bootRun     # запустить
-./gradlew test        # прогнать тесты
-
-# Фронтенд
-cd frontend
-npm run dev           # dev-сервер
-npm run build         # production-сборка
-npm run lint          # проверить код (ESLint)
-npm run lint:fix      # авто-исправить часть ошибок
+docker compose --env-file credentials.env build spring-app &&
+docker compose --env-file credentials.env up -d --no-deps --no-build spring-app
+docker compose --env-file credentials.env logs --tail=100 spring-app
 ```
 
-Логи бэкенда — `backend/logs/67-cards.log` (и в консоли). Логи фронта — в терминале, где запущен `npm run dev`.
+При неудачной сборке текущий контейнер продолжит работать. При успешной пересобирается только бэкенд, данные в томах сохраняются. Flyway применяет миграции при старте. Если приложение не поднялось, сначала проверь логи и ошибку миграции.
+
+### 4. Запустить проверки
+
+**Бэкенд в Docker:**
+
+```bash
+docker build --target build -t 67-cards-backend-test . &&
+docker run --rm 67-cards-backend-test ./gradlew --no-daemon test
+```
+
+Тесты с Testcontainers могут быть пропущены, если тестовый контейнер не видит Docker. На Linux с локальным сокетом и разрешённым доступом:
+
+```bash
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+  67-cards-backend-test ./gradlew --no-daemon test
+```
+
+Для одного класса добавь к команде Gradle `--tests 'полное.имя.Класса'`.
+
+**Фронтенд в Docker:**
+
+```bash
+docker build --target build -t 67-cards-frontend-test frontend &&
+docker run --rm 67-cards-frontend-test npm run lint
+```
+
+### 5. Посмотреть статус или остановить локальные сервисы
+
+```bash
+docker compose --env-file credentials.env ps
+docker compose --env-file credentials.env logs --tail=100 spring-app
+```
+
+Если фронтенд показывает `Failed to fetch`, проверь, поднялся ли `spring-app` и совпадает ли `NUXT_PUBLIC_API_BASE` с опубликованным адресом API. Если API отвечает, а браузер сообщает об ошибке CORS, проверь `CORS_ALLOWED_ORIGINS` в конфигурации бэкенда.
+
+```bash
+docker compose --env-file credentials.env stop
+```
+
+Для остановки отдельного Docker-фронтенда используй `docker stop 67-cards-frontend-local`. Для обычной остановки достаточно `stop`. Команда `down -v` удаляет тома с данными.
+
+[Подробности о Docker, подключениях и запуске бэкенда из IDE](docs/DOCKER.md).
+
+## Production
+
+Бэкенд выкладывается вручную из `main` через [workflow бэкенда](.github/workflows/backend.yml). Фронтенд публикуется на GitHub Pages через [отдельный workflow](.github/workflows/github_pages.yml). Секреты production хранятся в GitHub. Действия на production-сервере требуют подтверждения владельца.
