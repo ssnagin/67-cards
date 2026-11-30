@@ -362,6 +362,37 @@ sequenceDiagram
     N->>N: 401 → clearSession(), редирект на вход
 ```
 
+### 7.5. Модули приложения
+
+Бэкенд сгруппирован по областям внутри одного Gradle-проекта. Предметные модули
+`accounts` и `content` находятся в `com.cards.modules`. Пакеты `commons` и `bootstrap`
+лежат на уровне `com.cards`.
+
+| Пакет | Ответственность |
+|---|---|
+| `accounts` | Регистрация, вход, JWT, хеширование, профиль и хранилище пользователей. DTO лежат рядом со своими HTTP-маршрутами. |
+| `content` | Колоды, карточки и права доступа к ним. `AccessService` относится сюда, поскольку проверяет владение и публичность колоды. |
+| `commons` | Общий формат HTTP-ошибок и контракт получения идентификатора текущего пользователя. Контракт реализует `accounts`, который проверяет наличие аккаунта. |
+| `bootstrap` | Конфигурация приложения, фильтры Spring Security, CORS и определение областей сканирования JPA и MongoDB. |
+
+При удалении аккаунта `accounts` вызывает публичную операцию `content` для
+очистки материалов владельца. Репозитории карточек и колод используются внутри
+`content`. Mongo-модели сохраняют прежние значения поля `_class` через `@TypeAlias`,
+поэтому документы, записанные до переноса, читаются после перемещения пакетов. Тестовые пакеты повторяют структуру основных
+пакетов. Модули мероприятий и игровых сессий добавляются с реализацией
+соответствующих функций.
+
+Для фронтенда предлагается отдельный перенос. По этому плану `app/features/accounts`
+содержит формы, состояние и типы аккаунта.
+`app/features/content` содержит компоненты, состояние, типы и API колод и карточек.
+Рабочий экран использует публичные операции этих модулей. В `app/commons` лежат
+общие компоненты, форматирование и транспорт API. Путь и типы запроса принадлежат
+своему модулю. Маршруты аутентификации в `nuxt.config.ts` импортируются из модуля
+`accounts`. Каталоги `pages`, `layouts`, `middleware` и `plugins` остаются
+точками входа Nuxt.
+
+При переносе фронтенда проверяются импорты, линтер и сборка.
+
 ---
 
 ## 8. Данные
@@ -370,9 +401,9 @@ sequenceDiagram
 
 | Хранилище | Коллекция/таблица | Модель | Комментарий |
 |---|---|---|---|
-| PostgreSQL | `users` | `com.cards.user.Users` | `id` (IDENTITY), `email` unique, `password_hash`, `role`, `created_at`. Схема создаётся Hibernate (`ddl-auto=update`), Flyway нет. |
-| MongoDB | `decks` | `com.cards.content.deck.Deck` | `id` (ObjectId-строка), `ownerId` (Long из Postgres), `title`, `description`, `isPublic`, `createdAt`, `updatedAt`. Индекс по `ownerId`. |
-| MongoDB | `cards` | `com.cards.content.card.Card` | `id`, `deckId` (индекс), `front`, `back`. |
+| PostgreSQL | `users` | `com.cards.modules.accounts.persistence.Users` | `id` (IDENTITY), `email` unique, `password_hash`, `role`, `created_at`. Схема создаётся Hibernate (`ddl-auto=update`), Flyway нет. |
+| MongoDB | `decks` | `com.cards.modules.content.deck.Deck` | `id` (ObjectId-строка), `ownerId` (Long из Postgres), `title`, `description`, `isPublic`, `createdAt`, `updatedAt`. Индекс по `ownerId`. |
+| MongoDB | `cards` | `com.cards.modules.content.card.Card` | `id`, `deckId` (индекс), `front`, `back`. |
 | Redis | — | — | контейнер поднят, зависимости в Gradle закомментированы |
 
 Стороны карточки: `CardSide { List<ContentBlock> blocks }`, блок —
@@ -426,26 +457,20 @@ PostgreSQL. Это проект, **не** применённая схема. Г�
 
 ```text
 com.cards
-├── App.java                      точка входа Spring Boot
-├── config/
-│   ├── SecurityConfig.java       CORS, stateless, правила авторизации, JWT→authorities
-│   ├── JwtConfig.java            SecretKey (HMAC-SHA256), JwtEncoder/Decoder
-│   ├── PasswordConfig.java       BcryptSha256PasswordEncoder
-│   ├── AuthenticationConfig.java AuthenticationManager
-│   └── RepositoryConfig.java     JPA → com.cards.user, Mongo → com.cards.content
-├── controller/                   AuthController, UserController, ProfileController,
-│                                 DeckController, CardController
-├── service/                      AuthService, JwtService
-├── user/                         Users (entity), Role, UserRepository, UserService
-├── content/
-│   ├── deck/                     Deck, DeckRepository, DeckService
-│   └── card/                     Card, CardSide, ContentBlock, CardRepository, CardService
-├── security/                     AccessService, CurrentUserService, CustomUserDetailsService
-├── dto/                          CreateDeckRequest, UpdateDeckRequest,
-│                                 auth/* (LoginRequest, RegisterRequest, LoginResponse, UserResponse,
-│                                         StatusResponse + enum Status), user/* (ProfileResponse,
-│                                         UpdateProfileRequest)
-└── exception/                    GlobalExceptionHandler, NotFoundException
+├── App.java                    точка входа Spring Boot
+├── bootstrap/                  конфигурация Spring Security, JWT, паролей и репозиториев
+├── commons/
+│   ├── security/               CurrentUserId для контроллеров контента
+│   └── web/                    GlobalExceptionHandler и NotFoundException
+└── modules/
+    ├── accounts/
+    │   ├── auth/               /api/auth, регистрация, вход, JWT, хеширование и DTO
+    │   ├── profile/            /api/users/me, профиль и определение текущего пользователя
+    │   └── persistence/        Users, Role и UserRepository (PostgreSQL)
+    └── content/
+        ├── deck/               /api/decks, сервис, DTO и репозиторий колод
+        ├── card/               /api/decks/{deckId}/cards, сервис, модель и репозиторий карточек
+        └── access/             AccessService, проверки доступа к колодам
 ```
 
 ### 9.2. Правила слоёв
@@ -551,7 +576,7 @@ com.cards
 не нормализуется.
 
 Для запуска из `backend` используйте
-`./gradlew test --tests 'com.cards.registration.*' --tests 'com.cards.service.AuthServiceTest' --tests 'com.cards.security.BcryptSha256PasswordEncoderTest'`.
+`./gradlew test --tests 'com.cards.modules.accounts.auth.*'`.
 PostgreSQL запускается в отдельном контейнере Testcontainers. При недоступном
 Docker пропускаются только тесты с PostgreSQL.
 
@@ -902,7 +927,7 @@ Spring **не читает** `backend/.env` — переменные надо п
 | Миграции Flyway | 🔴 нет | `ddl-auto=update` |
 | Изображения/файлы | 🔴 нет | |
 | Резервное копирование | 🔴 нет | |
-| Тесты | 🟢 Юнит-тесты, HTTP-тесты и интеграционные тесты | `CardServiceTest`, `UserServiceTest` и тесты регистрации (§11.1). |
+| Тесты | 🟢 Юнит-тесты, HTTP-тесты и интеграционные тесты | `CardServiceTest`, `DeckServiceTest`, `UserServiceTest` и тесты регистрации (§11.1). |
 
 ### Покрытие тестами бэкенда
 
