@@ -17,7 +17,14 @@ const props = defineProps<{
   // Родитель ведёт Map<cardId, handle>, чтобы координировать flush активной карточки.
   register?: (id: string, handle: EditorHandle | null) => void
 }>()
-const emit = defineEmits<{ activate: [id: string]; remove: [id: string] }>()
+const emit = defineEmits<{
+  activate: [id: string]
+  remove: [id: string]
+  'drag-start': [id: string, event: DragEvent]
+  'drag-over': [id: string, event: DragEvent]
+  drop: [id: string, event: DragEvent]
+  'drag-end': []
+}>()
 
 const editor = ref<EditorHandle | null>(null)
 
@@ -51,12 +58,29 @@ onBeforeUnmount(() => props.register?.(props.card.id, null))
     @click="!isReadOnly && emit('activate', card.id)"
     @keydown.enter.prevent="!isReadOnly && emit('activate', card.id)"
     @keydown.space.prevent="!isReadOnly && emit('activate', card.id)"
+    @dragover="!isReadOnly && emit('drag-over', card.id, $event)"
+    @drop="!isReadOnly && emit('drop', card.id, $event)"
   >
     <span v-if="isReadOnly" class="absolute right-2 top-3 text-xs text-muted" title="Эта карточка содержит данные, которые нельзя редактировать">Только просмотр</span>
+
+    <!-- Drag-handle карточки (появляется при наведении) -->
+    <button
+      v-if="!isReadOnly"
+      type="button"
+      draggable="true"
+      class="absolute -left-6 top-3 grid h-6 w-6 place-items-center rounded-control text-muted opacity-0 hover:text-content focus-visible:opacity-100 group-hover:opacity-100"
+      aria-label="Перетащить карточку"
+      title="Перетащить карточку"
+      @dragstart="emit('drag-start', card.id, $event)"
+      @dragend="emit('drag-end')"
+      @mousedown.stop
+    >
+      <AppIcon name="grip" :size="14" />
+    </button>
+
     <div class="space-y-2">
-      <div>
-        <BlocksView :blocks="card.front?.blocks ?? []" emphasis />
-      </div>
+      <BlocksView :blocks="card.front?.blocks ?? []" />
+      <!-- Legacy: ответ ещё лежит в back (до ленивой миграции в единый richText-документ). -->
       <div v-if="(card.back?.blocks ?? []).length" class="border-t border-divider pt-2">
         <BlocksView :blocks="card.back.blocks" />
       </div>

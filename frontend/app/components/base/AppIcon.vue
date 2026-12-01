@@ -2,10 +2,11 @@
 // Иконка — это Font Awesome (webfont из @fortawesome/fontawesome-free).
 // Мы не храним SVG-пути сами: только маппинг семантического имени на класс FA.
 // Иконка наследует цвет через currentColor, размер — через font-size (свойство size).
-type IconName =
+export type IconName =
   | 'cards' | 'chevron-down' | 'chevron-up' | 'clock' | 'arrow-right' | 'arrow-left' | 'sliders'
   | 'ellipsis-vertical' | 'image' | 'lock' | 'eye' | 'check' | 'logout' | 'user' | 'plus' | 'trash' | 'pen'
   | 'help' | 'table' | 'sync' | 'warning' | 'xmark' | 'list' | 'grip'
+  | 'heading' | 'paragraph' | 'list-ordered' | 'divider' | 'bold' | 'italic' | 'link' | 'strike'
 
 // fa-solid (filled) vs fa-regular (outline) — в соответствии с исходным набором FA Free.
 const FA_CLASS: Record<IconName, string> = {
@@ -33,6 +34,14 @@ const FA_CLASS: Record<IconName, string> = {
   xmark: 'fa-solid fa-xmark',
   list: 'fa-solid fa-list-ul',
   grip: 'fa-solid fa-grip-vertical',
+  heading: 'fa-solid fa-heading',
+  paragraph: 'fa-solid fa-paragraph',
+  'list-ordered': 'fa-solid fa-list-ol',
+  divider: 'fa-solid fa-minus',
+  bold: 'fa-solid fa-bold',
+  italic: 'fa-solid fa-italic',
+  link: 'fa-solid fa-link',
+  strike: 'fa-solid fa-strikethrough',
 }
 
 const props = defineProps<{ name: IconName; size?: number }>()

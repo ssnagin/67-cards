@@ -8,6 +8,7 @@ import { useApi } from '~/composables/api/useApi'
 import { useCards } from '~/composables/content/useCards'
 import { apiEndpoints } from '~/utils/apiEndpoints'
 import { normalizeCard, isSupportedCard } from '~/utils/content/legacy'
+import { docFromText, cardContentFromDoc } from '~/utils/content/richText'
 import type { Card } from '~/types/content/card'
 import type { Deck } from '~/types/content/deck'
 
@@ -84,8 +85,8 @@ async function addCard(initialText = '') {
   const handle = activeHandle()
   if (handle && !(await handle.flush())) { showToast('Не удалось сохранить текущую карточку.'); return }
   try {
-    const front = initialText.trim() ? { blocks: [{ type: 'text', content: initialText }] } : { blocks: [] }
-    const created = await create({ id: '', deckId, front, back: { blocks: [] } })
+    const { front, back } = cardContentFromDoc(docFromText(initialText))
+    const created = await create({ id: '', deckId, front, back })
     cards.value = [...cards.value, created]
     activeCardId.value = created.id
   } catch {
@@ -118,6 +119,62 @@ async function removeCard(cardId: string) {
     cards.value = cards.value.filter(card => card.id !== cardId)
   } catch {
     showToast('Не удалось удалить карточку.')
+  }
+}
+
+// --- Перетаскивание карточек (реордер по position) ---
+const draggingId = ref<string | null>(null)
+const dragOverId = ref<string | null>(null)
+
+function onCardDragStart(cardId: string, event: DragEvent) {
+  if (!canEdit.value || isReadOnlyById(cardId)) { event.preventDefault(); return }
+  draggingId.value = cardId
+  event.dataTransfer?.setData('text/plain', cardId)
+  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
+}
+
+function onCardDragOver(cardId: string, event: DragEvent) {
+  if (!draggingId.value || draggingId.value === cardId) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  dragOverId.value = cardId
+}
+
+async function onCardDrop(targetId: string, event: DragEvent) {
+  event.preventDefault()
+  const fromId = draggingId.value || event.dataTransfer?.getData('text/plain')
+  draggingId.value = null
+  dragOverId.value = null
+  if (!fromId || fromId === targetId) return
+  const from = cards.value.findIndex(c => c.id === fromId)
+  const to = cards.value.findIndex(c => c.id === targetId)
+  if (from < 0 || to < 0) return
+  await reorderCard(from, to)
+}
+
+function onCardDragEnd() {
+  draggingId.value = null
+  dragOverId.value = null
+}
+
+function isReadOnlyById(cardId: string): boolean {
+  const card = cards.value.find(c => c.id === cardId)
+  return !card || isReadOnly(card)
+}
+
+// Перемещает карточку и персистит новый порядок (position = индекс).
+async function reorderCard(from: number, to: number) {
+  const next = [...cards.value]
+  const [moved] = next.splice(from, 1)
+  if (!moved) return
+  next.splice(to, 0, moved)
+  // Обновляем позиции локально и сохраняем перемещённую карточку.
+  const reordered = next.map((card, index) => ({ ...card, position: index }))
+  cards.value = reordered
+  try {
+    await update(moved.id, { ...moved, position: to })
+  } catch {
+    showToast('Не удалось сохранить порядок карточек.')
   }
 }
 
@@ -217,6 +274,10 @@ onBeforeUnmount(() => {
           :register="registerCardHandle"
           @activate="setActive"
           @remove="removeCard"
+          @drag-start="onCardDragStart"
+          @drag-over="onCardDragOver"
+          @drop="onCardDrop"
+          @drag-end="onCardDragEnd"
         />
 
         <label v-if="canEdit" for="new-card-composer" class="sr-only">Новая карточка</label>

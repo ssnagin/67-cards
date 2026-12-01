@@ -1,8 +1,8 @@
 # Контракт редактора карточек (блочный + markdown)
 
-Дата: 30 ноября 2026. Основание: ревью критика и решение владельца. Описывает, как устроен
-редактор карточек на фронте после отказа от `<textarea>`-«блокнота». Модель данных бэкенда и
-REST API **не меняются**.
+> **Обновление 01.12.2026 — переход на Tiptap.** Редактор переведён с markdown/`<textarea>`-блоков
+> на **Tiptap** (Notion-like). Раздел ниже описывает прежнее markdown-устройство; актуальное
+> устройство — в конце документа в «Решения Tiptap».
 
 ## Модель данных (неизменна)
 
@@ -88,3 +88,26 @@ ContentBlock { type, content?, fileId?, url?, data? }
 - **Производительность.** `cards` в `shallowRef`, keyed `v-for` по `card.id`, правки изолированы в блоке,
   при длинных колодах — collapse в read-only и ленивый маунт textarea по фокусу.
 - **Flush — awaitable.** Delete/reorder ждут завершения flush; покрывает `onBeforeUnmount`/`beforeunload`.
+
+---
+
+## Решения Tiptap (01.12.2026)
+
+Переход с markdown на **Tiptap v3** (Notion-like). Бэкенд и REST API **по-прежнему не меняются**.
+
+- **Хранение: один документ на карточку.** Весь контент карточки — один ProseMirror JSON-документ
+  в блоке `{ type: 'richText', data: { doc } }` внутри `front.blocks[0]`. `back.blocks` пустой.
+  Вопрос и ответ разделены внутри документа кастомным узлом `answerDivider`.
+- **Типы блоков внутри Tiptap:** параграф, заголовки H1–H3, маркированный/нумерованный список,
+  таблица (TableKit), разделитель, разделитель «Ответ» — всё в одном дереве.
+- **Notion-like UX:** slash-меню `/` (Suggestion), bubble-меню (жирный/курсив/зачёркнутый/заголовок),
+  drag-handle «⠿» блоков внутри редактора (`@tiptap/extension-drag-handle`, nested), drag-handle
+  карточки целиком (HTML5 DnD, персистит `position`).
+- **Миграция legacy — лениво.** Старые `front`/`back` блоки (text/list/table) конвертируются в один
+  документ с разделителем при первом сохранении (`cardToDoc`/`docFromText` в `utils/content/richText.ts`).
+- **Рендер и тренировка.** `renderDoc` (generateHTML + DOMPurify) — единый read-only рендер.
+  Тренировка разрезает документ по `answerDivider` на вопрос/ответ (`splitDoc`).
+- **Пакеты:** `@tiptap/vue-3`, `@tiptap/core`, `@tiptap/pm`, `@tiptap/starter-kit`,
+  `@tiptap/extension-table`, `@tiptap/extension-placeholder`, `@tiptap/extension-drag-handle`,
+  `@tiptap/suggestion`, `@floating-ui/dom` (все `3.35.1`).
+

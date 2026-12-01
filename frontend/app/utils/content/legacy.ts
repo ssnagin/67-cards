@@ -55,7 +55,7 @@ export function normalizeCard(card: Card): { card: Card; readOnly: boolean } {
   return { card, readOnly: true }
 }
 
-const KNOWN_BLOCK_TYPES = new Set(['text', 'list', 'table', 'image'])
+const KNOWN_BLOCK_TYPES = new Set(['text', 'list', 'table', 'image', 'richText'])
 
 // Карточка редактируема, только если все её блоки можно lossless отобразить и отредактировать.
 // Любой неизвестный тип или malformed table/list → карточка read-only (защита от потери данных).
@@ -63,6 +63,11 @@ export function isSupportedCard(card: Card): boolean {
   const checkSide = (side?: CardSide): boolean => (side?.blocks ?? []).every(block => {
     if (!block) return true
     if (!KNOWN_BLOCK_TYPES.has(block.type)) return false
+    if (block.type === 'richText') {
+      // richText должен содержать ProseMirror-документ в data.doc.
+      const data = block.data as { doc?: unknown } | undefined
+      return !!data && !!data.doc && typeof data.doc === 'object'
+    }
     if (block.type === 'table') {
       const rows = (block.data as { rows?: unknown } | undefined)?.rows
       return Array.isArray(rows) && rows.every(row => Array.isArray(row) && row.every(cell => typeof cell === 'string'))
