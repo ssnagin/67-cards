@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { EditorContent, useEditor } from '@tiptap/vue-3'
-import { BubbleMenu, FloatingMenu } from '@tiptap/vue-3/menus'
+import { BubbleMenu } from '@tiptap/vue-3/menus'
 import StarterKit from '@tiptap/starter-kit'
 import { TableKit } from '@tiptap/extension-table/kit'
 import Placeholder from '@tiptap/extension-placeholder'
@@ -92,6 +92,40 @@ function insertBlock(block: BlockCommand) {
   block.run(current.chain().focus()).run()
 }
 
+// Ручное позиционирование кнопки «+»: ставим её слева от БЛОКА (строки) с курсором,
+// а не у самого курсора. FloatingMenu всегда использует posToDOMRect(selection), поэтому
+// считаем top сами через coordsAtPos от начала текущего блока.
+const rootEl = ref<HTMLElement | null>(null)
+const plusTop = ref(0)
+
+function updatePlusPosition() {
+  const ed = editor.value
+  const root = rootEl.value
+  if (!ed || !root) return
+  try {
+    const { from } = ed.state.selection
+    const coords = ed.view.coordsAtPos(from)
+    const rootRect = root.getBoundingClientRect()
+    plusTop.value = coords.top - rootRect.top
+  } catch {
+    /* noop */
+  }
+}
+
+function onEditorTransaction() {
+  nextTick(updatePlusPosition)
+}
+
+watch(
+  editor,
+  (ed) => {
+    if (!ed) return
+    ed.on('selectionUpdate', updatePlusPosition)
+    ed.on('transaction', onEditorTransaction)
+  },
+  { immediate: true },
+)
+
 // Закрытие меню «+» по клику вне.
 function onPlusDocClick(event: MouseEvent) {
   const el = event.target as Node
@@ -103,7 +137,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onPlusDocClick))
 </script>
 
 <template>
-  <div class="rich-editor">
+  <div ref="rootEl" class="rich-editor">
     <!-- ClientOnly + v-if: гарантия, что Tiptap монтируется только на клиенте и после
          инициализации editor (иначе при SSR/гидратации EditorContent рендерит пустоту,
          и курсор некуда ставить). -->
@@ -112,42 +146,39 @@ onBeforeUnmount(() => document.removeEventListener('click', onPlusDocClick))
       <div v-else class="py-1 text-sm text-muted">Загрузка редактора…</div>
     </ClientOnly>
 
-    <!-- Кнопка «+» слева от текущей строки: открывает меню вставки блока (как slash «/»). -->
-    <FloatingMenu
+    <!-- Кнопка «+» слева от текущей строки (gutter): открывает меню вставки блока. -->
+    <div
       v-if="editor"
-      :editor="editor"
-      :options="{ placement: 'left-start' }"
-      :should-show="() => editor?.isEditable ?? false"
-      class="z-40"
+      data-plus-menu
+      class="plus-anchor"
+      :style="{ top: `${plusTop}px` }"
     >
-      <div data-plus-menu class="relative">
-        <button
-          type="button"
-          class="grid h-6 w-6 place-items-center rounded-full border border-divider bg-raised text-muted transition-colors hover:text-content hover:bg-surface"
-          :aria-expanded="plusOpen"
-          aria-label="Добавить блок"
-          title="Добавить блок"
-          @mousedown.prevent
-          @click="plusOpen = !plusOpen"
-        >
-          <AppIcon :name="plusOpen ? 'xmark' : 'plus'" :size="14" />
-        </button>
+      <button
+        type="button"
+        class="grid h-6 w-6 place-items-center rounded-full border border-divider bg-raised text-muted transition-colors hover:text-content hover:bg-surface"
+        :aria-expanded="plusOpen"
+        aria-label="Добавить блок"
+        title="Добавить блок"
+        @mousedown.prevent
+        @click="plusOpen = !plusOpen"
+      >
+        <AppIcon :name="plusOpen ? 'xmark' : 'plus'" :size="14" />
+      </button>
 
-        <div v-if="plusOpen" class="absolute left-0 top-7 w-56 overflow-hidden rounded-control border border-divider bg-raised py-1 shadow-lg">
-          <button
-            v-for="block in BLOCK_COMMANDS"
-            :key="block.title"
-            type="button"
-            class="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[14px] text-content hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
-            @mousedown.prevent
-            @click="insertBlock(block)"
-          >
-            <AppIcon :name="block.icon" :size="15" class="text-muted" />
-            {{ block.title }}
-          </button>
-        </div>
+      <div v-if="plusOpen" class="absolute left-0 top-7 w-56 overflow-hidden rounded-control border border-divider bg-raised py-1 shadow-lg">
+        <button
+          v-for="block in BLOCK_COMMANDS"
+          :key="block.title"
+          type="button"
+          class="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[14px] text-content hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+          @mousedown.prevent
+          @click="insertBlock(block)"
+        >
+          <AppIcon :name="block.icon" :size="15" class="text-muted" />
+          {{ block.title }}
+        </button>
       </div>
-    </FloatingMenu>
+    </div>
 
     <BubbleMenu
       v-if="editor"
@@ -165,6 +196,14 @@ onBeforeUnmount(() => document.removeEventListener('click', onPlusDocClick))
 
 <style scoped>
 .rich-editor { position: relative; }
+
+/* Кнопка «+» в левом gutter — позиционируется по top из скрипта, левее текста. */
+.plus-anchor {
+  position: absolute;
+  left: -28px;
+  z-index: 40;
+  transform: translateY(-3px);
+}
 
 :deep(.tiptap) {
   outline: none;

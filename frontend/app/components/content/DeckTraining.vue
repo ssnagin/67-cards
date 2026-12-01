@@ -62,6 +62,8 @@ function move(offset: number) {
 .rich-render :deep(h2) { font-size: 1.25rem; font-weight: 700; margin: 0.5rem 0 0.25rem; }
 .rich-render :deep(h3) { font-size: 1.125rem; font-weight: 600; margin: 0.5rem 0 0.25rem; }
 .rich-render :deep(ul), .rich-render :deep(ol) { padding-left: 1.5rem; margin: 0 0 0.25rem; }
+.rich-render :deep(ul) { list-style: disc; }
+.rich-render :deep(ol) { list-style: decimal; }
 .rich-render :deep(a) { color: var(--color-link); text-decoration: underline; }
 .rich-render :deep(table) { border-collapse: collapse; width: 100%; margin: 0.5rem 0; }
 .rich-render :deep(th), .rich-render :deep(td) { border: 1px solid var(--color-divider); padding: 0.375rem 0.75rem; text-align: left; }
