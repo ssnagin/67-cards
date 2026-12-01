@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { EditorContent, useEditor } from '@tiptap/vue-3'
-import { BubbleMenu } from '@tiptap/vue-3/menus'
+import { BubbleMenu, FloatingMenu } from '@tiptap/vue-3/menus'
 import StarterKit from '@tiptap/starter-kit'
 import { TableKit } from '@tiptap/extension-table/kit'
 import Placeholder from '@tiptap/extension-placeholder'
 import AppIcon from '~/components/base/AppIcon.vue'
 import { emptyDoc } from '~/utils/content/richText'
+import { SlashCommand } from '~/utils/tiptap/SlashCommand'
+import { BLOCK_COMMANDS } from '~/utils/tiptap/blockCommands'
+import type { BlockCommand } from '~/utils/tiptap/blockCommands'
 import type { JSONContent } from '@tiptap/core'
 
 // Один Tiptap-редактор на КАРТОЧКУ: вопрос и ответ в одном документе, разделённые
@@ -38,6 +41,7 @@ const editor = useEditor({
     }),
     TableKit.configure({ table: { resizable: true } }),
     Placeholder.configure({ placeholder: props.placeholder ?? 'Введите текст…' }),
+    SlashCommand,
   ],
   editorProps: {
     attributes: {
@@ -78,6 +82,24 @@ onMounted(() => {
 })
 
 defineExpose({ focus: () => editor.value?.commands.focus() })
+
+// Кнопка «+» слева: открывает меню вставки блока (тот же список, что и slash-меню).
+const plusOpen = ref(false)
+function insertBlock(block: BlockCommand) {
+  const current = editor.value
+  if (!current) return
+  plusOpen.value = false
+  block.run(current.chain().focus()).run()
+}
+
+// Закрытие меню «+» по клику вне.
+function onPlusDocClick(event: MouseEvent) {
+  const el = event.target as Node
+  if (!(el instanceof Element) || !el.closest('[data-plus-menu]')) plusOpen.value = false
+}
+onMounted(() => document.addEventListener('click', onPlusDocClick))
+onBeforeUnmount(() => document.removeEventListener('click', onPlusDocClick))
+
 </script>
 
 <template>
@@ -89,6 +111,43 @@ defineExpose({ focus: () => editor.value?.commands.focus() })
       <EditorContent v-if="editor" :editor="editor" />
       <div v-else class="py-1 text-sm text-muted">Загрузка редактора…</div>
     </ClientOnly>
+
+    <!-- Кнопка «+» слева от текущей строки: открывает меню вставки блока (как slash «/»). -->
+    <FloatingMenu
+      v-if="editor"
+      :editor="editor"
+      :options="{ placement: 'left-start' }"
+      :should-show="() => editor?.isEditable ?? false"
+      class="z-40"
+    >
+      <div data-plus-menu class="relative">
+        <button
+          type="button"
+          class="grid h-6 w-6 place-items-center rounded-full border border-divider bg-raised text-muted transition-colors hover:text-content hover:bg-surface"
+          :aria-expanded="plusOpen"
+          aria-label="Добавить блок"
+          title="Добавить блок"
+          @mousedown.prevent
+          @click="plusOpen = !plusOpen"
+        >
+          <AppIcon :name="plusOpen ? 'xmark' : 'plus'" :size="14" />
+        </button>
+
+        <div v-if="plusOpen" class="absolute left-0 top-7 w-56 overflow-hidden rounded-control border border-divider bg-raised py-1 shadow-lg">
+          <button
+            v-for="block in BLOCK_COMMANDS"
+            :key="block.title"
+            type="button"
+            class="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[14px] text-content hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+            @mousedown.prevent
+            @click="insertBlock(block)"
+          >
+            <AppIcon :name="block.icon" :size="15" class="text-muted" />
+            {{ block.title }}
+          </button>
+        </div>
+      </div>
+    </FloatingMenu>
 
     <BubbleMenu
       v-if="editor"

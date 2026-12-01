@@ -1,47 +1,29 @@
 import { Extension } from '@tiptap/core'
-import type { ChainedCommands } from '@tiptap/core'
 import Suggestion from '@tiptap/suggestion'
 import { VueRenderer } from '@tiptap/vue-3'
-import type { IconName } from '~/components/base/AppIcon.vue'
 import SlashMenu from '~/components/content/SlashMenu.vue'
+import { filterBlocks } from '~/utils/tiptap/blockCommands'
+import type { BlockCommand } from '~/utils/tiptap/blockCommands'
 
-// Slash-меню «/»: набор вставок блоков, как в Notion.
-
-interface CommandItem {
-  title: string
-  icon: IconName
-  command: (chain: ChainedCommands) => void
-}
-
-function commandItems(): CommandItem[] {
-  return [
-    { title: 'Текст', icon: 'paragraph', command: c => c.setParagraph().run() },
-    { title: 'Заголовок 1', icon: 'heading', command: c => c.toggleHeading({ level: 1 }).run() },
-    { title: 'Заголовок 2', icon: 'heading', command: c => c.toggleHeading({ level: 2 }).run() },
-    { title: 'Заголовок 3', icon: 'heading', command: c => c.toggleHeading({ level: 3 }).run() },
-    { title: 'Маркированный список', icon: 'list', command: c => c.toggleBulletList().run() },
-    { title: 'Нумерованный список', icon: 'list-ordered', command: c => c.toggleOrderedList().run() },
-    { title: 'Таблица', icon: 'table', command: c => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
-    { title: 'Разделитель', icon: 'divider', command: c => c.setHorizontalRule().run() },
-    { title: 'Разделитель «Ответ»', icon: 'divider', command: c => c.setAnswerDivider().run() },
-  ]
-}
+// Slash-меню «/»: набор вставок блоков, как в Notion. Навигация — стрелками ↑↓, выбор Enter.
 
 export const SlashCommand = Extension.create({
   name: 'slashCommand',
 
   addProseMirrorPlugins() {
     return [
-      Suggestion<CommandItem, CommandItem>({
+      Suggestion<BlockCommand, BlockCommand>({
         editor: this.editor,
         char: '/',
         allowSpaces: false,
-        // По выбору пункта: удаляем введённый «/» и выполняем команду.
+        // По выбору пункта: удаляем введённый «/запрос» и выполняем команду.
+        // Разделяем на два шага (deleteRange затем insert), чтобы невалидный range
+        // не прерывал вставку блока целиком.
         command: ({ editor, range, props }) => {
-          props.command(editor.chain().focus().deleteRange(range))
+          if (range) editor.chain().focus().deleteRange(range).run()
+          props.run(editor.chain().focus()).run()
         },
-        items: ({ query }) =>
-          commandItems().filter(item => item.title.toLowerCase().includes(query.toLowerCase())),
+        items: ({ query }) => filterBlocks(query),
         render: () => {
           let component: VueRenderer | null = null
           let unmount: (() => void) | null = null
@@ -50,7 +32,6 @@ export const SlashCommand = Extension.create({
               component = new VueRenderer(SlashMenu, {
                 props: {
                   items: props.items.map(i => ({ title: i.title, icon: i.icon })),
-                  activeIndex: 0,
                   select: (index: number) => {
                     const item = props.items[index]
                     if (item) props.command(item)
@@ -64,6 +45,19 @@ export const SlashCommand = Extension.create({
               component?.updateProps({ items: props.items.map(i => ({ title: i.title, icon: i.icon })) })
             },
             onKeyDown(props) {
+              const menu = component?.ref as { move?: (d: number) => void; chooseCurrent?: () => void } | null
+              if (props.event.key === 'ArrowDown') {
+                menu?.move?.(1)
+                return true
+              }
+              if (props.event.key === 'ArrowUp') {
+                menu?.move?.(-1)
+                return true
+              }
+              if (props.event.key === 'Enter') {
+                menu?.chooseCurrent?.()
+                return true
+              }
               if (props.event.key === 'Escape') {
                 unmount?.()
                 return true
