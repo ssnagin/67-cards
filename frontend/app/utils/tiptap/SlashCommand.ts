@@ -17,8 +17,6 @@ export const SlashCommand = Extension.create({
         char: '/',
         allowSpaces: false,
         // По выбору пункта: удаляем введённый «/запрос» и выполняем команду.
-        // Разделяем на два шага (deleteRange затем insert), чтобы невалидный range
-        // не прерывал вставку блока целиком.
         command: ({ editor, range, props }) => {
           if (range) editor.chain().focus().deleteRange(range).run()
           props.run(editor.chain().focus()).run()
@@ -29,11 +27,12 @@ export const SlashCommand = Extension.create({
           let unmount: (() => void) | null = null
           return {
             onStart(props) {
+              currentItems = props.items
               component = new VueRenderer(SlashMenu, {
                 props: {
-                  items: props.items.map(i => ({ title: i.title, icon: i.icon })),
+                  items: currentItems.map(i => ({ title: i.title, icon: i.icon })),
                   select: (index: number) => {
-                    const item = props.items[index]
+                    const item = currentItems[index]
                     if (item) props.command(item)
                   },
                 },
@@ -42,7 +41,8 @@ export const SlashCommand = Extension.create({
               unmount = props.mount(component.element as HTMLElement)
             },
             onUpdate(props) {
-              component?.updateProps({ items: props.items.map(i => ({ title: i.title, icon: i.icon })) })
+              currentItems = props.items
+              component?.updateProps({ items: currentItems.map(i => ({ title: i.title, icon: i.icon })) })
             },
             onKeyDown(props) {
               const menu = component?.ref as { move?: (d: number) => void; chooseCurrent?: () => void } | null
