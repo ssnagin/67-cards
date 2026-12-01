@@ -1,11 +1,11 @@
-export type ContentBlockType = 'text' | 'image' | 'table'
+export type ContentBlockType = 'text' | 'image' | 'table' | 'list'
 
 export type ContentBlock = {
   type: ContentBlockType
-  content?: string   // для text
+  content?: string   // для text (markdown)
   fileId?: string    // для image (GridFS/S3 key)
   url?: string       // альтернатива fileId
-  data?: unknown     // для table и прочих структур
+  data?: unknown     // для table { rows }, list { items, ordered? } и прочих структур
 }
 
 export type CardSide = {

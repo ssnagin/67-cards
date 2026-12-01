@@ -5,7 +5,7 @@
 type IconName =
   | 'cards' | 'chevron-down' | 'chevron-up' | 'clock' | 'arrow-right' | 'arrow-left' | 'sliders'
   | 'ellipsis-vertical' | 'image' | 'lock' | 'eye' | 'check' | 'logout' | 'user' | 'plus' | 'trash' | 'pen'
-  | 'help' | 'table' | 'sync' | 'warning'
+  | 'help' | 'table' | 'sync' | 'warning' | 'xmark' | 'list' | 'grip'
 
 // fa-solid (filled) vs fa-regular (outline) — в соответствии с исходным набором FA Free.
 const FA_CLASS: Record<IconName, string> = {
@@ -30,6 +30,9 @@ const FA_CLASS: Record<IconName, string> = {
   table: 'fa-solid fa-table',
   sync: 'fa-solid fa-arrows-rotate',
   warning: 'fa-solid fa-triangle-exclamation',
+  xmark: 'fa-solid fa-xmark',
+  list: 'fa-solid fa-list-ul',
+  grip: 'fa-solid fa-grip-vertical',
 }
 
 const props = defineProps<{ name: IconName; size?: number }>()

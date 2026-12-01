@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import type { Card, ContentBlock } from '~/types/content/card'
+import BlocksView from '~/components/content/BlocksView.vue'
+import type { Card } from '~/types/content/card'
+
 const props = defineProps<{ cards: Card[] }>()
 const emit = defineEmits<{ close: [] }>()
 const index = ref(0)
@@ -15,12 +17,8 @@ function move(offset: number) {
   index.value = Math.max(0, Math.min(props.cards.length - 1, index.value + offset))
   revealed.value = false
 }
-function tableRows(data: unknown): string[][] | null {
-  if (!data || typeof data !== 'object' || !('rows' in data) || !Array.isArray(data.rows)) return null
-  return data.rows.every(row => Array.isArray(row) && row.every(cell => typeof cell === 'string')) ? data.rows as string[][] : null
-}
-function structuredData(block: ContentBlock) { return typeof block.data === 'string' ? block.data : JSON.stringify(block.data, null, 2) }
 </script>
+
 <template>
   <section class="flex min-h-dvh flex-col px-6 py-5" aria-label="Тренировка карточек">
     <header class="flex justify-end"><button type="button" class="min-h-11 px-3 text-link focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @click="emit('close')">Выйти из тренировки</button></header>
@@ -31,13 +29,7 @@ function structuredData(block: ContentBlock) { return typeof block.data === 'str
           <div v-for="(side, sideIndex) in [current.front, ...(revealed ? [current.back] : [])]" :key="sideIndex" :class="sideIndex ? 'border-t border-divider pt-5' : ''">
             <h2 class="mb-3 text-sm text-muted">{{ sideIndex ? 'Ответ' : 'Вопрос' }}</h2>
             <p v-if="!side?.blocks?.length" class="text-muted">Нет содержимого</p>
-            <div v-for="(block, blockIndex) in (side?.blocks ?? []).filter(Boolean)" :key="blockIndex" class="mb-3">
-              <p v-if="block.content != null" class="whitespace-pre-wrap break-words">{{ block.content }}</p>
-              <img v-if="block.type === 'image' && block.url" :src="block.url" alt="Изображение карточки" class="max-w-full">
-              <p v-else-if="block.type === 'image'" class="text-muted">Изображение недоступно</p>
-              <div v-if="block.type === 'table' && tableRows(block.data)" class="overflow-x-auto" tabindex="0" aria-label="Таблица карточки"><table class="border-collapse"><tbody><tr v-for="(row, ri) in tableRows(block.data)" :key="ri"><td v-for="(cell, ci) in row" :key="ci" class="border border-divider px-3 py-2">{{ cell }}</td></tr></tbody></table></div>
-              <pre v-else-if="block.data != null" class="overflow-x-auto whitespace-pre-wrap">{{ structuredData(block) }}</pre>
-            </div>
+            <BlocksView v-else :blocks="side.blocks" />
           </div>
           <button v-if="!revealed" type="button" class="min-h-11 rounded-control bg-brand-primary px-4 font-semibold text-content" @click="reveal">Показать ответ</button>
         </article>
