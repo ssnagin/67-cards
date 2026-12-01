@@ -5,6 +5,7 @@ import StarterKit from '@tiptap/starter-kit'
 import { TableKit } from '@tiptap/extension-table/kit'
 import Placeholder from '@tiptap/extension-placeholder'
 import AppIcon from '~/components/base/AppIcon.vue'
+import { emptyDoc } from '~/utils/content/richText'
 import type { JSONContent } from '@tiptap/core'
 
 // Один Tiptap-редактор на КАРТОЧКУ: вопрос и ответ в одном документе, разделённые
@@ -16,9 +17,20 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ 'update:modelValue': [doc: JSONContent] }>()
 
+// Содержимое редактора — всегда валидный ProseMirror-документ. Родитель (CardEditor)
+// гарантирует это через cardToDoc/ensureValidDoc, но на всякий случай не передаём
+// `content` как undefined/пустой объект: иначе Tiptap создаст пустой документ без
+// inline-узлов, и курсор нельзя будет поставить (ошибка «TextSelection endpoint not
+// pointing into a node with inline content (doc)»).
+function initialContent(): JSONContent {
+  const doc = props.modelValue
+  return doc && typeof doc === 'object' && doc.type === 'doc' ? doc : emptyDoc()
+}
+
 const editor = useEditor({
-  content: props.modelValue,
-  editable: props.editable ?? true,
+  content: initialContent(),
+  editable: true,
+  autofocus: false,
   extensions: [
     StarterKit.configure({
       heading: { levels: [1, 2, 3] },
@@ -38,27 +50,31 @@ const editor = useEditor({
 })
 
 // Синхронизация извне (после сохранения/миграции родитель пересоздаёт doc).
+// `deep: true` + `immediate: true` нужны, чтобы: (1) подхватить контент, если редактор
+// создался раньше, чем вычислился modelValue; (2) отследить вложенные изменения doc,
+// а не только смену ссылки на корневой объект.
 watch(
   () => props.modelValue,
   (doc) => {
     const current = editor.value
     if (!current) return
-    if (JSON.stringify(current.getJSON()) !== JSON.stringify(doc)) {
-      current.commands.setContent(doc, { emitUpdate: false })
+    const next = doc && typeof doc === 'object' && doc.type === 'doc' ? doc : emptyDoc()
+    if (JSON.stringify(current.getJSON()) !== JSON.stringify(next)) {
+      current.commands.setContent(next, { emitUpdate: false })
     }
   },
-)
-
-watch(
-  () => props.editable,
-  (value) => editor.value?.setEditable(value ?? true),
+  { immediate: true, deep: true },
 )
 
 onBeforeUnmount(() => editor.value?.destroy())
 
-// Автофокус при монтировании активной карточки — сразу можно печатать.
+// Автофокус + гарантия editable при монтировании активной карточки.
+// `useEditor` создаёт Editor в onMounted, поэтому setEditable/focus — после nextTick.
 onMounted(() => {
-  nextTick(() => editor.value?.commands.focus('start'))
+  nextTick(() => {
+    editor.value?.setEditable(true)
+    editor.value?.commands.focus('start')
+  })
 })
 
 defineExpose({ focus: () => editor.value?.commands.focus() })
@@ -66,7 +82,13 @@ defineExpose({ focus: () => editor.value?.commands.focus() })
 
 <template>
   <div class="rich-editor">
-    <EditorContent :editor="editor" />
+    <!-- ClientOnly + v-if: гарантия, что Tiptap монтируется только на клиенте и после
+         инициализации editor (иначе при SSR/гидратации EditorContent рендерит пустоту,
+         и курсор некуда ставить). -->
+    <ClientOnly>
+      <EditorContent v-if="editor" :editor="editor" />
+      <div v-else class="py-1 text-sm text-muted">Загрузка редактора…</div>
+    </ClientOnly>
 
     <BubbleMenu
       v-if="editor"

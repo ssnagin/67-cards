@@ -27,7 +27,12 @@ function text(value: string, marks: JSONContent['marks'] = []): JSONContent {
 }
 
 function paragraph(content: JSONContent[] = []): JSONContent {
-  return { type: 'paragraph', content }
+  // Пустой абзац `{ type: 'paragraph' }` валиден и inline-capable для ProseMirror
+  // (Fragment.fromJSON(undefined) → Fragment.empty). Явный `content: []` тоже валиден,
+  // но `editor.getJSON()` для пустого абзаца возвращает `{ type: 'paragraph' }` БЕЗ поля
+  // `content`. Чтобы результат карточки не отличался от того, что вернёт Tiptap (и не
+  // вызывал лишний setContent при первом сохранении), опускаем пустой массив.
+  return content.length ? { type: 'paragraph', content } : { type: 'paragraph' }
 }
 
 function divider(): JSONContent {
@@ -119,16 +124,48 @@ function normalizeDoc(node: JSONContent): JSONContent {
   return next
 }
 
+// Блок — «текстовый» узел, в который ProseMirror может поставить курсор (inline-capable).
+// Это параграф, заголовок, элемент списка и т.п. Разделитель (horizontalRule) и таблица
+// таковыми не являются, но их нельзя оставлять единственными/крайними в документе.
+const INLINE_BLOCK_TYPES = new Set(['paragraph', 'heading', 'listItem', 'bulletList', 'orderedList', 'blockquote', 'codeBlock', 'taskList', 'taskItem', 'details', 'detailsContent'])
+
+// Гарантия валидности документа: у doc всегда есть `content`, среди него есть хотя бы
+// один блок с inline-содержимым (куда можно поставить курсор), и документ не начинается
+// и не заканчивается атомарным разделителем. Это защита от сохранённых ранее «битых»
+// `data.doc` (например `{ type: 'doc' }` без content, или doc с одним разделителем без
+// параграфов) — без неё Tiptap создаёт документ без inline-позиции на краях, и ошибка
+// «TextSelection endpoint not pointing into a node with inline content (doc)»
+// не даёт поставить курсор ни в вопрос, ни в ответ.
+function ensureValidDoc(doc: JSONContent | null | undefined): JSONContent {
+  if (!doc || typeof doc !== 'object' || doc.type !== 'doc') {
+    return emptyDoc()
+  }
+  const content = Array.isArray(doc.content) ? doc.content : []
+  const cleanContent = content.filter(node => !!node && typeof node.type === 'string')
+  const hasInlineBlock = cleanContent.some(node => INLINE_BLOCK_TYPES.has(node.type!))
+  if (!cleanContent.length || !hasInlineBlock) {
+    // Либо пусто, либо нет ни одного текстового блока — подставляем эталонный документ.
+    return emptyDoc()
+  }
+  // Убираем разделитель/атом с краёв документа: крайние позиции должны попадать в
+  // текстовый блок, иначе клик по краю резолвится в doc и курсор не ставится.
+  const result = [...cleanContent]
+  while (result.length && !INLINE_BLOCK_TYPES.has(result[0]!.type!)) result.shift()
+  while (result.length && !INLINE_BLOCK_TYPES.has(result[result.length - 1]!.type!)) result.pop()
+  if (!result.length) return emptyDoc()
+  return { ...doc, content: result }
+}
+
 // Legacy-карточка (или уже richText) → один документ: вопрос + разделитель + ответ.
 export function cardToDoc(card: Card): JSONContent {
   const frontBlock = card.front?.blocks?.[0]
   const frontDoc = blockDoc(frontBlock)
-  if (frontDoc) return normalizeDoc(frontDoc)
+  if (frontDoc) return ensureValidDoc(normalizeDoc(frontDoc))
 
   const question = sideNodes(card.front)
   const answer = sideNodes(card.back)
   const content: JSONContent[] = [...(question.length ? question : [paragraph()]), divider(), ...(answer.length ? answer : [paragraph()])]
-  return { type: 'doc', content }
+  return ensureValidDoc({ type: 'doc', content })
 }
 
 // Документ → блоки для сохранения: единственный richText-блок в front, back пустой.
