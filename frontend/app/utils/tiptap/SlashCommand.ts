@@ -25,6 +25,10 @@ export const SlashCommand = Extension.create({
         render: () => {
           let component: VueRenderer | null = null
           let unmount: (() => void) | null = null
+          // Актуальный список items. На onStart он пуст (items подгружаются асинхронно),
+          // поэтому замыкание на onStart-props ломает выбор. Храним список в переменной,
+          // обновляемой в onStart/onUpdate.
+          let currentItems: BlockCommand[] = []
           return {
             onStart(props) {
               currentItems = props.items
