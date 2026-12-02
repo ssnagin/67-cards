@@ -1,11 +1,9 @@
-import { toRaw } from 'vue'
 import type { Card } from '~/types/content/card'
 
-// structuredClone не умеет клонировать Vue-реактивные прокси (props/ref отдают их
-// наружу). toRaw снимает обёртку до исходного plain-объекта — после этого клонирование
-// работает, а данные (чистый JSON с бэкенда) остаются нетронутыми.
+// Карточки — JSON из API. Снимок через JSON снимает также вложенные Vue-прокси,
+// которые попадают в черновик после правки вариантов ответа.
 function cloneCard(card: Card): Card {
-  return structuredClone(toRaw(card))
+  return JSON.parse(JSON.stringify(card)) as Card
 }
 
 // Per-card черновик с сериализованным автосохранением.
@@ -46,9 +44,8 @@ export function useCardDraft(
     while (dirty.value) {
       saving.value = true
       const revisionAtSend = revision
-      const snapshot = cloneCard(draft.value)
       try {
-        const saved = await persist(snapshot)
+        const saved = await persist(cloneCard(draft.value))
         error.value = ''
         if (revision === revisionAtSend) {
           // Правок за время полёта не было — принимаем ответ сервера как baseline.

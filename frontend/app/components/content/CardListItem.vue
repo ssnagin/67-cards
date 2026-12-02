@@ -11,6 +11,7 @@ interface EditorHandle { flush: () => Promise<boolean>; isDirty: () => boolean }
 
 const props = defineProps<{
   card: Card
+  quiz: boolean
   isActive: boolean
   isReadOnly: boolean
   persist: (card: Card) => Promise<Card>
@@ -18,6 +19,7 @@ const props = defineProps<{
   register?: (id: string, handle: EditorHandle | null) => void
 }>()
 const emit = defineEmits<{
+  'sync-status': [status: 'saved' | 'saving' | 'dirty' | 'error']
   activate: [id: string]
   remove: [id: string]
   'drag-start': [id: string, event: DragEvent]
@@ -46,7 +48,7 @@ onBeforeUnmount(() => props.register?.(props.card.id, null))
 </script>
 
 <template>
-  <CardEditor v-if="isActive && !isReadOnly" :ref="setEditorRef" :card="card" :persist="persist" />
+  <CardEditor v-if="isActive && !isReadOnly" :ref="setEditorRef" :card="card" :persist="persist" :quiz="quiz" @sync-status="emit('sync-status', $event)" />
   <!-- Read-only карточка: «сплошняк» как блок заметки в Notion — без рамки и фона,
        подсветка появляется только при наведении. Клик — перейти в редактирование. -->
   <article
@@ -66,7 +68,7 @@ onBeforeUnmount(() => props.register?.(props.card.id, null))
       v-if="!isReadOnly"
       type="button"
       draggable="true"
-      class="absolute -left-6 top-3 grid h-6 w-6 place-items-center rounded-control text-muted opacity-0 hover:text-content focus-visible:opacity-100 group-hover:opacity-100"
+      class="absolute -left-6 top-3 grid h-6 w-6 place-items-center rounded-control text-muted opacity-0 cursor-grab active:cursor-grabbing hover:text-content focus-visible:opacity-100 group-hover:opacity-100"
       aria-label="Перетащить карточку"
       title="Перетащить карточку"
       @dragstart="emit('drag-start', card.id, $event)"
@@ -84,6 +86,9 @@ onBeforeUnmount(() => props.register?.(props.card.id, null))
         <BlocksView :blocks="card.back.blocks" />
       </template>
     </div>
+    <ul v-if="quiz && card.quizOptions?.length" class="mt-3 space-y-1 text-sm text-muted">
+      <li v-for="(option, index) in card.quizOptions" :key="index">{{ index === card.correctOption ? '✓ ' : '○ ' }}{{ option || 'Пустой вариант' }}</li>
+    </ul>
     <button
       v-if="!isReadOnly"
       type="button"

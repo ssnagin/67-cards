@@ -42,6 +42,11 @@ public class CardService {
         Card card = getOwnedCard(deckId, cardId);
         card.setFront(changes.getFront());
         card.setBack(changes.getBack());
+        // Старые клиенты не передают варианты и не должны их удалять.
+        if (changes.getQuizOptions() != null) {
+            card.setQuizOptions(changes.getQuizOptions());
+            card.setCorrectOption(changes.getCorrectOption());
+        }
         // Older clients omit position; preserve the established order.
         if (changes.getPosition() != null) card.setPosition(changes.getPosition());
         // Старые клиенты не передают глубину и не должны сбрасывать вложенность.

@@ -16,21 +16,29 @@ useHead({ title: '67 Cards — Рабочее пространство' })
 const { user } = useAppAuth()
 const { collections, recentCards, pending, error, refresh, createDeck } = useWorkspace()
 const collectionNotice = ref('')
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
+function showNotice(message: string) {
+  collectionNotice.value = message
+  clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => { collectionNotice.value = '' }, 5000)
+}
+onBeforeUnmount(() => clearTimeout(noticeTimer))
 
 function collectionUpdated(deck: Deck) {
   collections.value = collections.value.map(item => item.id === deck.id ? deck : item)
-  collectionNotice.value = `Коллекция «${deck.title}» переименована.`
+  showNotice(`Коллекция «${deck.title}» переименована.`)
 }
 
 function collectionDeleted(id: string) {
   const deck = collections.value.find(item => item.id === id)
   collections.value = collections.value.filter(item => item.id !== id)
-  collectionNotice.value = `Коллекция «${deck?.title ?? ''}» удалена.`
+  showNotice(`Коллекция «${deck?.title ?? ''}» удалена.`)
 }
 
 // --- Создание коллекции ---
 const creating = ref(false)
 const newTitle = ref('')
+const newMode = ref<'normal' | 'game'>('normal')
 const newDescription = ref('')
 const savingDeck = ref(false)
 const deckError = ref('')
@@ -38,6 +46,7 @@ const deckError = ref('')
 function openCreate() {
   creating.value = true
   newTitle.value = ''
+  newMode.value = 'normal'
   newDescription.value = ''
   deckError.value = ''
 }
@@ -45,6 +54,7 @@ function openCreate() {
 function cancelCreate() {
   creating.value = false
   newTitle.value = ''
+  newMode.value = 'normal'
   newDescription.value = ''
   deckError.value = ''
 }
@@ -58,7 +68,12 @@ async function submitDeck() {
   savingDeck.value = true
   deckError.value = ''
   try {
-    await createDeck({ title, description: newDescription.value.trim(), isPublic: false })
+    await createDeck({
+      title,
+      description: newDescription.value.trim(),
+      isPublic: false,
+      type: newMode.value === 'game' ? 'QUIZ' : 'NORMAL',
+    })
     creating.value = false
     newTitle.value = ''
     newDescription.value = ''
@@ -159,6 +174,11 @@ onMounted(() => refresh())
             placeholder="Необязательно"
             :disabled="savingDeck"
           />
+          <label for="new-deck-mode" class="mb-2 block text-sm font-medium text-content">Режим коллекции</label>
+          <select id="new-deck-mode" v-model="newMode" :disabled="savingDeck" class="mb-5 min-h-12 w-full rounded-control border border-divider bg-canvas px-3 text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
+            <option value="normal">Обычный</option>
+            <option value="game">Игра</option>
+          </select>
           <p v-if="deckError" class="mb-4 text-[14px] text-danger" role="alert"><span aria-hidden="true">⚠ </span>{{ deckError }}</p>
           <div class="flex items-center gap-3">
             <button
@@ -179,7 +199,7 @@ onMounted(() => refresh())
           </div>
         </form>
 
-        <p v-if="collectionNotice" class="mt-4 text-content" role="status">{{ collectionNotice }}</p>
+        <div v-if="collectionNotice" class="fixed bottom-6 right-6 z-50 max-w-sm rounded-control border border-divider bg-raised p-4 text-content shadow-lg" role="status">{{ collectionNotice }}</div>
         <!-- Пустое -->
         <div v-if="!pending && collections.length === 0" class="mt-4 flex h-[96px] items-center justify-center rounded-control border border-dashed border-divider text-[15px] text-muted">
           Пока нет коллекций. Создайте первую, чтобы начать.

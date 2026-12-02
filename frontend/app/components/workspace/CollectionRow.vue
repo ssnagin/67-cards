@@ -89,7 +89,10 @@ async function remove() {
       <button type="button" class="min-h-11 w-full rounded-control px-3 text-left text-content hover:bg-raised focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @click="openRename">Переименовать</button>
       <button type="button" class="min-h-11 w-full rounded-control px-3 text-left text-danger hover:bg-raised focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @click="mode = 'delete'">Удалить</button>
     </div>
-    <form v-if="mode === 'rename'" class="border-t border-divider p-4" @submit.prevent="rename">
+    <Teleport to="body">
+    <div v-if="mode === 'rename'" class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" @click.self="close" @keydown.esc="close">
+    <form role="dialog" aria-modal="true" :aria-labelledby="`rename-heading-${deck.id}`" class="w-full max-w-md rounded-control border border-divider bg-surface p-6 shadow-lg" @submit.prevent="rename">
+      <h2 :id="`rename-heading-${deck.id}`" class="mb-4 text-xl font-semibold">Переименовать коллекцию</h2>
       <label :for="`rename-${deck.id}`" class="mb-2 block text-content">Название коллекции</label>
       <input :id="`rename-${deck.id}`" v-model="title" maxlength="200" :disabled="busy" class="min-h-11 w-full rounded-control border border-divider bg-canvas px-3 text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
       <p v-if="error" class="mt-2 text-danger" role="alert">{{ error }}</p>
@@ -98,6 +101,8 @@ async function remove() {
         <button type="button" :disabled="busy" class="min-h-11 px-4 text-muted" @click="close">Отмена</button>
       </div>
     </form>
+    </div>
+    </Teleport>
     <div v-if="mode === 'delete'" class="border-t border-divider p-4">
       <p class="text-content">Удалить коллекцию «{{ deck.title }}» и все её карточки? Это действие нельзя отменить.</p>
       <p v-if="error" class="mt-2 text-danger" role="alert">{{ error }}</p>

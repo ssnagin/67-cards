@@ -29,6 +29,14 @@ function setStatus(value: SyncStatus) {
   emit('sync-status', value)
 }
 
+// Внешнее переименование обновляет поле, когда локальная правка завершена.
+watch(() => props.deck.title, (value) => {
+  if (status.value === 'saved') {
+    title.value = value
+    persistedTitle = value
+  }
+})
+
 // Ответ прежней коллекции не должен затереть новый ввод.
 watch(() => props.deck.id, () => {
   generation++

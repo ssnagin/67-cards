@@ -24,6 +24,9 @@ public class Deck {
     @Indexed
     private Long ownerId;           // ← users.id из Postgres
     private String title;
+    private DeckType type = DeckType.NORMAL;
+
+    public DeckType getType() { return type == null ? DeckType.NORMAL : type; }
     private String description;
     private boolean isPublic;
     private Instant createdAt;

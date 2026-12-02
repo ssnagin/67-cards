@@ -29,4 +29,6 @@ export type Card = {
   depth?: number | null
   front: CardSide
   back: CardSide
+  quizOptions?: string[] | null
+  correctOption?: number | null
 }

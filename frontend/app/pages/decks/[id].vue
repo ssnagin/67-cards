@@ -18,10 +18,15 @@ const api = useApi()
 const { cards, list, create, update, remove } = useCards(deckId)
 
 const deck = ref<Deck | null>(null)
+const settingsOpen = ref(false)
+const settingsTitle = ref('')
+const settingsBusy = ref(false)
+const settingsError = ref('')
 const canEdit = ref(false)
 const loaded = ref(false)
 const failure = ref('')
-const help = ref(false)
+const cardStatus = ref<'saved' | 'saving' | 'dirty' | 'error'>('saved')
+const recentDecks = ref<Deck[]>([])
 const training = ref(false)
 const trainingCards = ref<Card[]>([])
 const titleStatus = ref<'saved' | 'saving' | 'error' | 'dirty'>('saved')
@@ -55,8 +60,8 @@ function showToast(message: string) {
 }
 
 const status = computed(() =>
-  titleStatus.value === 'error' ? 'Не удалось сохранить'
-    : titleStatus.value === 'saving' ? 'Сохраняем…'
+  titleStatus.value === 'error' || cardStatus.value === 'error' ? 'Не удалось сохранить'
+    : titleStatus.value === 'saving' || cardStatus.value === 'saving' || titleStatus.value === 'dirty' || cardStatus.value === 'dirty' ? 'Сохраняем…'
       : 'Сохранено',
 )
 
@@ -70,6 +75,10 @@ async function persistCard(card: Card): Promise<Card> {
   const current = cards.value.find(item => item.id === card.id)
   const saved = await update(card.id, { ...card, position: current?.position ?? card.position })
   cards.value = cards.value.map(c => c.id === saved.id ? saved : c)
+  if (deck.value) {
+    recentDecks.value = [deck.value, ...recentDecks.value.filter(item => item.id !== deckId)].slice(0, 10)
+    try { localStorage.setItem('recent-decks', JSON.stringify(recentDecks.value.map(item => item.id))) } catch { /* История остаётся в памяти. */ }
+  }
   return saved
 }
 
@@ -79,6 +88,31 @@ async function setActive(cardId: string | null) {
   const handle = activeHandle()
   if (handle && !(await handle.flush())) return
   activeCardId.value = cardId
+  cardStatus.value = 'saved'
+}
+
+function openSettings() {
+  if (!deck.value || titleStatus.value !== 'saved') return
+  settingsTitle.value = deck.value.title
+  settingsError.value = ''
+  settingsOpen.value = true
+}
+async function saveSettings() {
+  if (!deck.value || settingsBusy.value) return
+  const title = settingsTitle.value.trim()
+  if (!title) { settingsError.value = 'Укажите название коллекции.'; return }
+  settingsBusy.value = true
+  settingsError.value = ''
+  try {
+    const handle = activeHandle()
+    if (handle && !(await handle.flush())) throw new Error('card')
+    if (title !== deck.value.title) {
+      deck.value = await api.request(apiEndpoints.decks.update(deckId), { body: { title } })
+    }
+    settingsOpen.value = false
+  } catch {
+    settingsError.value = 'Не удалось сохранить настройки. Повторите попытку.'
+  } finally { settingsBusy.value = false }
 }
 
 async function addCard(initialText = '') {
@@ -132,7 +166,12 @@ function onCardDragStart(cardId: string, event: DragEvent) {
   if (reordering.value || !canEdit.value || isReadOnlyById(cardId)) { event.preventDefault(); return }
   draggingId.value = cardId
   event.dataTransfer?.setData('text/plain', cardId)
-  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    // В браузере за курсором следует вся карточка, а не только ручка.
+    const cardElement = (event.currentTarget as HTMLElement).closest('article')
+    if (cardElement) event.dataTransfer.setDragImage(cardElement, 24, 24)
+  }
 }
 
 function onCardDragOver(cardId: string, event: DragEvent) {
@@ -178,6 +217,7 @@ async function reorderCard(from: number, to: number) {
   const [moved] = next.splice(from, 1)
   if (!moved) { reordering.value = false; return }
   next.splice(to, 0, moved)
+  cards.value = next.map((card, index) => ({ ...card, position: index }))
   // Сохраняем позиции всех карточек, включая старые записи без позиции.
   try {
     for (const [index, card] of next.entries()) {
@@ -239,6 +279,12 @@ onMounted(async () => {
     normalized.forEach((item, index) => {
       if (item.readOnly) readOnlyIds.value.add(cards.value[index]!.id)
     })
+    try {
+      const stored = JSON.parse(localStorage.getItem('recent-decks') || '[]')
+      const ids: string[] = Array.isArray(stored) ? stored.filter(id => typeof id === 'string').slice(0, 10) : []
+      const results = await Promise.allSettled(ids.map(id => api.request(apiEndpoints.decks.get(id))))
+      recentDecks.value = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
+    } catch { recentDecks.value = [] }
     loaded.value = true
   } catch {
     failure.value = 'Не удалось загрузить коллекцию.'
@@ -253,19 +299,49 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <DeckTraining v-if="training" :cards="trainingCards" @close="training = false" />
+  <DeckTraining v-if="training" :cards="trainingCards" :quiz="deck?.type === 'QUIZ'" @close="training = false" />
   <EditorChrome
     v-else
     :title="deck?.title || ''"
     :status="loaded ? status : 'Загрузка…'"
-    :help="help"
     :training="false"
+    :preview-label="deck?.type === 'QUIZ' ? 'Предпросмотр викторины' : undefined"
     :disabled="!loaded"
     @back="navigateTo('/')"
-    @help="help = !help"
     @preview="openTraining"
     @retry="retry"
   >
+    <template #tools>
+      <button v-if="canEdit" type="button" class="grid h-11 w-11 place-items-center rounded-control text-muted hover:bg-raised focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" aria-label="Настройки коллекции" title="Настройки коллекции" :disabled="titleStatus !== 'saved'" @click="openSettings"><AppIcon name="settings" :size="20" /></button>
+    </template>
+    <template #sidebar>
+      <section class="mt-8" aria-label="Последние отредактированные коллекции">
+        <h2 class="text-sm font-semibold text-content">Последние коллекции</h2>
+        <p v-if="!recentDecks.length" class="mt-2 text-sm text-muted">Пока нет отредактированных коллекций</p>
+        <ul v-else class="mt-2 space-y-1">
+          <li v-for="item in recentDecks" :key="item.id">
+            <NuxtLink :to="`/decks/${item.id}`" external class="block min-h-11 truncate rounded-control px-2 py-3 text-sm text-muted hover:bg-raised hover:text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">{{ item.title }}</NuxtLink>
+          </li>
+        </ul>
+      </section>
+    </template>
+    <Teleport to="body">
+      <div v-if="settingsOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" @click.self="!settingsBusy && (settingsOpen = false)" @keydown.esc="!settingsBusy && (settingsOpen = false)">
+        <form role="dialog" aria-modal="true" aria-labelledby="deck-settings-title" class="w-full max-w-md border border-divider bg-surface p-6 shadow-lg" @submit.prevent="saveSettings">
+          <h2 id="deck-settings-title" class="mb-4 text-xl font-semibold">Настройки коллекции</h2>
+          <label for="settings-title" class="mb-2 block">Название коллекции</label>
+          <input id="settings-title" v-model="settingsTitle" maxlength="200" :disabled="settingsBusy" class="min-h-11 w-full border border-divider bg-canvas px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
+          <template v-if="deck?.type === 'QUIZ'">
+            <label for="settings-game" class="mb-2 mt-4 block">Игровой режим</label>
+            <select id="settings-game" class="min-h-11 w-full rounded-control border border-divider bg-canvas px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
+              <option value="QUIZ">Викторина</option>
+            </select>
+          </template>
+          <p v-if="settingsError" class="mt-3 text-danger" role="alert">{{ settingsError }}</p>
+          <div class="mt-4 flex gap-3"><button type="submit" :disabled="settingsBusy" class="min-h-11 bg-brand-primary px-4 disabled:opacity-50">{{ settingsBusy ? 'Сохраняем…' : 'Сохранить' }}</button><button type="button" :disabled="settingsBusy" class="min-h-11 px-4 text-muted" @click="settingsOpen = false">Отмена</button></div>
+        </form>
+      </div>
+    </Teleport>
     <main class="mx-auto grid min-w-0 max-w-[880px] grid-cols-[minmax(1.25rem,max-content)_minmax(0,1fr)] gap-x-11 px-6 pb-16 pt-12">
       <DeckTitleEditor v-if="deck && canEdit" ref="titleEditor" :deck="deck" class="col-start-2" @saved="deck = $event" @sync-status="titleStatus = $event" />
       <h1 v-else-if="deck" class="col-start-2 mb-3 break-words text-3xl font-semibold text-content">{{ deck.title }}</h1>
@@ -273,20 +349,27 @@ onBeforeUnmount(() => {
       <div v-if="toast" class="fixed bottom-6 right-6 z-50 max-w-sm rounded-control border border-divider bg-raised p-4 text-content shadow-lg" role="alert">{{ toast }}<button type="button" class="ml-2 text-link underline" @click="toast = ''">Закрыть</button></div>
 
       <p v-if="failure" class="col-start-2 my-4 text-danger" role="alert"><span aria-hidden="true">⚠ </span>{{ failure }}</p>
-      <p v-if="help" class="col-start-2 mt-4 text-sm text-muted">**жирный** · *курсив* · [ссылка](url). Кликните по карточке, чтобы редактировать. Esc — свернуть.</p>
 
       <div v-if="loaded" class="col-span-full mt-6 grid grid-cols-subgrid gap-y-3">
         <p v-if="cards.length === 0" class="col-start-2 text-muted">Пока нет карточек.</p>
 
         <ol v-else class="col-span-full grid grid-cols-subgrid gap-y-3" role="list" aria-label="Карточки">
-          <li v-for="(card, index) in cards" :key="card.id" class="col-span-full grid grid-cols-subgrid items-start" @dragover="onCardDragOver(card.id, $event)" @drop="onCardDrop(card.id, $event)">
+          <li v-for="(card, index) in cards" :id="`card-${card.id}`" :key="card.id" class="relative col-span-full grid grid-cols-subgrid items-start transition-opacity motion-reduce:transition-none" :class="{ 'opacity-40': draggingId === card.id }" @dragover="onCardDragOver(card.id, $event)" @drop="onCardDrop(card.id, $event)">
+            <span
+              v-if="dragOverId === card.id && draggingId && draggingId !== card.id"
+              aria-hidden="true"
+              class="pointer-events-none absolute left-0 right-0 z-10 h-1 rounded-full bg-link"
+              :class="cards.findIndex(item => item.id === draggingId) < index ? '-bottom-2' : '-top-2'"
+            />
             <span aria-hidden="true" class="pt-[17px] text-right text-sm leading-6 tabular-nums text-muted">{{ index + 1 }}</span>
             <CardListItem
               :card="card"
+              :quiz="deck?.type === 'QUIZ'"
               :is-active="activeCardId === card.id"
               :is-read-only="isReadOnly(card)"
               :persist="persistCard"
               :register="registerCardHandle"
+              @sync-status="cardStatus = $event"
               @activate="setActive"
               @remove="removeCard"
               @drag-start="onCardDragStart"

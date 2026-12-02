@@ -24,6 +24,7 @@ public class DeckService {
         Deck deck = new Deck();
         deck.setOwnerId(ownerId);
         deck.setTitle(req.title());
+        deck.setType(req.type() == null ? DeckType.NORMAL : req.type());
         deck.setDescription(req.description());
         deck.setPublic(req.isPublic());
         deck.setCreatedAt(now);

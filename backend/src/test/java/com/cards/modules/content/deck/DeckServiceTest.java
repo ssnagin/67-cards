@@ -10,6 +10,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -27,6 +28,16 @@ class DeckServiceTest {
     private AccessService accessService;
     @InjectMocks
     private DeckService deckService;
+
+    @Test
+    void createsNormalDeckByDefaultAndKeepsExplicitQuizType() {
+        when(deckRepository.save(any(Deck.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertEquals(DeckType.NORMAL, deckService.create(42L,
+            new CreateDeckRequest("Обычная коллекция", null, false, null)).getType());
+        assertEquals(DeckType.QUIZ, deckService.create(42L,
+            new CreateDeckRequest("Викторина", null, false, DeckType.QUIZ)).getType());
+    }
 
     @Test
     void deletesCardsBeforeDecksOwnedByTheAccount() {

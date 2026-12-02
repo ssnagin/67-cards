@@ -11,5 +11,7 @@ public record CreateDeckRequest(
   @Size(max = 2000)
   String description,
 
-  boolean isPublic
+  boolean isPublic,
+
+  DeckType type
 ) {}

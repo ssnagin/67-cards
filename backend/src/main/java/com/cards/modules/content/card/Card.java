@@ -26,6 +26,8 @@ public class Card {
     private String deckId;          // ← decks.id из Mongo
     private CardSide front;
     private CardSide back;
+    private java.util.List<String> quizOptions;
+    private Integer correctOption;
     // Старые карточки могут не иметь позиции до первого сохранения порядка.
     private Integer position;
     // Отсутствующая глубина старых карточек соответствует корневому уровню (0).

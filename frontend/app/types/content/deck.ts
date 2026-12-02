@@ -1,9 +1,12 @@
+export type DeckType = 'NORMAL' | 'QUIZ'
+
 // Коллекция карточек (Mongo «decks»). Ответ Spring Page<Deck> приходит как
 // { content: Deck[], totalElements, ... } — для списка используем поле content.
 export type Deck = {
   id: string
   ownerId: number
   title: string
+  type?: DeckType
   description: string | null
   isPublic: boolean
   createdAt: string
@@ -22,5 +25,6 @@ export type DeckPage = {
 export type CreateDeckPayload = {
   title: string
   description?: string
+  type?: DeckType
   isPublic: boolean
 }
