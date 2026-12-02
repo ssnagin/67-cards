@@ -67,7 +67,8 @@ function isReadOnly(card: Card): boolean {
 // Персист для CardEditor: полная замена карточки; на успехе обновляем список (иначе
 // read-only рендер/тренировка покажут устаревшие данные, а повторное открытие откатит сервер).
 async function persistCard(card: Card): Promise<Card> {
-  const saved = await update(card.id, card)
+  const current = cards.value.find(item => item.id === card.id)
+  const saved = await update(card.id, { ...card, position: current?.position ?? card.position })
   cards.value = cards.value.map(c => c.id === saved.id ? saved : c)
   return saved
 }
@@ -125,9 +126,10 @@ async function removeCard(cardId: string) {
 // --- Перетаскивание карточек (реордер по position) ---
 const draggingId = ref<string | null>(null)
 const dragOverId = ref<string | null>(null)
+const reordering = ref(false)
 
 function onCardDragStart(cardId: string, event: DragEvent) {
-  if (!canEdit.value || isReadOnlyById(cardId)) { event.preventDefault(); return }
+  if (reordering.value || !canEdit.value || isReadOnlyById(cardId)) { event.preventDefault(); return }
   draggingId.value = cardId
   event.dataTransfer?.setData('text/plain', cardId)
   if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
@@ -164,17 +166,29 @@ function isReadOnlyById(cardId: string): boolean {
 
 // Перемещает карточку и персистит новый порядок (position = индекс).
 async function reorderCard(from: number, to: number) {
+  if (reordering.value) return
+  reordering.value = true
+  const handle = activeHandle()
+  if (handle && !(await handle.flush())) {
+    reordering.value = false
+    showToast('Не удалось сохранить текущую карточку.')
+    return
+  }
   const next = [...cards.value]
   const [moved] = next.splice(from, 1)
-  if (!moved) return
+  if (!moved) { reordering.value = false; return }
   next.splice(to, 0, moved)
-  // Обновляем позиции локально и сохраняем перемещённую карточку.
-  const reordered = next.map((card, index) => ({ ...card, position: index }))
-  cards.value = reordered
+  // Сохраняем позиции всех карточек, включая старые записи без позиции.
   try {
-    await update(moved.id, { ...moved, position: to })
+    for (const [index, card] of next.entries()) {
+      await update(card.id, { ...card, position: index })
+    }
+    await list()
   } catch {
     showToast('Не удалось сохранить порядок карточек.')
+    try { await list() } catch { showToast('Не удалось обновить список карточек.') }
+  } finally {
+    reordering.value = false
   }
 }
 
@@ -252,36 +266,39 @@ onBeforeUnmount(() => {
     @preview="openTraining"
     @retry="retry"
   >
-    <main class="mx-auto min-w-0 max-w-[880px] px-6 pb-16 pt-12">
-      <DeckTitleEditor v-if="deck && canEdit" ref="titleEditor" :deck="deck" @saved="deck = $event" @sync-status="titleStatus = $event" />
-      <h1 v-else-if="deck" class="mb-3 text-3xl font-semibold text-content">{{ deck.title }}</h1>
+    <main class="mx-auto grid min-w-0 max-w-[880px] grid-cols-[minmax(1.25rem,max-content)_minmax(0,1fr)] gap-x-11 px-6 pb-16 pt-12">
+      <DeckTitleEditor v-if="deck && canEdit" ref="titleEditor" :deck="deck" class="col-start-2" @saved="deck = $event" @sync-status="titleStatus = $event" />
+      <h1 v-else-if="deck" class="col-start-2 mb-3 break-words text-3xl font-semibold text-content">{{ deck.title }}</h1>
 
       <div v-if="toast" class="fixed bottom-6 right-6 z-50 max-w-sm rounded-control border border-divider bg-raised p-4 text-content shadow-lg" role="alert">{{ toast }}<button type="button" class="ml-2 text-link underline" @click="toast = ''">Закрыть</button></div>
 
-      <p v-if="failure" class="my-4 text-danger" role="alert"><span aria-hidden="true">⚠ </span>{{ failure }}</p>
-      <p v-if="help" class="mt-4 text-sm text-muted">**жирный** · *курсив* · [ссылка](url). Кликните по карточке, чтобы редактировать. Esc — свернуть.</p>
+      <p v-if="failure" class="col-start-2 my-4 text-danger" role="alert"><span aria-hidden="true">⚠ </span>{{ failure }}</p>
+      <p v-if="help" class="col-start-2 mt-4 text-sm text-muted">**жирный** · *курсив* · [ссылка](url). Кликните по карточке, чтобы редактировать. Esc — свернуть.</p>
 
-      <div v-if="loaded" class="mt-6 space-y-3">
-        <p v-if="cards.length === 0" class="text-muted">Пока нет карточек.</p>
+      <div v-if="loaded" class="col-span-full mt-6 grid grid-cols-subgrid gap-y-3">
+        <p v-if="cards.length === 0" class="col-start-2 text-muted">Пока нет карточек.</p>
 
-        <CardListItem
-          v-for="card in cards"
-          :key="card.id"
-          :card="card"
-          :is-active="activeCardId === card.id"
-          :is-read-only="isReadOnly(card)"
-          :persist="persistCard"
-          :register="registerCardHandle"
-          @activate="setActive"
-          @remove="removeCard"
-          @drag-start="onCardDragStart"
-          @drag-over="onCardDragOver"
-          @drop="onCardDrop"
-          @drag-end="onCardDragEnd"
-        />
+        <ol v-else class="col-span-full grid grid-cols-subgrid gap-y-3" role="list" aria-label="Карточки">
+          <li v-for="(card, index) in cards" :key="card.id" class="col-span-full grid grid-cols-subgrid items-start" @dragover="onCardDragOver(card.id, $event)" @drop="onCardDrop(card.id, $event)">
+            <span aria-hidden="true" class="pt-[17px] text-right text-sm leading-6 tabular-nums text-muted">{{ index + 1 }}</span>
+            <CardListItem
+              :card="card"
+              :is-active="activeCardId === card.id"
+              :is-read-only="isReadOnly(card)"
+              :persist="persistCard"
+              :register="registerCardHandle"
+              @activate="setActive"
+              @remove="removeCard"
+              @drag-start="onCardDragStart"
+              @drag-over="onCardDragOver"
+              @drop="onCardDrop"
+              @drag-end="onCardDragEnd"
+            />
+          </li>
+        </ol>
 
-        <label v-if="canEdit" for="new-card-composer" class="sr-only">Новая карточка</label>
-        <div v-if="canEdit" class="group relative -mx-2 flex items-start gap-1 rounded-control px-2 py-3 transition-colors hover:bg-surface/50">
+        <div v-if="canEdit" class="group relative col-start-2 -mx-2 flex items-start gap-1 rounded-control px-2 py-3 transition-colors hover:bg-surface/50">
+          <label for="new-card-composer" class="sr-only">Новая карточка</label>
           <span class="mt-0.5 shrink-0 text-muted"><AppIcon name="plus" :size="16" /></span>
           <textarea
             id="new-card-composer"

@@ -19,6 +19,7 @@
 
   /* Границы */
   --color-divider: #3a2c52;
+  --color-card-divider: color-mix(in srgb, var(--color-divider) 85%, transparent);
 
   /* Текст */
   --color-text: #f8f5ff;
@@ -38,6 +39,15 @@
 
   /* Радиусы: панели 0, контролы 2 px (из Radius/Card и Radius/Control) */
   --radius-control: 2px;
+}
+
+/* Одинаковый разделитель вопроса и ответа при редактировании и просмотре. */
+.tiptap hr,
+.tiptap-render hr,
+.card-side-divider {
+  border: 0;
+  border-top: 1px solid var(--color-card-divider);
+  margin: 1rem 0;
 }
 
 @layer base {

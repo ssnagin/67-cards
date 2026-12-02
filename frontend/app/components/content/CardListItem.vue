@@ -51,15 +51,13 @@ onBeforeUnmount(() => props.register?.(props.card.id, null))
        подсветка появляется только при наведении. Клик — перейти в редактирование. -->
   <article
     v-else
-    class="group relative -mx-2 rounded-control px-2 py-3 transition-colors"
+    class="group relative -mx-4 min-w-0 rounded-control border border-transparent px-4 py-4 transition-colors"
     :class="isReadOnly ? 'opacity-90' : 'cursor-text hover:bg-surface/50'"
     :role="isReadOnly ? undefined : 'button'"
     :tabindex="isReadOnly ? undefined : 0"
     @click="!isReadOnly && emit('activate', card.id)"
     @keydown.enter.prevent="!isReadOnly && emit('activate', card.id)"
     @keydown.space.prevent="!isReadOnly && emit('activate', card.id)"
-    @dragover="!isReadOnly && emit('drag-over', card.id, $event)"
-    @drop="!isReadOnly && emit('drop', card.id, $event)"
   >
     <span v-if="isReadOnly" class="absolute right-2 top-3 text-xs text-muted" title="Эта карточка содержит данные, которые нельзя редактировать">Только просмотр</span>
 
@@ -78,12 +76,13 @@ onBeforeUnmount(() => props.register?.(props.card.id, null))
       <AppIcon name="grip" :size="14" />
     </button>
 
-    <div class="space-y-2">
+    <div>
       <BlocksView :blocks="card.front?.blocks ?? []" />
       <!-- Legacy: ответ ещё лежит в back (до ленивой миграции в единый richText-документ). -->
-      <div v-if="(card.back?.blocks ?? []).length" class="border-t border-divider pt-2">
+      <template v-if="(card.back?.blocks ?? []).length">
+        <hr class="card-side-divider">
         <BlocksView :blocks="card.back.blocks" />
-      </div>
+      </template>
     </div>
     <button
       v-if="!isReadOnly"

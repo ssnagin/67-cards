@@ -243,13 +243,6 @@ onBeforeUnmount(() => document.removeEventListener('click', onPlusDocClick))
 :deep(.tiptap .tableWrapper) { overflow-x: auto; }
 :deep(.tiptap .selectedCell) { background: var(--color-raised); }
 
-/* Разделитель вопрос/ответ — просто линия (horizontalRule). */
-:deep(.tiptap hr) {
-  border: none;
-  border-top: 1px solid var(--color-divider);
-  margin: 0.75rem 0;
-}
-
 /* Кнопки bubble-меню */
 .bubble-btn {
   display: grid;

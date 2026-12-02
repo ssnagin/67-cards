@@ -30,11 +30,11 @@ defineExpose({ flush, isDirty: () => dirty.value })
 
 <template>
   <!-- Активная карточка: редактирование «как в Notion» — только подсвеченная рамка. -->
-  <article class="relative -mx-2 rounded-control border border-focus/60 bg-surface/30 px-2 py-3">
-    <span class="absolute right-2 top-3 text-xs font-medium" :class="error ? 'text-danger' : saving ? 'text-warning' : dirty ? 'text-warning' : 'text-muted'">
-      {{ error || (saving ? 'Сохраняем…' : dirty ? 'Не сохранено' : 'Сохранено') }}
-    </span>
-
+  <article class="-mx-4 min-w-0 rounded-control border border-[color:color-mix(in_srgb,var(--color-focus)_60%,transparent)] bg-surface/30 px-4 py-4">
     <RichTextEditor v-model="doc" placeholder="Введите текст… (нажмите / для вставки блока)" />
+
+    <span v-if="error || saving || dirty" class="mt-1 block text-right text-xs font-medium" :class="error ? 'text-danger' : 'text-warning'">
+      {{ error || (saving ? 'Сохраняем…' : 'Не сохранено') }}
+    </span>
   </article>
 </template>
