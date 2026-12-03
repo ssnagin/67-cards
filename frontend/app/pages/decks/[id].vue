@@ -169,7 +169,7 @@ function onCardDragStart(cardId: string, event: DragEvent) {
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = 'move'
     // В браузере за курсором следует вся карточка, а не только ручка.
-    const cardElement = (event.currentTarget as HTMLElement).closest('article')
+    const cardElement = (event.currentTarget as HTMLElement).closest('li')
     if (cardElement) event.dataTransfer.setDragImage(cardElement, 24, 24)
   }
 }
@@ -182,11 +182,12 @@ function onCardDragOver(cardId: string, event: DragEvent) {
 }
 
 async function onCardDrop(targetId: string, event: DragEvent) {
+  const fromId = draggingId.value
+  if (!fromId) return
   event.preventDefault()
-  const fromId = draggingId.value || event.dataTransfer?.getData('text/plain')
   draggingId.value = null
   dragOverId.value = null
-  if (!fromId || fromId === targetId) return
+  if (fromId === targetId) return
   const from = cards.value.findIndex(c => c.id === fromId)
   const to = cards.value.findIndex(c => c.id === targetId)
   if (from < 0 || to < 0) return
@@ -361,7 +362,24 @@ onBeforeUnmount(() => {
               class="pointer-events-none absolute left-0 right-0 z-10 h-1 rounded-full bg-link"
               :class="cards.findIndex(item => item.id === draggingId) < index ? '-bottom-2' : '-top-2'"
             />
-            <span aria-hidden="true" class="pt-[17px] text-right text-sm leading-6 tabular-nums text-muted">{{ index + 1 }}</span>
+            <div class="relative pt-[17px] text-right text-sm leading-6 tabular-nums text-muted">
+              <span aria-hidden="true">{{ index + 1 }}</span>
+              <button
+                v-if="!isReadOnly(card)"
+                type="button"
+                draggable="true"
+                class="absolute left-full top-2 grid h-11 w-11 cursor-grab place-items-center rounded-control hover:text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus active:cursor-grabbing"
+                :aria-label="`Переместить карточку ${index + 1}`"
+                title="Перетащите или используйте Alt и стрелки"
+                aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                @dragstart="onCardDragStart(card.id, $event)"
+                @dragend="onCardDragEnd"
+                @keydown.alt.up.prevent="index > 0 && reorderCard(index, index - 1)"
+                @keydown.alt.down.prevent="index + 1 < cards.length && reorderCard(index, index + 1)"
+              >
+                <AppIcon name="grip" :size="14" />
+              </button>
+            </div>
             <CardListItem
               :card="card"
               :quiz="deck?.type === 'QUIZ'"
@@ -372,10 +390,6 @@ onBeforeUnmount(() => {
               @sync-status="cardStatus = $event"
               @activate="setActive"
               @remove="removeCard"
-              @drag-start="onCardDragStart"
-              @drag-over="onCardDragOver"
-              @drop="onCardDrop"
-              @drag-end="onCardDragEnd"
             />
           </li>
         </ol>

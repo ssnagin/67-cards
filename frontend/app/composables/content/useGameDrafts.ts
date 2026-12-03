@@ -1,12 +1,12 @@
 import useAppAuth from '~/composables/auth/useAppAuth'
 
-export const gameStageTypes = ['Викторина', 'Своя игра', 'Рынок прогнозов', 'Аукцион', 'Кейс', 'Рулетка'] as const
-export type GameStageType = typeof gameStageTypes[number]
+// A stage without a collection is a placeholder saved by an older editor.
+export type GameStage = { id: string; type: string; title: string; deckId?: string }
 export type GameDraft = {
   id: string
   title: string
   updatedAt: string
-  stages: { id: string; type: GameStageType; title: string }[]
+  stages: GameStage[]
 }
 
 export function useGameDrafts() {
