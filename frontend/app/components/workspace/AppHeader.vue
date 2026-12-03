@@ -5,7 +5,7 @@ import useAppAuth from '~/composables/auth/useAppAuth'
 // Шапка по дизайну. Два варианта:
 //  - workspace: логотип + навигация + меню профиля (дашборд);
 //  - minimal:   только логотип (экран входа/регистрации).
-withDefaults(defineProps<{ variant?: 'workspace' | 'minimal' }>(), {
+withDefaults(defineProps<{ variant?: 'workspace' | 'minimal'; hideCollections?: boolean }>(), {
   variant: 'workspace',
 })
 
@@ -34,11 +34,12 @@ async function signOut() {
 
 <template>
   <header class="border-b border-divider bg-surface">
-    <div class="flex h-[72px] items-center" :class="variant === 'minimal' ? 'px-8' : 'px-16'">
+    <div class="flex h-[72px] items-center" :class="variant === 'minimal' ? 'px-4 sm:px-8' : 'px-4 sm:px-8 lg:px-16'">
       <BrandLogo />
 
       <template v-if="variant === 'workspace'">
         <NuxtLink
+          v-if="!hideCollections"
           to="/"
           class="ml-[28px] inline-flex min-h-11 items-center gap-2.5 text-[16px] font-medium text-content hover:text-link focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus"
         >

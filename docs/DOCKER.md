@@ -1,9 +1,8 @@
 # Запуск backend и инфраструктуры
 
-Единственная конфигурация — `docker-compose.yml` в корне проекта.
+Основная конфигурация — `docker-compose.yml` в корне проекта. Для локального запуска фронтенда вместе с бэкендом есть дополнение `docker-compose.local.yml`.
 Отдельный `backend/compose.yaml`, запускавший PostgreSQL 17 на порту 5433,
-удалён как дубликат. Сервис `frontend` в Compose сейчас закомментирован;
-Nuxt можно запускать отдельно в режиме разработки.
+удалён как дубликат.
 
 ## Подготовка и запуск
 
@@ -100,14 +99,16 @@ Get-Content ..\credentials.env | ForEach-Object {
 от пользователя `node` на порту 3000. Локальные node_modules, .env и
 результаты прежних сборок исключены из контекста Docker.
 
-Сервис `frontend` закомментирован и не запускается общим `up -d --build`.
-При локальном запуске Nuxt для работы с backend задайте в `frontend/.env`
-`NUXT_PUBLIC_API_BASE=http://127.0.0.1:8080`, если backend запущен через
-`bootRun`. При запуске backend в Compose используйте
-`NUXT_PUBLIC_API_BASE=http://127.0.0.1:16768`. Браузер обращается к этому
-адресу на локальной машине. Для GitHub Pages
-исходный base URL `/67-cards/` сохранён.
+Чтобы локально собрать и запустить фронтенд вместе с бэкендом и базами, подключите дополнение:
 
+```bash
+docker compose --env-file credentials.env -f docker-compose.yml -f docker-compose.local.yml up -d --build
+```
+
+Откройте фронтенд на `http://127.0.0.1:3001`. Порт можно изменить через `LOCAL_FRONTEND_PORT`. Его API доступен на
+`http://127.0.0.1:16768`. Для запуска Nuxt отдельно укажите
+`NUXT_PUBLIC_API_BASE` в `frontend/.env` с адресом запущенного бэкенда.
+Базовый путь GitHub Pages — `/67-cards/`.
 
 ## Обновление backend
 
