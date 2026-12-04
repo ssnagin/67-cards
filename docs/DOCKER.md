@@ -45,6 +45,7 @@ Redis-реплики не запускаются. В текущем backend за
 наличие контейнера Redis само по себе не включает кэширование приложения.
 
 Колоды и карточки хранятся в MongoDB, пользователи — в PostgreSQL.
+Для локального просмотра MongoDB и PostgreSQL доступны [Compooss и Adminer](../README.md#просмотр-баз-данных). Они запускаются через отдельный локальный Compose-файл.
 Backend подключается к Mongo через `SPRING_MONGODB_URI` (`mongodb://mongo:27017/cards`).
 Важно: в Spring Boot 4 параметры подключения перенесены в `spring.mongodb.*`;
 устаревший `spring.data.mongodb.uri` игнорируется и молча уводит приложение в базу `test`.

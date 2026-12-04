@@ -1,0 +1,18 @@
+services:
+  compooss:
+    image: abdullahmia/compooss:latest
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${COMPOOSS_PORT:-8082}:3000"
+
+  adminer:
+    image: adminer:5
+    depends_on:
+      postgresql:
+        condition: service_healthy
+    environment:
+      ADMINER_DEFAULT_SERVER: postgresql
+    ports:
+      - "127.0.0.1:${ADMINER_PORT:-8081}:8080"

@@ -104,7 +104,11 @@ class RegistrationPostgresTest {
                 .baselineVersion("1")
                 .load();
 
-            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(3);
+            try (var row = statement.executeQuery("SELECT to_regclass('legacy.game_sessions')")) {
+                assertThat(row.next()).isTrue();
+                assertThat(row.getString(1)).isNull();
+            }
             try (var row = statement.executeQuery("SELECT * FROM users WHERE id = 1")) {
                 assertThat(row.next()).isTrue();
                 assertThat(row.getString("email")).isEqualTo("legacy@example.test");

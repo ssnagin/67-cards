@@ -129,6 +129,17 @@ docker compose --env-file credentials.env stop
 
 [Подробности о Docker, подключениях и запуске бэкенда из IDE](docs/DOCKER.md).
 
+## Просмотр баз данных
+
+Из корня проекта с настроенным `credentials.env` выполни:
+
+```bash
+docker compose --env-file credentials.env -f docker-compose.yml -f docker-compose.db-tools.yml up -d compooss adminer
+```
+
+- Открой [Compooss](http://127.0.0.1:8082/) и подключись к `mongodb://mongo:27017/cards`. Порт можно изменить через `COMPOOSS_PORT`.
+- Открой [Adminer](http://127.0.0.1:8081/), выбери PostgreSQL и укажи сервер `postgresql`. Имя пользователя, пароль и базу возьми из `POSTGRES_USER`, `POSTGRES_PASSWORD` и `POSTGRES_DB` в `credentials.env`. Порт можно изменить через `ADMINER_PORT`.
+
 ## Production
 
 Бэкенд выкладывается вручную из `main` через [workflow бэкенда](.github/workflows/backend.yml). Фронтенд публикуется на GitHub Pages через [отдельный workflow](.github/workflows/github_pages.yml). Секреты production хранятся в GitHub. Действия на production-сервере требуют подтверждения владельца.
