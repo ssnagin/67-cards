@@ -298,7 +298,7 @@ flowchart LR
 
     PG[("PostgreSQL 18<br/>пользователи")]
     MG[("MongoDB 8<br/>наборы и карточки")]
-    RD[("Redis<br/>контейнер есть,<br/>код не использует")]
+    RD[("Redis<br/>клиент Redisson,<br/>кэш сессий запланирован")]
 
     P & H & S & A --> FE
     Comp -->|"REST + Bearer"| Sec
@@ -316,7 +316,7 @@ flowchart LR
 | Backend | Spring Boot 4.1.1, Java 25, Spring Security, OAuth2 Resource Server | бизнес-правила, права, расчёты, случайные исходы, время |
 | PostgreSQL | 18.6 | учётные записи; в целевой модели — вообще все «надёжные» данные |
 | MongoDB | 8 | наборы и карточки (документная структура контента) |
-| Redis | 8 | задуман как кэш активных сессий; пока контейнер без потребителя |
+| Redis | 8 | клиент Redisson подключён; кэш активных сессий запланирован |
 | Совместный редактор | Tiptap + Yjs + Hocuspocus (план) | одновременное редактирование карточек |
 | Reverse proxy | (на хосте) | HTTPS/WSS, публикация 16768 и 3000 |
 
@@ -409,7 +409,7 @@ sequenceDiagram
 | PostgreSQL | `users` | `com.cards.modules.accounts.persistence.Users` | `id` (IDENTITY), `email` unique, `password_hash`, `role`, `created_at`. Схемой управляет Flyway, Hibernate проверяет её при запуске. |
 | MongoDB | `decks` | `com.cards.modules.content.deck.Deck` | `id` (ObjectId-строка), `ownerId` (Long из Postgres), `title`, `description`, `isPublic`, `createdAt`, `updatedAt`. Индекс по `ownerId`. |
 | MongoDB | `cards` | `com.cards.modules.content.card.Card` | `id`, `deckId` (индекс), `front`, `back`. |
-| Redis | — | — | контейнер поднят, зависимости в Gradle закомментированы |
+| Redis | `cards:recent-decks:v1:<ownerId>` | первая страница списка коллекций рабочего пространства | TTL 10 минут; сброс после изменений коллекций и карточек |
 
 Стороны карточки: `CardSide { List<ContentBlock> blocks }`, блок —
 `ContentBlock { type, content, fileId, url, data }` с предполагаемыми типами `text`, `image`, `table`
@@ -902,7 +902,8 @@ no access, stale data, «действие принято и заблокиров
 | `SPRING_MONGODB_URI` | backend | Mongo URI | `mongodb://localhost:27017/cards` |
 | `NUXT_PUBLIC_API_BASE` | frontend | адрес бэкенда **без** `/api` | `http://127.0.0.1:16768` |
 | `NUXT_APP_BASE_URL` | frontend | базовый путь (Pages `/67-cards/`, Docker `/`) | `/67-cards/` |
-| `REDIS_*` | backend | конфиг Redis и реплик | — (не используется, см. §19) |
+| `REDIS_HOST` / `REDIS_PORT` | backend на хосте | адрес Redisson; `REDIS_PORT` также задаёт опубликованный порт Compose | `localhost:6379` |
+| `APP_REDIS_HOST` / `APP_REDIS_PORT` | backend в Compose | внутренний адрес Redisson | `redis-db:6379` |
 
 ### 14.2. Порты
 
@@ -919,7 +920,8 @@ no access, stale data, «действие принято и заблокиров
 ### 14.3. Docker Compose
 
 Сервисы: `redis-db`, `postgresql`, `mongo`, `spring-app`, `frontend`. Все БД имеют healthcheck,
-backend ждёт `service_healthy` всех трёх. Внутри сети Compose используются внутренние порты,
+backend ждёт `service_healthy` PostgreSQL и MongoDB. Redisson открывает соединение при первой операции.
+Внутри сети Compose используются внутренние порты,
 а не хостовые. Образ backend собирается из заранее собранного `backend/build/libs/app.jar` —
 Docker не собирает Java.
 
@@ -977,7 +979,7 @@ Spring **не читает** `backend/.env` — переменные надо п
 | WebSocket | 🔴 нет | зависимости отсутствуют |
 | Шесть механик | 🔴 нет | |
 | Динамический баланс | 🔴 нет | |
-| Redis (кэш сессий) | 🔴 нет | контейнер есть, кода нет |
+| Redis (кэш сессий) | 🔴 нет | есть клиент Redisson; снимки комнат появятся с игровым модулем |
 | Миграции Flyway | 🟡 настроены | V1 создаёт схему, V2 заполняет `username`; Hibernate использует `ddl-auto=validate` |
 | Изображения/файлы | 🔴 нет | |
 | Резервное копирование | 🔴 нет | |
@@ -1084,11 +1086,8 @@ Gradle и CI не формируют отчёт о покрытии.
 ### 19.2. High — ломает поддерживаемость или требования
 
 1. **Добавлены миграции Flyway.** V2 заполняет отсутствующие имена значением `Пользователь <id>` и устанавливает `NOT NULL`. Откат к версии приложения до появления поля `username` потребует отдельной миграции, поскольку та версия не заполняет поле при регистрации.
-2. **Redis объявлен, но не используется.** В `application.properties` есть `spring.data.redis.*` и
-   целый блок `app.replication.*` (master + две реплики), при этом зависимость `spring-boot-starter-data-redis`
-   закомментирована, а в коде нет ни одного обращения. Мёртвая конфигурация вводит в заблуждение:
-   человек думает, что кэш есть. *Предложение:* либо убрать блок репликации до реализации кэша,
-   либо подключить и реализовать.
+2. **Кэш игровых комнат предстоит реализовать.** Redisson настроен на один экземпляр. Для активных
+   сессий запланированы снимки состояния с версией и TTL, восстанавливаемые из PostgreSQL.
 3. **Лимит карточек не enforced.** F.2.2 (1000 по умолчанию) только в плане: `CardService.create`
    не считает карточки, `countByDeckId` в репозитории есть, но не вызывается. Плюс нет валидации
    размеров блоков — можно прислать мегабайтный текст.
@@ -1267,5 +1266,5 @@ docs/
   Docker и два CI-пайплайна. Продуктовые механики не начаты.
 - Главные правила: сервер — источник истины; нормализация моделей, а не «одна таблица на всё»;
   документация обновляется вместе с кодом; `main` — это немедленная выкладка.
-- Первый разумный шаг после чтения — закрыть §19.1–19.2 (CORS, пароль, миграции, лимиты, мёртвый Redis)
+- Первый разумный шаг после чтения — закрыть §19.1–19.2 (CORS, пароль, миграции, лимиты, кэш игровых комнат)
   и только потом брать 67C-23 (мероприятия) как начало продуктовой части.

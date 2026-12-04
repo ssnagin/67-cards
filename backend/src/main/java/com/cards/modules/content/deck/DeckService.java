@@ -28,6 +28,7 @@ public class DeckService {
     private final CardRepository cardRepository;
     private final AccessService accessService;
     private final MongoOperations mongo;
+    private final RecentDecksCache recentDecks;
 
     public Deck create(Long ownerId, CreateDeckRequest req) {
         Instant now = Instant.now();
@@ -39,10 +40,15 @@ public class DeckService {
         deck.setPublic(req.isPublic());
         deck.setCreatedAt(now);
         deck.setUpdatedAt(now);
-        return deckRepository.save(deck);
+        Deck saved = deckRepository.save(deck);
+        recentDecks.invalidate(ownerId);
+        return saved;
     }
 
     public Page<Deck> listMine(Long ownerId, Pageable pageable) {
+        if (RecentDecksCache.PAGE.equals(pageable)) {
+            return recentDecks.getOrLoad(ownerId, () -> deckRepository.findByOwnerId(ownerId, pageable));
+        }
         return deckRepository.findByOwnerId(ownerId, pageable);
     }
 
@@ -68,6 +74,7 @@ public class DeckService {
             // Карточка уже сохранена. Ошибка даты не должна провоцировать повторное создание карточки.
             log.warn("Could not update the edit timestamp of deck {}", deckId, failure);
         }
+        recentDecks.invalidate(ownerId);
     }
 
     private Deck updateFields(String deckId, Long userId, Update fields) {
@@ -76,6 +83,7 @@ public class DeckService {
         Deck updated = mongo.findAndModify(ownedDeck(deckId, userId), fields.max("updatedAt", Instant.now()),
             FindAndModifyOptions.options().returnNew(true), Deck.class);
         if (updated == null) throw new NotFoundException("Колода не найдена: " + deckId);
+        recentDecks.invalidate(userId);
         return updated;
     }
 
@@ -87,6 +95,7 @@ public class DeckService {
         accessService.getDeckForWrite(deckId, userId);
         cardRepository.deleteByDeckId(deckId);
         deckRepository.deleteById(deckId);
+        recentDecks.invalidate(userId);
     }
 
     public void deleteOwnedContent(Long ownerId) {
@@ -97,5 +106,6 @@ public class DeckService {
             cardRepository.deleteByDeckIdIn(deckIds);
             deckRepository.deleteAllById(deckIds);
         }
+        recentDecks.invalidate(ownerId);
     }
 }
