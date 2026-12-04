@@ -444,6 +444,8 @@ Table questions {
   stage_id bigint [not null]
   category_id bigint
   source_card_revision_id bigint
+  source_mongo_deck_id text
+  source_mongo_card_id text
   position integer [not null, check: `position > 0`]
   prompt_content jsonb [not null]
   answer_content jsonb [not null]
@@ -454,6 +456,10 @@ Table questions {
     (stage_id, position) [unique]
     (id, stage_id) [unique]
     source_card_revision_id
+  }
+  checks {
+    `(source_mongo_deck_id IS NULL) = (source_mongo_card_id IS NULL)`
+    `source_card_revision_id IS NULL OR source_mongo_card_id IS NULL`
   }
   Note: 'Самостоятельная копия карточки при импорте. Удаление/редактирование источника не меняет вопрос. points обязателен для Своей игры, NULL у викторины = base_points. F.3.3-F.3.4.'
 }
@@ -637,7 +643,6 @@ Table session_players {
 
   indexes {
     (id, session_id) [unique]
-    (session_id, nickname) [unique]
     (session_id, user_id) [unique]
     user_id
   }
@@ -667,6 +672,7 @@ Table game_rounds {
   status round_status [not null, default: 'preparing']
   opened_at timestamptz
   deadline_at timestamptz
+  deadline_generation integer [not null, default: 0, check: `deadline_generation >= 0`]
   locked_at timestamptz
   resolved_at timestamptz
   remaining_ms_on_pause bigint [check: `remaining_ms_on_pause >= 0`]
@@ -684,23 +690,26 @@ Table game_commands {
   id uuid [not null]
   player_id bigint
   host_user_id bigint
+  system_key varchar(200)
   command_type varchar(64) [not null]
   payload_hash varchar(64) [not null]
   status command_status [not null]
   rejection_code varchar(100)
   received_at timestamptz [not null, default: `now()`]
   resulting_state_version bigint [not null, check: `resulting_state_version >= 0`]
+  result jsonb [not null]
 
   indexes {
     (session_id, id) [pk]
+    (session_id, system_key) [unique]
     (player_id, session_id)
     host_user_id
   }
   checks {
-    `(player_id IS NOT NULL) <> (host_user_id IS NOT NULL)`
+    `num_nonnulls(player_id, host_user_id, system_key) = 1`
     `(status = 'rejected') = (rejection_code IS NOT NULL)`
   }
-  Note: 'UUID повторной доставки остается тем же. Один UUID с другим payload_hash отклоняется. Команда и все ее эффекты фиксируются одной транзакцией. Серверные таймеры дедуплицируются operation_key в score_operations. NF.3.4.'
+  Note: 'Повтор с тем же актором, типом и хешем получает сохраненную квитанцию. Серверный таймер использует system_key для конкретного поколения дедлайна. Команда и все ее эффекты фиксируются одной транзакцией. NF.3.4.'
 }
 
 // -----------------------------------------------------------------------------
@@ -708,6 +717,7 @@ Table game_commands {
 // -----------------------------------------------------------------------------
 Table question_rounds {
   round_id bigint [pk]
+  session_id bigint [not null]
   stage_id bigint [not null]
   question_id bigint [not null]
   selected_by_player_id bigint
@@ -724,6 +734,7 @@ Table question_votes {
   round_id bigint [not null]
   player_id bigint [not null]
   session_id bigint [not null]
+  stage_id bigint [not null]
   question_id bigint [not null]
   command_id uuid [not null]
 
@@ -731,7 +742,7 @@ Table question_votes {
     (round_id, player_id) [pk]
     (session_id, command_id) [unique]
     (player_id, session_id)
-    question_id
+    (question_id, stage_id)
   }
   Note: 'Один голос в цикле выбора; вопрос должен быть несыгранным и относиться к этапу данного раунда. Голосование закрывается до статуса accepting.'
 }
@@ -1046,12 +1057,14 @@ Ref: game_commands.session_id > game_sessions.id [delete: cascade]
 Ref: game_commands.(player_id, session_id) > session_players.(id, session_id) [delete: no action]
 Ref: game_commands.host_user_id > users.id [delete: no action]
 Ref: game_rounds.(id, stage_id) - question_rounds.(round_id, stage_id) [delete: cascade]
+Ref: question_rounds.(round_id, session_id) > game_rounds.(id, session_id) [delete: cascade]
 Ref: question_rounds.(question_id, stage_id) > questions.(id, stage_id) [delete: no action]
-Ref: question_rounds.selected_by_player_id > session_players.id [delete: no action]
+Ref: question_rounds.(selected_by_player_id, session_id) > session_players.(id, session_id) [delete: no action]
 Ref: question_votes.round_id > question_rounds.round_id [delete: cascade]
 Ref: question_votes.(round_id, session_id) > game_rounds.(id, session_id) [delete: cascade]
+Ref: question_votes.(round_id, stage_id) > game_rounds.(id, stage_id) [delete: cascade]
 Ref: question_votes.(player_id, session_id) > session_players.(id, session_id) [delete: no action]
-Ref: question_votes.question_id > questions.id [delete: no action]
+Ref: question_votes.(question_id, stage_id) > questions.(id, stage_id) [delete: no action]
 Ref: question_votes.(session_id, command_id) > game_commands.(session_id, id) [delete: no action]
 Ref: buzzer_presses.round_id > question_rounds.round_id [delete: cascade]
 Ref: buzzer_presses.(round_id, session_id) > game_rounds.(id, session_id) [delete: cascade]

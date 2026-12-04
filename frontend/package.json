@@ -16,16 +16,34 @@
     "lint:fix": "eslint . --fix"
   },
   "dependencies": {
+    "@floating-ui/dom": "^1.8.0",
+    "@fortawesome/fontawesome-free": "^7.3.1",
     "@nuxt/eslint": "^1.17.0",
     "@nuxt/icon": "^2.5.1",
     "@nuxt/image": "^2.2.0",
     "@nuxt/scripts": "^1.3.12",
     "@nuxtjs/tailwindcss": "^6.14.0",
     "@sidebase/nuxt-auth": "^1.4.0",
+    "@tiptap/core": "^3.35.1",
+    "@tiptap/extension-drag-handle": "^3.35.1",
+    "@tiptap/extension-placeholder": "^3.35.1",
+    "@tiptap/extension-table": "^3.35.1",
+    "@tiptap/pm": "^3.35.1",
+    "@tiptap/starter-kit": "^3.35.1",
+    "@tiptap/suggestion": "^3.35.1",
+    "@tiptap/vue-3": "^3.35.1",
+    "dompurify": "^3.5.0",
+    "markdown-it": "^15.0.3",
     "nuxt": "^4.1.3",
     "nuxt-csurf": "^1.6.6",
     "nuxt-security": "^2.7.0",
     "vue": "^3.5.44",
     "vue-router": "^5.4.0"
+  },
+  "devDependencies": {
+    "@types/dompurify": "^3.0.5",
+    "@types/markdown-it": "^14.2.0",
+    "typescript": "^6.0.3",
+    "vue-tsc": "^3.3.14"
   }
 }

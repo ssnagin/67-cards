@@ -286,7 +286,6 @@ flowchart LR
     subgraph FE["Nuxt 4 SPA (ssr: false)"]
         Pages["pages / layouts / components"]
         Comp["composables: useApi, useAppAuth + NuxtAuth useAuth"]
-        Nitro["Nitro-сервер<br/>(моки в apiMode=mock)"]
     end
 
     subgraph BE["Spring Boot 4 (модульный монолит)"]
@@ -306,7 +305,6 @@ flowchart LR
     Svc --> PG
     Svc --> MG
     BE -.->|"план: кэш сессий"| RD
-    Nitro -->|"mock: поддельный JWT"| Comp
 ```
 
 ### 7.2. Зоны ответственности
@@ -364,6 +362,37 @@ sequenceDiagram
     N->>N: 401 → clearSession(), редирект на вход
 ```
 
+### 7.5. Модули приложения
+
+Бэкенд сгруппирован по областям внутри одного Gradle-проекта. Предметные модули
+`accounts` и `content` находятся в `com.cards.modules`. Пакеты `commons` и `bootstrap`
+лежат на уровне `com.cards`.
+
+| Пакет | Ответственность |
+|---|---|
+| `accounts` | Регистрация, вход, JWT, хеширование, профиль и хранилище пользователей. DTO лежат рядом со своими HTTP-маршрутами. |
+| `content` | Колоды, карточки и права доступа к ним. `AccessService` относится сюда, поскольку проверяет владение и публичность колоды. |
+| `commons` | Общий формат HTTP-ошибок и контракт получения идентификатора текущего пользователя. Контракт реализует `accounts`, который проверяет наличие аккаунта. |
+| `bootstrap` | Конфигурация приложения, фильтры Spring Security, CORS и определение областей сканирования JPA и MongoDB. |
+
+При удалении аккаунта `accounts` вызывает публичную операцию `content` для
+очистки материалов владельца. Репозитории карточек и колод используются внутри
+`content`. Mongo-модели сохраняют прежние значения поля `_class` через `@TypeAlias`,
+поэтому документы, записанные до переноса, читаются после перемещения пакетов. Тестовые пакеты повторяют структуру основных
+пакетов. Модули мероприятий и игровых сессий добавляются с реализацией
+соответствующих функций.
+
+Для фронтенда предлагается отдельный перенос. По этому плану `app/features/accounts`
+содержит формы, состояние и типы аккаунта.
+`app/features/content` содержит компоненты, состояние, типы и API колод и карточек.
+Рабочий экран использует публичные операции этих модулей. В `app/commons` лежат
+общие компоненты, форматирование и транспорт API. Путь и типы запроса принадлежат
+своему модулю. Маршруты аутентификации в `nuxt.config.ts` импортируются из модуля
+`accounts`. Каталоги `pages`, `layouts`, `middleware` и `plugins` остаются
+точками входа Nuxt.
+
+При переносе фронтенда проверяются импорты, линтер и сборка.
+
 ---
 
 ## 8. Данные
@@ -372,9 +401,9 @@ sequenceDiagram
 
 | Хранилище | Коллекция/таблица | Модель | Комментарий |
 |---|---|---|---|
-| PostgreSQL | `users` | `com.cards.user.Users` | `id` (IDENTITY), `email` unique, `password_hash`, `role`, `created_at`. Схема создаётся Hibernate (`ddl-auto=update`), Flyway нет. |
-| MongoDB | `decks` | `com.cards.content.deck.Deck` | `id` (ObjectId-строка), `ownerId` (Long из Postgres), `title`, `description`, `isPublic`, `createdAt`, `updatedAt`. Индекс по `ownerId`. |
-| MongoDB | `cards` | `com.cards.content.card.Card` | `id`, `deckId` (индекс), `front`, `back`. |
+| PostgreSQL | `users` | `com.cards.modules.accounts.persistence.Users` | `id` (IDENTITY), `email` unique, `password_hash`, `role`, `created_at`. Схемой управляет Flyway, Hibernate проверяет её при запуске. |
+| MongoDB | `decks` | `com.cards.modules.content.deck.Deck` | `id` (ObjectId-строка), `ownerId` (Long из Postgres), `title`, `description`, `isPublic`, `createdAt`, `updatedAt`. Индекс по `ownerId`. |
+| MongoDB | `cards` | `com.cards.modules.content.card.Card` | `id`, `deckId` (индекс), `front`, `back`. |
 | Redis | — | — | контейнер поднят, зависимости в Gradle закомментированы |
 
 Стороны карточки: `CardSide { List<ContentBlock> blocks }`, блок —
@@ -420,6 +449,24 @@ PostgreSQL. Это проект, **не** применённая схема. Г�
 Отдельно: `docs/ER/ER.dbml`, `ER.drawio`, `ER.dbdiagram` — ранние наброски. `docs/ER/nosql/*.json` — проба
 документной модели мероприятия. Опираться на них нельзя, актуален только ER2.
 
+#### Предложение для курсовой — ручная корректировка баллов
+
+Сценарий F.5.7 подходит для демонстрации транзакций Spring. Ведущий, например, начисляет
+игроку 50 баллов. Один метод сервиса с `@Transactional` фиксирует принятую команду в
+`game_commands`, операцию в `score_operations` и изменение на `+50` в `score_entries`.
+Баланс вычисляется суммой записей игрока. Для первых проверок достаточно подготовить
+сессию и игрока в тестовых данных PostgreSQL.
+
+- Успех. Команда и обе записи журнала зафиксированы, баланс вырос на 50.
+- Сбой. После отправки первых записей в БД тест выбрасывает `RuntimeException` до завершения
+  метода. После отката ни одной записи этой корректировки нет, баланс прежний.
+- Повтор. Два параллельных запроса с одним UUID команды дают одно начисление. Уникальный
+  ключ `(session_id, id)` в `game_commands` защищает от дублей, транзакция связывает записи.
+
+Итог нужно читать из БД после выхода из сервисного метода. За основу настройки PostgreSQL
+в Testcontainers можно взять `RegistrationPostgresTest` и вызвать сервис как Spring-бин
+из теста без общей тестовой транзакции.
+
 ---
 
 ## 9. Backend: карта кода
@@ -428,26 +475,20 @@ PostgreSQL. Это проект, **не** применённая схема. Г�
 
 ```text
 com.cards
-├── App.java                      точка входа Spring Boot
-├── config/
-│   ├── SecurityConfig.java       CORS, stateless, правила авторизации, JWT→authorities
-│   ├── JwtConfig.java            SecretKey (HMAC-SHA256), JwtEncoder/Decoder
-│   ├── PasswordConfig.java       BCryptPasswordEncoder
-│   ├── AuthenticationConfig.java AuthenticationManager
-│   └── RepositoryConfig.java     JPA → com.cards.user, Mongo → com.cards.content
-├── controller/                   AuthController, UserController, ProfileController,
-│                                 DeckController, CardController
-├── service/                      AuthService, JwtService
-├── user/                         Users (entity), Role, UserRepository, UserService
-├── content/
-│   ├── deck/                     Deck, DeckRepository, DeckService
-│   └── card/                     Card, CardSide, ContentBlock, CardRepository, CardService
-├── security/                     AccessService, CurrentUserService, CustomUserDetailsService
-├── dto/                          CreateDeckRequest, UpdateDeckRequest,
-│                                 auth/* (LoginRequest, RegisterRequest, LoginResponse, UserResponse,
-│                                         StatusResponse + enum Status), user/* (ProfileResponse,
-│                                         UpdateProfileRequest)
-└── exception/                    GlobalExceptionHandler, NotFoundException
+├── App.java                    точка входа Spring Boot
+├── bootstrap/                  конфигурация Spring Security, JWT, паролей и репозиториев
+├── commons/
+│   ├── security/               CurrentUserId для контроллеров контента
+│   └── web/                    GlobalExceptionHandler и NotFoundException
+└── modules/
+    ├── accounts/
+    │   ├── auth/               /api/auth, регистрация, вход, JWT, хеширование и DTO
+    │   ├── profile/            /api/users/me, профиль и определение текущего пользователя
+    │   └── persistence/        Users, Role и UserRepository (PostgreSQL)
+    └── content/
+        ├── deck/               /api/decks, сервис, DTO и репозиторий колод
+        ├── card/               /api/decks/{deckId}/cards, сервис, модель и репозиторий карточек
+        └── access/             AccessService, проверки доступа к колодам
 ```
 
 ### 9.2. Правила слоёв
@@ -482,7 +523,10 @@ com.cards
 - **JWT HS256**, срок 15 минут (`app.jwt.access-token-ttl`, по умолчанию `PT15M`), issuer `cards-api`.
 - Claims: `sub` (email), `uid` (users.id), `role` (например `ROLE_USER`), `iat`, `exp`.
 - Секрет — Base64, минимум 32 байта после декодирования; иначе приложение не стартует (`JwtConfig`).
-- Пароли — BCrypt с солью; `@Size(min=8, max=72)` (72 — предел bcrypt).
+- Регистрация и смена пароля хранят в PostgreSQL хеш BCrypt с солью в формате
+  `bcrypt_sha256` v2. HMAC-SHA256 с солью BCrypt обрабатывает весь пароль перед
+  хешированием BCrypt. Вход поддерживает прежние хеши BCrypt.
+  [Формат Passlib bcrypt_sha256](https://passlib.readthedocs.io/en/stable/lib/passlib.hash.bcrypt_sha256.html)
 - Разрешённые источники CORS — `app.cors.allowed-origins` (список через запятую),
   по умолчанию `http://localhost:3000,https://backend-ssnagin.ssngn.ru`.
 
@@ -494,7 +538,7 @@ com.cards
 
 ### 10.3. Что делает клиент
 
-- Токен живёт в cookie, которой управляет NuxtAuth: имя `67cards.<apiMode>.token`, `maxAge` 900 с,
+- Токен живёт в cookie, которой управляет NuxtAuth: имя `67cards.token`, `maxAge` 900 с,
   `secure` включается на https (плагин `00.auth-config.ts`). Раньше токен лежал в `sessionStorage` —
   этот код удалён в PR #8.
 - Данные пользователя берутся из `GET /api/users/me` (а не из claims токена): NuxtAuth вызывает
@@ -508,7 +552,7 @@ com.cards
 
 | ID | Требование | Как обеспечивается |
 |---|---|---|
-| NF.2.1 | bcrypt с солью | `BCryptPasswordEncoder`, в БД нет открытых паролей |
+| NF.2.1 | bcrypt с солью | `BcryptSha256PasswordEncoder`, в БД хранится хеш пароля |
 | NF.2.2 | защищённые токены | JWT + Bearer, `oauth2ResourceServer` |
 | NF.2.3 | ответы не уходят клиенту до раскрытия | разные проекции состояния по ролям |
 | NF.2.4 | чужие файлы недоступны | проверка прав на бэкенде, не «по ссылке» |
@@ -529,26 +573,51 @@ com.cards
 | POST | `/api/auth/register` | `{ email, username, password }` | `201 { status: "OK" }` |
 | POST | `/api/auth/login` | `{ email, password }` | `200 { accessToken, tokenType: "Bearer" }` |
 
-Ограничения: `email` ≤ 254 и валидный, `username` ≤ 100 (обрезается `.strip()`), `password` 8–72
-(предел bcrypt). Регистрация больше не возвращает ни `id`, ни токен — только `{ "status": "OK" }`,
+Валидация требует непустые поля, корректный `email` длиной до 254, `username`
+длиной до 100 перед `.strip()` и `password` длиной от 8 до 72 символов.
+Регистрация больше
+не возвращает ни `id`, ни токен — только `{ "status": "OK" }`,
 поэтому клиент сразу выполняет отдельный вход. Логин принимает только email: макет обещает
 «Логин или почта», кода для входа по username нет (§13.6).
+
+#### Тесты регистрации
+
+| Уровень | Сценарии |
+|---|---|
+| Валидация DTO через MockMvc | Отсутствующее, пустое и состоящее из пробелов значение в каждом поле, неверный email, длина email 254/255, имени 100/101, ASCII-пароля 7/8/72/73 и кириллического пароля 72/73 символа. |
+| Юнит-тесты сервиса | Новый email, обрезка пробелов в имени и сохранение хеша с ролью `USER`. При занятом email пароль не хешируется и запись не сохраняется. Ошибка сохранения передаётся вызывающему коду. |
+| HTTP | Запрос без токена получает `201` и ровно `{"status":"OK"}`. Некорректное тело даёт `400`, точный дубликат email даёт `409`. |
+| Интеграционные тесты PostgreSQL | Проверить сохранённые поля и хеш, вход с кириллическим паролем из 72 символов и со старым BCrypt-хешем, уникальность email, повторный запрос без изменений существующего аккаунта и два параллельных запроса на один email. |
+
+При двух одновременных запросах с одинаковым email один получает `201`,
+второй — `409`, а в PostgreSQL создаётся одна запись. Регистр email пока
+не нормализуется.
+
+Для запуска из `backend` используйте
+`./gradlew test --tests 'com.cards.modules.accounts.auth.*'`.
+PostgreSQL запускается в отдельном контейнере Testcontainers. При недоступном
+Docker пропускаются только тесты с PostgreSQL.
 
 ### 11.2. Текущий пользователь и профиль
 
 | Метод | Путь | Тело | Ответ | Где |
 |---|---|---|---|---|
 | GET | `/api/users/me` | — | `{ id, username, email, role }`, `Cache-Control: no-store` | `UserController` |
-| GET | `/api/users/me` | — | `{ id, email, role }` | `ProfileController` |
 | PATCH | `/api/users/me` | `{ email?, password? }` | `{ id, email, role }` | `ProfileController` |
 | DELETE | `/api/users/me` | — | `204` (удаляет пользователя, его наборы и карточки) | `ProfileController` |
 
-Два контроллера объявляют **один и тот же** `GET /api/users/me` — это конфликт отображения
-(см. §19.1). Плюс `UserController` получает пользователя по `subject` токена как `Long`, а
-`JwtService` кладёт в `subject` email, поэтому `/me` через него вернёт `401`.
+`GET /me` реализован один раз — в `UserController`, который берёт пользователя через
+`CurrentUserService` (по claim `uid`, а не по `subject`). Ранее `ProfileController` дублировал
+этот маршрут (конфликт `Ambiguous mapping`) и `AuthService` парсил email как `Long` (постоянный
+`401`) — оба дефекта устранены. `ProfileController` оставлен для `PATCH`/`DELETE`.
 
-Пустая строка в `email`/`password` в `PATCH` трактуется как «поле не передано» — закреплено тестом.
+В `PATCH` пустой `email` трактуется как пропущенное поле. Пустой `password` даёт
+`400` при валидации HTTP-запроса. Чтобы оставить пароль прежним, поле можно пропустить.
 `ProfileResponse` не содержит `username`, хотя он есть в сущности: два ответа о «себе» разной формы.
+
+`ProfileHttpTest` проверяет чтение профиля через JWT, отсутствие пароля и хеша в ответе,
+смену email и пароля, сохранение доступа со старым JWT по `uid`, валидацию и конфликт email.
+Удаление аккаунта проверяется на временных PostgreSQL и MongoDB, включая сохранение чужих колод и карточек.
 
 ### 11.3. Наборы (Mongo)
 
@@ -562,6 +631,10 @@ com.cards
 
 Лимиты полей: `title` ≤ 200, `description` ≤ 2000.
 
+`AccessServiceTest` проверяет права владельца и других пользователей.
+`DeckHttpTest` проверяет этот же контракт через HTTP, создание, сортировку и пагинацию
+своих колод, поля обновлённой записи, границы валидации и удаление связанных карточек в MongoDB.
+
 ### 11.4. Карточки (Mongo)
 
 | Метод | Путь | Тело | Ответ |
@@ -572,14 +645,32 @@ com.cards
 | PUT | `/api/decks/{deckId}/cards/{cardId}` | `Card` | `Card` |
 | DELETE | `/api/decks/{deckId}/cards/{cardId}` | — | `204` |
 
-Идентификаторы назначает сервер: `id` из тела запроса игнорируется, `deckId` берётся из пути. Это
-проверяется тестом `CardServiceTest` — клиент не может переписать `id`/`deckId`.
+Идентификаторы назначает сервер: `id` из тела запроса игнорируется, `deckId` берётся из пути.
+`CardServiceTest` проверяет обновление карточки на уровне сервиса. `CardHttpTest` проверяет
+CRUD через HTTP с PostgreSQL и MongoDB, сохранение обеих сторон и порядка блоков,
+границы доступа к колоде, отсутствующую карточку, карточку из другой колоды и некорректные
+тела запросов. Проверки отклонённых записей сравнивают данные в MongoDB.
+
+#### Негативные сценарии для следующих изменений
+
+| Сценарий | Что проверить |
+|---|---|
+| Пустые и пропущенные стороны | Согласовать, может ли черновик иметь пустые стороны и как `PUT` обрабатывает пропущенную сторону. Проверить сохранность данных при ошибке. |
+| Некорректные блоки | Неизвестный тип, элемент `null` в списке блоков, текстовый блок без текста, таблица с неверной структурой и превышение согласованного размера контента. |
+| Лимит колоды (F.2.2) | Отклонить создание сверх лимита. Если одновременно отправлены два запроса при одном свободном месте, сохранить только одну карточку. |
+| Работа с изображениями | Отклонить отсутствующий файл и файл, на который у пользователя нет прав. |
+| Параллельные изменения | Проверить конфликт обновлений одной карточки и создание карточки одновременно с удалением колоды. Зафиксировать результат, который должен видеть клиент. |
 
 ### 11.5. Чего в API ещё нет
 
 Мероприятия и этапы · сессии и лобби · WebSocket `/ws/game` · загрузка и выдача изображений ·
 выдача доступа к наборам · импорт карточек в вопросы · refresh-токены и отзыв · любой административный
 маршрут. Всё это в плане (§16).
+
+Для `/ws/game` предложено держать WebSocket на Spring и подключаться из браузера Nuxt.
+В опыте с ручным начислением команду можно отправить по HTTP, а обновление рейтинга
+разослать через WebSocket после коммита. После переподключения клиент запрашивает
+текущее состояние сессии.
 
 ---
 
@@ -591,31 +682,33 @@ com.cards
 
 - `ssr: false` — SPA; SSR не нужен (комментарий в требованиях: SSR усложняет и требует Node-сервера).
 - `app.baseURL: '/67-cards/'` — под GitHub Pages; в Docker переопределяется `NUXT_APP_BASE_URL=/`.
-- `runtimeConfig.public.apiBase` (по умолчанию `http://localhost:16768`) и `apiMode` (`mock`).
+- `runtimeConfig.public.apiBase` (адрес бэкенда; по умолчанию `http://127.0.0.1:16768`, позже — env).
 - Модули: `@nuxtjs/tailwindcss`, `@nuxt/eslint`, `@nuxt/icon`, `@nuxt/image`, `@nuxt/scripts`,
   **`@sidebase/nuxt-auth`**, `nuxt-security` (CSRF выключен).
 - Блок `auth`: провайдер `local`, `pages.login: /auth/login`, эндпоинты `signIn → POST /api/auth/login`,
   `signUp → POST /api/auth/register`, `getSession → GET /api/users/me`, `signOut: false`,
   `token.signInResponseTokenPointer: /accessToken`, `maxAgeInSeconds: 900`,
   `disableInternalRouting: true`, обновление сессии при фокусе окна и раз в 60 с.
+- Иконки — **Font Awesome Free** (`@fortawesome/fontawesome-free`), подключён через `css`.
+  Пути API не дублируются: `nuxt.config.ts` берёт их из `utils/apiEndpoints.ts`.
 
-### 12.2. Режимы `mock` и `real`
+### 12.2. Адрес бэкенда и авторизация запросов
 
-| | `mock` | `real` |
-|---|---|---|
-| Куда идут запросы | `app.baseURL` → Nitro-роуты `server/routes/**` | `public.apiBase` → Spring |
-| Проверка пароля | никакой | bcrypt в БД |
-| Токен | литерал `mock-token`, ждёт `Authorization: Bearer mock-token` | подписанный HS256, срок 15 мин |
-| Данные | `/api/users/me` отдаёт фиктивного «Игрока» | Postgres/Mongo |
+Фронт всегда ходит на настоящий Spring-бэкенд: отдельного «мок»-режима нет (заглушки
+`server/routes/**` удалены). Адрес задаётся в `runtimeConfig.public.apiBase` (`nuxt.config.ts`),
+по умолчанию `http://127.0.0.1:16768`; позже будет вынесен в переменную окружения
+`NUXT_PUBLIC_API_BASE`.
 
-Плагин `00.auth-config.ts` (`enforce: 'pre'`) выставляет `auth.baseURL` по `apiMode` и имя cookie
-`67cards.<apiMode>.token`, чтобы демо-токен не попал в настоящий API. Мок-роуты в `real` отдают `404`
-(`mockAuth`).
+- `useApi` (`$fetch.create`) подставляет `baseURL = apiBase` и сам добавляет заголовок
+  `Authorization` из токена NuxtAuth на все запросы, кроме `/api/auth/*`.
+- `auth.baseURL` (для NuxtAuth) выставляется в плагине `00.auth-config.ts` равным `apiBase`;
+  cookie называется `67cards.token`.
+- Все пути и методы — только в `utils/apiEndpoints.ts`; в компонентах и composable'ах вызов
+  идёт строго через `useApi().request(apiEndpoints.xxx.yyy, { body })`, без голых строк-путей.
 
-> Токен теперь живёт в **cookie**, которой управляет NuxtAuth (раньше — `sessionStorage`).
-> Атрибуты `httpOnly` / `sameSite` / `secure` в коде не заданы явно: это надо проверить, потому что
-> токен в читаемой из JS cookie делает XSS сразу утечкой сессии. `secureCookieAttribute` включается
-> только на https.
+> Токен живёт в **cookie**, которой управляет NuxtAuth. Атрибуты `httpOnly` / `sameSite` / `secure`
+> в коде не заданы явно: это надо проверить, потому что токен в читаемой из JS cookie делает XSS
+> сразу утечкой сессии. `secureCookieAttribute` включается только на https.
 
 ### 12.3. Поток данных
 
@@ -639,19 +732,21 @@ com.cards
   не ответил). `register` намеренно не логинит автоматически.
 - **Гварды маршрутов** — `middleware/auth/auth.ts` (защищённые) и `middleware/auth/01.guest.ts`
   (только для гостя; авторизованного уводит на `/`). Префикс `01.` задаёт порядок выполнения.
-- **`layouts/default.vue`** — шапка с кнопкой «Выйти», видимая только авторизованному.
+- **Шапка** — `components/workspace/AppHeader.vue` (логотип + навигация + меню профиля с выходом),
+  рендерится на уровне страниц; `layouts/default.vue` — это только обёртка, `layouts/auth.vue` —
+  минимальная шапка для входа/регистрации.
 
 ### 12.4. Что уже нарисовано
 
 | Маршрут | Файл | Состояние |
 |---|---|---|
-| `/` | `pages/index.vue` | пустая страница за гвардом, только `<main />` |
-| `/auth/login` | `pages/auth/login.vue` → `AuthForm mode="login"` | рабочая форма (почта + пароль) |
-| `/auth/register` | `pages/auth/register.vue` → `AuthForm mode="register"` | форма с именем пользователя, почтой и паролем 8–72; после регистрации — вход |
+| `/` | `pages/index.vue` | дашборд: шапка, приветствие, «недавние» (пустое), «мои коллекции» ← `GET /api/decks` |
+| `/auth/login` | `pages/auth/login.vue` → `AuthForm mode="login"` | вход по почте и паролю |
+| `/auth/register` | `pages/auth/register.vue` → `AuthForm mode="register"` | форма регистрации (имя, почта, пароль 8–72); после — авто-вход |
 | `/user/profile` | `pages/user/profile.vue` | пустая разметка |
 
-`AuthForm.vue` — единая форма входа/регистрации, `BaseInput.vue` — единственный базовый контрол.
-Остальные компоненты (кнопки, диалоги, лидерборд и т.д.) ещё не написаны и описаны в дизайн-системе (§13).
+`AuthForm.vue` — единая форма входа/регистрации, `BaseInput.vue` — поле по макету,
+`AppIcon.vue` — иконки Font Awesome. Остальные экраны (карточки, мероприятия, игры) ещё не написаны.
 
 ---
 
@@ -662,11 +757,16 @@ com.cards
 и `versions/`. Файл открывается редактором, но и читается программно: `document.json` — обычный
 JSON, где есть имена экранов, тексты, токены и стили. Так он и разобран в этом разделе.
 
+На рабочей машине с KDE ярлык **FigCraft · 67 Cards** открывает `01_Design.figcraft`
+и включает локальный порт управления `127.0.0.1:47800`. Codex подключается через
+`figcraft-cli mcp --attach 47800`. Доступ MCP к файлам ограничен папкой `docs/design`.
+У ярлыка проекта собственное имя, так как FigCraft при запуске обновляет штатный ярлык.
+
 ### 13.1. Карта файлов макетов
 
 | Файл | Размер | Страницы | Что внутри | Статус |
 |---|---|---|---|---|
-| `01_Design.figcraft` | 216 КБ (документ 1,4 МБ) | 5 | **основной рабочий файл**: Dashboard, Collection, Холст коллекции, переходы прототипа, Auth | актуально, 1518 узлов |
+| `01_Design.figcraft` | — | 6 | **Основной рабочий файл**. Dashboard, GameEditor, Collection, холст коллекции, переходы прототипа, Auth | GameEditor на согласовании |
 | `99_Drafts_and_Archive.figcraft` | 19 МБ | 3 | Moodboard, стиль Dark Neon Editorial, предметные иконки + 10 изображений | исследование/архив |
 | `00_UI_Kit__Foundations__Brandbook.figcraft` | 80 КБ | 3 (2 пустые) | только лист иконок Font Awesome 7.3.1, тёмная и светлая тема | название не соответствует содержимому |
 | `01_Workspace_and_Authoring.figcraft` | 401 байт | 1 пустая | — | заглушка |
@@ -682,15 +782,15 @@ JSON, где есть имена экранов, тексты, токены и �
 
 | Страница | Экраны и разделы |
 |---|---|
-| **Dashboard** | основной экран `DASHBOARD` 1920×1941; секция компонентов (логотип, настройки карточки, настройки коллекции, заглушка изображения, значок коллекции, компонент-сет «Кнопка редактирования»); выпадающие меню; секция состояний — 5 кадров 1440×900: **Основное, Пустое, Загрузка, Ошибка сервера, Сессия истекла** |
+| **Dashboard** | основной экран `DASHBOARD` 1920×1941 и фрейм рабочего пространства 1440×900 со списком игр, недавними правками и коллекциями. Из списка игр можно открыть редактор или перейти к подтверждению запуска опубликованной версии. Рядом компоненты, меню и состояния |
+| **GameEditor** | порядок этапов между фиксированными «Лобби» и «Результаты», настройки шести механик, импорт карточек, баланс, состояния редактора и подтверждение создания лобби. Старт прототипа «Редактирование и публикация». Подробности в [контракте дизайна](design/game-editor.md) |
 | **Collection** | три экрана списка 1024×768 с реальными наборами (История Санкт-Петербурга, Наука вокруг нас, Советское кино) + фрагмент прототипа |
 | **Холст коллекции** | редактор карточки 1440×900: тулбар (форматирование, списки, таблица, изображение) с состояниями **Обычное / Наведение / Фокус / Нажатие / Недоступно**; диалоги «Добавить изображение», «Вставить таблицу», «Переименовать», «Удалить карточку?», «Изображение в карточке», «Формат текста», «Тип списка»; предпросмотр вопроса и ответа; 8 статусов сохранения (**Сохраняем…, Сохранено, Нет соединения, Переподключаемся…, Ошибка сохранения, Только просмотр, Доступ закрыт, Загружаем…**) |
 | **Переходы прототипа** | 5 кадров 1440×900: Основное, «Почему возникает северное сияние?», «Дебют Леонида Гайдая», «Новая карточка», «Копия карточки», «Порядок сохранён» |
 | **Auth** | вход 1440×900 + 6 форм: **Регистрация, Восстановление пароля, Проверьте почту, Новый пароль, Пароль изменён, Ссылка недействительна**; 11 состояний: неверный логин, сервис недоступен, нет соединения, сессия истекла, пароли не совпадают, неверная почта, Cloudflare Turnstile (pending/verified/error), поле в фокусе, отправка формы |
 
-Чего в макетах **нет**: конструктора мероприятия и настройки этапов, лобби, пульта ведущего,
-общего экрана, игровых экранов всех шести механик, лидерборда, итогов. То есть спроектирована
-работа с аккаунтом и с карточками — до продуктовой части дело в макетах не дошло.
+В GameEditor показаны настройки «Лобби» и «Результаты» и предпросмотры механик. Пульт ведущего,
+подключение участников, раунды и полноценные игровые экраны относятся к макетам живой сессии.
 
 Полезные детали из макетов, которые легко потерять: пароль подписан «От 8 до 72 символов»
 (см. §19.1.3 — в коде 128), статусы сохранения покрывают offline и read-only, а состояния
@@ -733,10 +833,11 @@ JSON, где есть имена экранов, тексты, токены и �
   `Название коллекции 17`; `Card Editor/Название карточки 38`, `Заголовок на планшете 32`,
   `Вопрос 18`, `Текст карточки 16`, `Элемент управления 15`. В `99` — шкала `Dark Neon/Type/*`
   (Display 58, Game Heading 44, Page Heading 30, Body 17, Meta 13).
-- Иконки: после PR #8 в `docs/design/fonts/` лежит **Font Awesome Free 7.3.1** (regular + solid,
-  вместе с `LICENSE.txt`), Tabler 3.49.0 удалён. Макеты (`00`, `99`) собраны на том же наборе,
-  `DESIGN.md` §22.1 переписан под Font Awesome — набор выбран и задокументирован. В `frontend`
-  иконок пока нет вообще: в коде ни модуля, ни спрайта, ни шрифта.
+- Иконки: в `docs/design/fonts/` лежит **Font Awesome Free 7.3.1** (regular + solid, с `LICENSE.txt`),
+  Tabler 3.49.0 удалён. Макеты (`00`, `99`) собраны на том же наборе, `DESIGN.md` §22.1 переписан
+  под Font Awesome. Во `frontend` иконки подключены как пакет `@fortawesome/fontawesome-free`
+  (CSS/webfont): компонент `AppIcon.vue` рендерит `<i class="fa-...">` по семантическому имени,
+  ручных SVG-путей в коде нет.
 
 ### 13.5. Правила стиля (из `DESIGN.md`)
 
@@ -791,11 +892,10 @@ no access, stale data, «действие принято и заблокиров
 | `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | `credentials.env` → Compose, backend | доступ к БД | обязательны |
 | `POSTGRES_PORT` | `credentials.env` | опубликованный порт Postgres | `5432` (в локальном файле `5433`) |
 | `JWT_SECRET` | `credentials.env` | Base64, ≥ 32 байта | обязателен |
-| `CORS_ALLOWED_ORIGINS` | backend | список origin через запятую | `http://localhost:3000,https://backend-ssnagin.ssngn.ru` |
+| `CORS_ALLOWED_ORIGINS` | backend | список origin через запятую | `http://localhost:3000,http://127.0.0.1:3000,https://backend-ssnagin.ssngn.ru` |
 | `SERVER_PORT` | backend | порт приложения | `8080` |
 | `SPRING_MONGODB_URI` | backend | Mongo URI | `mongodb://localhost:27017/cards` |
-| `NUXT_PUBLIC_API_MODE` | frontend | `mock` / `real` | `mock` |
-| `NUXT_PUBLIC_API_BASE` | frontend | адрес API **без** `/api` | `http://localhost:16768` |
+| `NUXT_PUBLIC_API_BASE` | frontend | адрес бэкенда **без** `/api` | `http://127.0.0.1:16768` |
 | `NUXT_APP_BASE_URL` | frontend | базовый путь (Pages `/67-cards/`, Docker `/`) | `/67-cards/` |
 | `REDIS_*` | backend | конфиг Redis и реплик | — (не используется, см. §19) |
 
@@ -826,6 +926,8 @@ docker compose --env-file credentials.env up -d --build
 ```
 
 Только БД для отладки из IDE: `docker compose --env-file credentials.env up -d postgresql mongo`.
+В IntelliJ IDEA импортируйте `backend` как Gradle-проект. Локальные настройки
+и сгенерированные файлы модулей из `.idea` игнорируются Git.
 Spring **не читает** `backend/.env` — переменные надо передать процессу явно.
 Подробности и подводные камни — [DOCKER.md](DOCKER.md).
 
@@ -833,18 +935,17 @@ Spring **не читает** `backend/.env` — переменные надо п
 
 ## 15. CI/CD и деплой
 
-Два независимых workflow, оба реагируют на пуш в `main`:
+Два независимых workflow с разными условиями запуска.
 
 | Файл | Что делает |
 |---|---|
-| `.github/workflows/backend.yml` | создаёт `credentials.env` из секретов, ставит JDK 25, `./gradlew clean build`, копирует `app.jar` + compose + Dockerfile на сервер по SSH, `docker compose down` → `up -d --build`, чистит образы |
-| `.github/workflows/github_pages.yml` | Node 24, `npm ci`, `npm run lint`, `npm run generate` с `apiMode=real` и `apiBase=https://backend-ssnagin.ssngn.ru/67-cards`, выкладка `frontend/.output/public` на GitHub Pages |
+| `.github/workflows/backend.yml` | ручной запуск из `main` в окружении `production`. Проверяет секреты и Compose, запускает Gradle, передаёт исходники и конфигурацию, собирает образ до обновления контейнеров |
+| `.github/workflows/github_pages.yml` | Node 24, `npm ci`, `npm run lint`, `npm run generate` с `apiBase=https://backend-ssnagin.ssngn.ru`, выкладка `frontend/.output/public` на GitHub Pages |
 
 Следствия, которые важно помнить:
 
-- **Пуш в `main` = выкладка.** Плана «сначала проверить, потом релизить» пока нет; PLAN.md требует
-  разделить это в 67C-14. Работайте в `dev`/ветках, `main` — релизная.
-- Frontend на Pages — статика: серверных моков там нет, поэтому выкладка всегда `apiMode=real`.
+- Бэкенд выкладывается вручную. GitHub Pages по-прежнему обновляется при пуше в `main`.
+- Frontend на Pages — статика; фронт всегда ходит на живой бэкенд по `apiBase`.
 - Backend публикуется только на `127.0.0.1:16768`; внешний доступ — через reverse proxy на хосте
   (HTTPS/WSS, NF.2.5).
 
@@ -857,11 +958,13 @@ Spring **не читает** `backend/.env` — переменные надо п
 
 | Область | Состояние | Комментарий |
 |---|---|---|
-| Регистрация/вход/выход | 🟡 реализовано, но неработоспособно | NuxtAuth + `{status:"OK"}`; `/api/users/me` конфликтует (два контроллера) и логически отдаёт 401 — §19.1 |
-| Профиль (чтение себя) | 🟡 API дважды | `UserResponse` и `ProfileResponse` разной формы |
+| Регистрация/вход/выход | 🟢 реализовано | NuxtAuth + `{status:"OK"}`. `/api/users/me` отдаёт `UserResponse{id,username,email,role}` через `CurrentUserService`. Регистрация покрыта тестами (§11.1). |
+| Профиль (чтение себя) | 🟢 один источник | `GET /api/users/me` → `UserController`; `ProfileController` оставил только PATCH/DELETE |
 | Профиль (редактирование) | 🟡 API готов, UI нет | страница `profile.vue` пустая |
 | Удаление аккаунта | 🟡 API готов | удаляет пользователя, наборы, карточки; токены не отзывает |
-| Наборы карточек | 🟡 CRUD в API | лимит 1000 карточек не enforced, шаринга нет, UI нет |
+| **Frontend: вход/регистрация** | 🟢 по макету | `AuthForm.vue`, токены Onest/Unbounded, палитра из `01_Design`, Font Awesome-иконки без v-html |
+| **Frontend: дашборд** | 🟢 по макету | шапка+профиль, приветствие, «недавние» (пустое состояние), «мои коллекции» ← `GET /api/decks` |
+| Наборы карточек | 🟡 CRUD в API | лимит 1000 карточек не enforced, шаринга нет |
 | Карточки | 🟡 CRUD в API | нет валидации блоков, изображений, порядка, ревизий |
 | Совместное редактирование | 🔴 нет | Tiptap/Yjs/Hocuspocus только в плане |
 | Мероприятия и этапы | 🔴 нет | ни таблиц, ни API |
@@ -870,10 +973,23 @@ Spring **не читает** `backend/.env` — переменные надо п
 | Шесть механик | 🔴 нет | |
 | Динамический баланс | 🔴 нет | |
 | Redis (кэш сессий) | 🔴 нет | контейнер есть, кода нет |
-| Миграции Flyway | 🔴 нет | `ddl-auto=update` |
+| Миграции Flyway | 🟡 настроены | V1 создаёт схему, V2 заполняет `username`; Hibernate использует `ddl-auto=validate` |
 | Изображения/файлы | 🔴 нет | |
 | Резервное копирование | 🔴 нет | |
-| Тесты | 🟢 2 класса юнит-тестов | `CardServiceTest`, `UserServiceTest` (Mockito, без БД) |
+| Тесты | 🟢 Юнит-тесты, HTTP-тесты и интеграционные тесты | Регистрация, профиль, права доступа, колоды и карточки (§11.1–§11.4). |
+
+### Покрытие тестами бэкенда
+
+Замер от 30 ноября 2026 года на коммите `a1776be`: JaCoCo 0.8.15 зафиксировал
+**15,0% строк (35 из 233)** и **34,4% ветвей (11 из 32)** по коду
+`backend/src/main/java`. Все семь юнит-тестов прошли. Из-за ограничения среды
+на локальные сокеты исходники скомпилированы JDK 25, а тесты запущены напрямую
+через JUnit Platform с зависимостями из локального кэша Gradle.
+
+На момент замера четыре теста проверяли обновление профиля, три — обновление карточки.
+`CardServiceTest` подменяет `AccessService` и проверяет реакцию на отказ в
+записи. Тесты регистрации, профиля, прав доступа, колод и новые тесты карточек добавлены после замера.
+Gradle и CI не формируют отчёт о покрытии.
 
 Коротко: **готов фундамент доступа и библиотеки материалов на уровне API; продуктовая часть
 (мероприятия, сессии, механики) не начата.** Интерфейс существует только для входа и регистрации.
@@ -935,23 +1051,14 @@ Spring **не читает** `backend/.env` — переменные надо п
 
 ### 19.1. Critical — ломает работу
 
-1. **Два контроллера на один `GET /api/users/me`.** `UserController.me()` и `ProfileController.me()`
-   объявляют одинаковый маршрут под одинаковым `@RequestMapping("/api/users")`. Spring падает на
-   старте с `IllegalStateException: Ambiguous mapping` — приложение не поднимется, пока один из
-   маршрутов не убран или не перенесён. *Предложение:* оставить один `GET /me` (в `UserController`,
-   с `UserResponse`), а `PATCH`/`DELETE` держать в `ProfileController` и выровнять формат ответа.
-2. **`AuthService` не компилируется.** В `getCurrentUser` используются `ResponseStatusException`
-   и `HttpStatus`, но нет импортов `org.springframework.web.server.ResponseStatusException`
-   и `org.springframework.http.HttpStatus`. *Проверено чтением; сборку запустить не удалось
-   (gradle в песочнице не имеет доступа к `~/.gradle`), поэтому статус — «требует подтверждения
-   `./gradlew build`».*
-3. **`/me` всегда `401` по логике `UserController`.** `getCurrentUser` парсит `authentication.getName()`
-   как `Long`, а `JwtService` кладёт в `subject` email. `Long.parseLong("a@b.c")` → `NumberFormatException`
-   → `401`. Правильно: брать claim `uid` (как делает `CurrentUserService`) либо класть в `subject`
-   численный id. Пока не исправлено, NuxtAuth не сможет получить сессию, и вход будет «успешным»
-   только формально.
-4. **CORS не покрывает прод-фронтенд.** `app.cors.allowed-origins` по умолчанию содержит
-   `http://localhost:3000` и `https://backend-ssnagin.ssngn.ru`, а фронт на Pages живёт на
+1. ✅ **Решено:** дубль `GET /api/users/me` убран — маршрут оставлен только в `UserController`
+   (возвращает `UserResponse` через `CurrentUserService`), в `ProfileController` остались
+   `PATCH`/`DELETE`.
+2. ✅ **Решено:** `AuthService` компилируется — сломанный метод `getCurrentUser` удалён,
+   сборка `./gradlew build` зелёная, тесты проходят.
+3. ✅ **Решено:** `/me` больше не парсит email как `Long` — пользователь достаётся по claim `uid`.
+4. **CORS не покрывает прод-фронтенд.** `app.cors.allowed-origins` содержит `localhost:3000`,
+   `127.0.0.1:3000` и `https://backend-ssnagin.ssngn.ru`, а фронт на Pages живёт на
    `https://ssnagin.github.io`. Любой запрос с Pages к API будет отклонён браузером, пока origin
    не добавлен в `CORS_ALLOWED_ORIGINS` на сервере. *Предложение:* сделать значение обязательной
    переменной окружения на хосте и внести туда Pages-origin; локальный дефолт оставить только для dev.
@@ -971,9 +1078,7 @@ Spring **не читает** `backend/.env` — переменные надо п
 
 ### 19.2. High — ломает поддерживаемость или требования
 
-1. **Нет миграций.** `spring.jpa.hibernate.ddl-auto=update` меняет схему «как получится»; карточка
-   67C-08 требует Flyway. На хосте Raspberry Pi 5 это ещё и риск молчаливой потери типа или индекса
-   при обновлении зависимостей.
+1. **Добавлены миграции Flyway.** V2 заполняет отсутствующие имена значением `Пользователь <id>` и устанавливает `NOT NULL`. Откат к версии приложения до появления поля `username` потребует отдельной миграции, поскольку та версия не заполняет поле при регистрации.
 2. **Redis объявлен, но не используется.** В `application.properties` есть `spring.data.redis.*` и
    целый блок `app.replication.*` (master + две реплики), при этом зависимость `spring-boot-starter-data-redis`
    закомментирована, а в коде нет ни одного обращения. Мёртвая конфигурация вводит в заблуждение:
@@ -1006,14 +1111,12 @@ Spring **не читает** `backend/.env` — переменные надо п
    backend 16768». Нужно одно значение; в плане это 67C-07.
 2. **`/api` против `/api/v1`.** PLAN.md фиксирует `/api/v1`, код работает на `/api`. Пока не поздно —
    либо принять план, либо поправить план. Смена версии позже сломает Pages-фронт.
-3. **Шрифт.** `tailwind.config.ts` объявляет `Inter`, `fonts.css` пуст, дизайн-документ требует
-   Onest + Unbounded, файлы шрифтов уже лежат в `docs/design/fonts/` (там же теперь Font Awesome).
-   Код и дизайн разошлись.
+3. **Шрифт.** ✅ Решено: в коде подключены Onest (sans) и Unbounded (display) через переменные
+   начертания, `fonts.css` заполнен, `tailwind.config.ts` ссылается на них.
 4. **`docs/design/DESIGN.md` описывает Figma, а макеты — FigCraft.** Формулировки «Figma frames»
    устарели; при этом `AGENTS.md` требует хранить дизайн в `docs/design` — это соблюдено.
-5. **Мок-режим и `baseURL`.** Запросы моков идут на `config.app.baseURL`, то есть `/67-cards/api/...`.
-   В Docker baseURL `/`, всё сходится; в dev с `/67-cards/` моки могут не отвечать, если Nitro не
-   монтирует роуты под baseURL. Проверить при первом запуске `npm run dev` в `mock`.
+5. ✅ Мок-режим удалён целиком (заглушки `server/routes/**` и `apiMode` больше нет); вопрос с
+   `baseURL` снят — фронт всегда ходит на `apiBase`.
 6. **Дублирующиеся зависимости** в `backend/build.gradle.kts`: `spring-boot-starter-test` и
    `junit-platform-launcher` объявлены дважды. В `SecurityConfig` продублированы импорты
    (`Value`, `Arrays`, `List`, CORS-классы). Мелочь, но мусор.
@@ -1027,9 +1130,7 @@ Spring **не читает** `backend/.env` — переменные надо п
 
 1. **`profile.vue`** импортирует middleware как `useAuth` (имя вводит в заблуждение — это гвард,
    а не composable) и содержит пустой `<style>`. ESLint уже ругался на `html-self-closing`.
-2. **`useApi.ts`** хранит большой комментарий-пример и исторические пояснения про cookie/CSRF;
-   полезно сохранить как историю решения, но файл стоит почистить перед сдачей.
-3. **`application.properties`**: два блока `# LOGGING` подряд, `logging.logback.rollingpolicy.*`
+2. **`application.properties`**: два блока `# LOGGING` подряд, `logging.logback.rollingpolicy.*`
    без указания размера file appender'а — проверить, что ротация вообще применяется.
 
 ### 19.5. Дизайн: расхождения макетов, документации и кода
@@ -1044,18 +1145,14 @@ Spring **не читает** `backend/.env` — переменные надо п
    пусты, а `00` содержит только иконки. Новый человек, читая §4, идёт не туда. *Предложение:*
    переписать §4 под фактический состав: `01_Design` — рабочий, `00` — иконки, `01`/`02` —
    «не начато».
-3. **Палитра кода не равна палитре макета.** Primary `#6366f1` против `#7C3AED`, фон `#1e1e24`
-   против `#0A0712`, плюс отсутствующие токены `Raised`, `Blue`, `Warning`, `Hover` (§13.3).
-   Вёрстка по макету на текущих токенах даст другой цвет. *Предложение:* перенести 14 переменных
-   из `01_Design` в `main.css`/`tailwind.config.ts` одной задачей и зафиксировать соответствие.
+3. **Палитра.** ✅ Решено: токены `01_Design` перенесены в `main.css`/`tailwind.config.ts`
+   (canvas `#0A0712`, primary `#7C3AED`, danger `#FF5C75`, warning `#FFC857` и др.).
 4. **`00_UI_Kit__Foundations__Brandbook` не содержит фундамента.** Внутри — только лист иконок
    Font Awesome в двух темах; палитры, шкалы типографики, сетки и компонентов там нет. Роль
    «UI kit» фактически выполняет `01_Design` (переменные, стили, компонент-сеты «Кнопка
    редактирования», «Блок карточки»).
-5. **Иконки выбраны, но не перенесены в код.** PR #8 удалил Tabler и добавил Font Awesome Free
-   7.3.1 в `docs/design/fonts/` с лицензией, `DESIGN.md` §22.1 обновлён под него. Но во `frontend`
-   нет ни модуля иконок, ни шрифта/спрайта, `tailwind.config.ts` про них не знает. Пока иконки
-   живут только в макетах.
+5. **Иконки.** ✅ Решено: Font Awesome Free подключён как пакет `@fortawesome/fontawesome-free`,
+   `AppIcon.vue` рендерит `<i class="fa-...">` по имени, ручных SVG-путей нет.
 
 ### 19.6. Открытые продуктовые вопросы (не решены владельцем)
 
@@ -1120,7 +1217,7 @@ docs/
 │   └── generated/ER2-notes.md    решения, допущения, что DBML не заменяет
 └── design/
     ├── DESIGN.md                 экраны, состояния, компоненты, адаптивность, стиль
-    ├── 01_Design.figcraft        ★ рабочие макеты (Dashboard, коллекции, карточки, Auth)
+    ├── 01_Design.figcraft        ★ рабочие макеты (Dashboard, GameEditor, коллекции, карточки, Auth)
     ├── 00_UI_Kit__*.figcraft     лист иконок Font Awesome (палитры внутри нет)
     ├── 01_Workspace_*.figcraft   пустая заготовка
     ├── 02_Live_Session.figcraft  пустая заготовка

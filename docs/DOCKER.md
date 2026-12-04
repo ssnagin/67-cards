@@ -1,9 +1,8 @@
 # Запуск backend и инфраструктуры
 
-Единственная конфигурация — `docker-compose.yml` в корне проекта.
+Основная конфигурация — `docker-compose.yml` в корне проекта. Для локального запуска фронтенда вместе с бэкендом есть дополнение `docker-compose.local.yml`.
 Отдельный `backend/compose.yaml`, запускавший PostgreSQL 17 на порту 5433,
-удалён как дубликат. Сервис `frontend` в Compose сейчас закомментирован;
-Nuxt можно запускать отдельно в режиме разработки.
+удалён как дубликат.
 
 ## Подготовка и запуск
 
@@ -81,15 +80,41 @@ Spring не читает `backend/.env` автоматически. Переме
 `SPRING_MONGODB_URI=mongodb://localhost:27017/cards`.
 По умолчанию backend слушает 8080; порт 16768 публикует Compose.
 
+В PowerShell из папки `backend` можно загрузить переменные из корневого файла
+перед `./gradlew bootRun`:
+
+```powershell
+Get-Content ..\credentials.env | ForEach-Object {
+    if ($_ -match '^\s*([^#=]+)=(.*)$') {
+        Set-Item -Path "Env:$($matches[1])" -Value $matches[2]
+    }
+}
+./gradlew bootRun
+```
+
 ## Nuxt в локальном Compose
 
-`frontend/Dockerfile` выполняет `npm ci` и `npm run build` на Node 22,
+`frontend/Dockerfile` выполняет `npm ci` и `npm run build` на Node 24,
 затем переносит только `.output` в runtime-образ. Сервер запускается
 от пользователя `node` на порту 3000. Локальные node_modules, .env и
 результаты прежних сборок исключены из контекста Docker.
 
-Сервис `frontend` закомментирован и не запускается общим `up -d --build`.
-При локальном запуске Nuxt для работы с backend задайте в `frontend/.env`
-`NUXT_PUBLIC_API_MODE=real` и `NUXT_PUBLIC_API_BASE=http://localhost:16768`.
-Браузер обращается к этому адресу на локальной машине. Для GitHub Pages
-исходный base URL `/67-cards/` сохранён.
+Чтобы локально собрать и запустить фронтенд вместе с бэкендом и базами, подключите дополнение:
+
+```bash
+docker compose --env-file credentials.env -f docker-compose.yml -f docker-compose.local.yml up -d --build
+```
+
+Откройте фронтенд на `http://127.0.0.1:3001`. Порт можно изменить через `LOCAL_FRONTEND_PORT`. Его API доступен на
+`http://127.0.0.1:16768`. Для запуска Nuxt отдельно укажите
+`NUXT_PUBLIC_API_BASE` в `frontend/.env` с адресом запущенного бэкенда.
+Базовый путь GitHub Pages — `/67-cards/`.
+
+## Обновление backend
+
+Workflow запускается вручную из `main` в окружении GitHub `production`.
+Укажите `JWT_SECRET` в секретах GitHub и сохраните текущее значение ключа
+при обновлении. Workflow проверяет Compose и собирает образ до обновления
+контейнеров. Flyway создаёт таблицу пользователей на чистой БД и заполняет
+отсутствующие имена существующих пользователей до установки `NOT NULL`.
+Перед первым обновлением существующей БД сделайте резервную копию.

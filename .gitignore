@@ -4,3 +4,20 @@ credentials.env
 
 ### REDIS ###
 redis_data/*
+
+### IntelliJ IDEA ###
+# Local state and generated Gradle metadata
+/.idea/workspace.xml
+/.idea/tasks.xml
+/.idea/shelf/
+/.idea/caches/
+/.idea/dataSources/
+/.idea/dataSources.*
+/.idea/httpRequests/
+/.idea/compiler.xml
+/.idea/gradle.xml
+/.idea/misc.xml
+/.idea/modules.xml
+/.idea/modules/
+/.idea/libraries/
+/.idea/*.iml

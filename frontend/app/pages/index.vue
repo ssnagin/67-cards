@@ -1,17 +1,279 @@
 <script setup lang="ts">
+import AppIcon from '~/components/base/AppIcon.vue'
+import AppHeader from '~/components/workspace/AppHeader.vue'
+import CollectionRow from '~/components/workspace/CollectionRow.vue'
+import useAppAuth from '~/composables/auth/useAppAuth'
+import { useGameDrafts } from '~/composables/content/useGameDrafts'
+import { formatEditedAt } from '~/utils/format'
+import { useWorkspace } from '~/composables/content/useWorkspace'
 import auth from '~/middleware/auth/auth'
+import type { Deck } from '~/types/content/deck'
 
 definePageMeta({
-  layout: 'default', // просто для примера добавил
+  layout: 'default',
   middleware: auth,
 })
-useHead({ title: '67 Cards' })
+useHead({ title: '67 Cards — Рабочее пространство' })
+
+const { user } = useAppAuth()
+const { collections, recentCards, pending, error, refresh, createDeck, hasMore, loadingMore, loadMore } = useWorkspace()
+const { drafts, error: gamesError, create: createGame } = useGameDrafts()
+const gamesLimit = ref(10)
+
+async function openGameEditor() {
+  const draft = createGame()
+  if (draft) await navigateTo(`/games/${draft.id}`)
+}
+const collectionNotice = ref('')
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
+function showNotice(message: string) {
+  collectionNotice.value = message
+  clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => { collectionNotice.value = '' }, 5000)
+}
+onBeforeUnmount(() => clearTimeout(noticeTimer))
+
+function collectionUpdated(deck: Deck) {
+  collections.value = collections.value.map(item => item.id === deck.id ? deck : item)
+  showNotice(`Коллекция «${deck.title}» переименована.`)
+}
+
+function collectionDeleted(id: string) {
+  const deck = collections.value.find(item => item.id === id)
+  collections.value = collections.value.filter(item => item.id !== id)
+  showNotice(`Коллекция «${deck?.title ?? ''}» удалена.`)
+  void refresh()
+}
+
+// --- Создание коллекции ---
+const creating = ref(false)
+const titleInput = ref<HTMLInputElement | null>(null)
+const newTitle = ref('')
+const newMode = ref<'normal' | 'game'>('normal')
+const newDescription = ref('')
+const savingDeck = ref(false)
+const deckError = ref('')
+
+async function openCreate() {
+  creating.value = true
+  newTitle.value = ''
+  newMode.value = 'normal'
+  newDescription.value = ''
+  deckError.value = ''
+  await nextTick()
+  titleInput.value?.focus()
+}
+
+function cancelCreate() {
+  creating.value = false
+  newTitle.value = ''
+  newMode.value = 'normal'
+  newDescription.value = ''
+  deckError.value = ''
+}
+
+async function submitDeck() {
+  const title = newTitle.value.trim()
+  if (!title) {
+    deckError.value = 'Укажите название коллекции.'
+    return
+  }
+  savingDeck.value = true
+  deckError.value = ''
+  try {
+    await createDeck({
+      title,
+      description: newDescription.value.trim(),
+      isPublic: false,
+      type: newMode.value === 'game' ? 'QUIZ' : 'NORMAL',
+    })
+    creating.value = false
+    newTitle.value = ''
+    newDescription.value = ''
+  } catch {
+    deckError.value = 'Не удалось создать коллекцию.'
+  } finally {
+    savingDeck.value = false
+  }
+}
+
+onMounted(() => refresh())
 </script>
 
 <template>
-  <main />
+  <div class="min-h-dvh">
+    <AppHeader variant="workspace" hide-collections />
+
+    <!-- Приветствие + декоративная обложка (свечение и стопка карточек) -->
+    <section class="relative mx-auto max-w-[1312px] overflow-hidden px-4 pt-6 sm:px-8 lg:px-16" aria-label="Рабочее пространство">
+      <div class="relative min-h-[152px]">
+        <!-- декоративные свечения -->
+        <div class="pointer-events-none absolute -top-[220px] left-[747px] h-[520px] w-[760px] rounded-full bg-blue opacity-20 blur-3xl" aria-hidden="true" />
+        <div class="pointer-events-none absolute -top-[40px] left-[1007px] h-[360px] w-[405px] rounded-full bg-magenta opacity-20 blur-3xl" aria-hidden="true" />
+        <!-- стопка карточек на обложке -->
+        <div class="pointer-events-none absolute right-0 top-0 hidden h-[124px] w-[88px] lg:block" aria-hidden="true">
+          <div class="absolute right-0 top-0 h-[124px] w-[88px] rounded-control bg-blue" />
+          <div class="absolute right-4 top-4 h-[124px] w-[88px] rounded-control bg-brand-primary" />
+          <span class="absolute right-8 top-16 grid h-6 w-6 place-items-center text-content"><AppIcon name="cards" :size="24" /></span>
+        </div>
+
+        <h1 class="text-3xl font-semibold sm:text-[48px] sm:leading-[61px] text-content">Рабочее пространство</h1>
+        <p class="mt-2 text-[17px] text-muted">
+          С возвращением, {{ user?.username ?? 'пользователь' }}.
+        </p>
+      </div>
+    </section>
+
+    <main class="mx-auto max-w-[1312px] px-4 pb-16 sm:px-8 lg:px-16">
+      <!-- Недавно отредактированные -->
+      <section class="mt-8" aria-labelledby="recent-heading">
+        <h2 id="recent-heading" class="text-[26px] font-semibold leading-[33px] text-content">Недавно отредактированные</h2>
+
+        <!-- Загрузка -->
+        <div v-if="pending" class="mt-4 grid grid-cols-3 gap-4" aria-label="Загрузка">
+          <div v-for="i in 3" :key="i" class="h-[252px] animate-pulse rounded-control bg-surface" />
+        </div>
+
+        <!-- Пустое состояние: эндпоинта недавних карточек пока нет -->
+        <div v-else-if="recentCards.length === 0" class="mt-4 flex h-[96px] items-center justify-center rounded-control border border-dashed border-divider text-[15px] text-muted">
+          Пока нет правок — начните редактировать карточки.
+        </div>
+
+        <!-- Плитки карточек (появятся, когда бэкенд отдаст список) -->
+        <div v-else class="mt-4 grid grid-cols-3 gap-4">
+          <div v-for="card in recentCards" :key="card.id" class="rounded-control bg-surface p-4">
+            <p class="text-[14px] font-medium text-link">{{ card.title }}</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="mt-8" aria-labelledby="workspace-items">
+        <h2 id="workspace-items" class="sr-only">Игры и коллекции</h2>
+        <!-- Форма создания коллекции -->
+        <form v-if="creating" class="mt-4 rounded-control bg-surface p-6" @submit.prevent="submitDeck">
+          <label for="new-deck-title" class="mb-2 block text-[14px] font-medium text-content">Название</label>
+          <input
+            id="new-deck-title"
+            ref="titleInput"
+            v-model="newTitle"
+            type="text"
+            maxlength="200"
+            class="mb-5 min-h-12 w-full rounded-control border border-divider bg-canvas px-3.5 py-3 text-[15px] leading-5 text-content placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            placeholder="Например, История Санкт-Петербурга"
+            :disabled="savingDeck"
+          >
+          <label for="new-deck-description" class="mb-2 block text-[14px] font-medium text-content">Описание</label>
+          <textarea
+            id="new-deck-description"
+            v-model="newDescription"
+            rows="2"
+            maxlength="2000"
+            class="mb-5 min-h-12 w-full resize-y rounded-control border border-divider bg-canvas px-3.5 py-3 text-[15px] leading-5 text-content placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            placeholder="Необязательно"
+            :disabled="savingDeck"
+          />
+          <label for="new-deck-mode" class="mb-2 block text-sm font-medium text-content">Режим коллекции</label>
+          <select id="new-deck-mode" v-model="newMode" :disabled="savingDeck" class="mb-5 min-h-12 w-full rounded-control border border-divider bg-canvas px-3 text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
+            <option value="normal">Обычный</option>
+            <option value="game">Игра</option>
+          </select>
+          <p v-if="deckError" class="mb-4 text-[14px] text-danger" role="alert"><span aria-hidden="true">⚠ </span>{{ deckError }}</p>
+          <div class="flex items-center gap-3">
+            <button
+              type="submit"
+              class="inline-flex min-h-11 items-center gap-2 rounded-control bg-brand-primary px-5 py-2.5 text-[15px] font-semibold text-content hover:bg-brand-primary-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus disabled:cursor-wait disabled:opacity-60"
+              :disabled="savingDeck || !newTitle.trim()"
+            >
+              {{ savingDeck ? 'Создаём…' : 'Создать' }}
+            </button>
+            <button
+              type="button"
+              class="min-h-11 rounded-control px-4 py-2.5 text-[15px] font-medium text-muted hover:text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-focus"
+              :disabled="savingDeck"
+              @click="cancelCreate"
+            >
+              Отмена
+            </button>
+          </div>
+        </form>
+
+        <div v-if="collectionNotice" class="fixed bottom-6 right-6 z-50 max-w-sm rounded-control border border-divider bg-raised p-4 text-content shadow-lg" role="status">{{ collectionNotice }}</div>
+        <p v-if="gamesError" class="mt-3 text-danger" role="alert">{{ gamesError }}</p>
+
+        <table class="mt-4 w-full table-fixed rounded-control bg-surface text-left text-sm">
+          <caption class="sr-only">Игры и коллекции рабочего пространства</caption>
+          <thead class="text-muted">
+            <tr>
+              <th scope="col" class="px-3 py-3 font-medium sm:px-4">Название</th>
+              <th scope="col" class="hidden w-40 px-3 font-medium sm:table-cell">Изменено</th>
+              <th scope="col" class="hidden w-36 px-3 font-medium md:table-cell">Владелец</th>
+              <th scope="col" class="w-16 sm:w-28"><span class="sr-only">Действия</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="border-t border-divider bg-raised">
+              <th colspan="4" scope="rowgroup" class="px-3 py-2 sm:px-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="text-base">Мои игры</span>
+                  <button type="button" class="inline-flex min-h-11 items-center gap-2 rounded-control bg-brand-primary px-3 font-semibold hover:bg-brand-primary-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" :disabled="!user" @click="openGameEditor">
+                    <AppIcon name="plus" :size="16" /> Создать игру
+                  </button>
+                </div>
+              </th>
+            </tr>
+            <tr v-for="game in drafts.slice(0, gamesLimit)" :key="game.id" class="border-t border-divider/70">
+              <td class="px-3 py-1.5 sm:px-4">
+                <NuxtLink :to="`/games/${game.id}`" class="flex min-h-11 items-center gap-3 rounded-control font-medium hover:text-link focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
+                  <span class="grid h-8 w-8 shrink-0 place-items-center rounded-control bg-raised text-link"><AppIcon name="table" :size="16" /></span>
+                  <span class="min-w-0 break-words">{{ game.title }}</span>
+                </NuxtLink>
+              </td>
+              <td class="hidden px-3 text-muted sm:table-cell"><time :datetime="game.updatedAt">{{ formatEditedAt(game.updatedAt) }}</time></td>
+              <td class="hidden break-words px-3 text-muted md:table-cell">{{ user?.username }}</td>
+              <td class="px-2 text-right sm:px-4">
+                <NuxtLink :to="`/games/${game.id}`" :aria-label="`Редактировать игру «${game.title}»`" class="inline-grid h-11 w-11 place-items-center rounded-control text-muted hover:bg-raised hover:text-link focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
+                  <AppIcon name="pen" :size="16" />
+                </NuxtLink>
+              </td>
+            </tr>
+            <tr v-if="!drafts.length"><td colspan="4" class="px-4 py-4 text-muted">Игр пока нет.</td></tr>
+            <tr v-if="drafts.length > gamesLimit">
+              <td colspan="4" class="border-t border-divider px-4 py-1">
+                <button type="button" aria-label="Показать больше игр" class="min-h-11 rounded-control px-2 text-link hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @click="gamesLimit += 10">Показать больше</button>
+              </td>
+            </tr>
+          </tbody>
+          <tbody>
+            <tr class="border-t border-divider bg-raised">
+              <th colspan="4" scope="rowgroup" class="px-3 py-2 sm:px-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="text-base">Мои коллекции</span>
+                  <button v-if="!creating" type="button" class="inline-flex min-h-11 items-center gap-2 rounded-control bg-brand-primary px-3 font-semibold hover:bg-brand-primary-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @click="openCreate">
+                    <AppIcon name="plus" :size="16" /> Создать коллекцию
+                  </button>
+                </div>
+              </th>
+            </tr>
+            <CollectionRow v-for="deck in collections" :key="deck.id" :deck="deck" :owner="user?.username" @updated="collectionUpdated" @deleted="collectionDeleted" />
+            <tr v-if="pending || (!collections.length && !error)">
+              <td colspan="4" class="px-4 py-4 text-muted" role="status">{{ pending ? 'Загружаем коллекции…' : 'Коллекций пока нет.' }}</td>
+            </tr>
+            <tr v-if="error">
+              <td colspan="4" class="px-4 py-2 text-danger">
+                <span role="alert">{{ error }}</span>
+                <button v-if="!hasMore" type="button" class="ml-2 min-h-11 text-link hover:underline" @click="refresh">Повторить</button>
+              </td>
+            </tr>
+            <tr v-if="hasMore">
+              <td colspan="4" class="border-t border-divider px-4 py-1">
+                <button type="button" aria-label="Показать больше коллекций" class="min-h-11 rounded-control px-2 text-link hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60" :disabled="pending || loadingMore" @click="loadMore">
+                  {{ loadingMore ? 'Загружаем…' : 'Показать больше' }}
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </main>
+  </div>
 </template>
-
-<style lang="css" scoped>
-
-</style>
