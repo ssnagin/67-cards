@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 
 import com.cards.commons.web.NotFoundException;
 import com.cards.modules.content.access.AccessService;
+import com.cards.modules.content.deck.DeckService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -15,13 +16,16 @@ import lombok.RequiredArgsConstructor;
 public class CardService {
     private final CardRepository cardRepository;
     private final AccessService accessService;
+    private final DeckService deckService;
 
     public Card create(String deckId, Long userId, Card card) {
         accessService.getDeckForWrite(deckId, userId);
         // id назначается Mongo, а не клиентом
         card.setId(null);
         card.setDeckId(deckId);
-        return cardRepository.save(card);
+        Card saved = cardRepository.save(card);
+        deckService.recordCardEdit(deckId, userId);
+        return saved;
     }
 
     public List<Card> list(String deckId, Long userId) {
@@ -51,12 +55,15 @@ public class CardService {
         if (changes.getPosition() != null) card.setPosition(changes.getPosition());
         // Старые клиенты не передают глубину и не должны сбрасывать вложенность.
         if (changes.getDepth() != null) card.setDepth(changes.getDepth());
-        return cardRepository.save(card);
+        Card saved = cardRepository.save(card);
+        deckService.recordCardEdit(deckId, userId);
+        return saved;
     }
 
     public void delete(String deckId, String cardId, Long userId) {
         accessService.getDeckForWrite(deckId, userId);
         cardRepository.delete(getOwnedCard(deckId, cardId));
+        deckService.recordCardEdit(deckId, userId);
     }
 
     /**

@@ -16,9 +16,28 @@ definePageMeta({
 useHead({ title: '67 Cards — Рабочее пространство' })
 
 const { user } = useAppAuth()
-const { collections, recentCards, pending, error, refresh, createDeck, hasMore, loadingMore, loadMore } = useWorkspace()
+const { collections, pending, error, refresh, createDeck, hasMore, loadingMore, loadMore, loadMoreError } = useWorkspace()
 const { drafts, error: gamesError, create: createGame } = useGameDrafts()
 const gamesLimit = ref(10)
+
+const recentItems = computed(() => [
+  ...collections.value.map(deck => ({
+    title: deck.title,
+    updatedAt: deck.updatedAt,
+    kind: 'Коллекция',
+    to: `/decks/${deck.id}`,
+  })),
+  ...drafts.value.map(game => ({
+    title: game.title,
+    updatedAt: game.updatedAt,
+    kind: 'Игра',
+    to: `/games/${game.id}`,
+  })),
+]
+  .map(item => ({ ...item, timestamp: Date.parse(item.updatedAt) }))
+  .filter(item => Number.isFinite(item.timestamp))
+  .sort((a, b) => b.timestamp - a.timestamp || a.to.localeCompare(b.to))
+  .slice(0, 3))
 
 async function openGameEditor() {
   const draft = createGame()
@@ -130,21 +149,29 @@ onMounted(() => refresh())
         <h2 id="recent-heading" class="text-[26px] font-semibold leading-[33px] text-content">Недавно отредактированные</h2>
 
         <!-- Загрузка -->
-        <div v-if="pending" class="mt-4 grid grid-cols-3 gap-4" aria-label="Загрузка">
-          <div v-for="i in 3" :key="i" class="h-[252px] animate-pulse rounded-control bg-surface" />
+        <div v-if="pending" class="mt-4 grid gap-4 sm:grid-cols-3" role="status" aria-label="Загрузка">
+          <div v-for="i in 3" :key="i" class="h-24 rounded-control bg-surface motion-safe:animate-pulse" />
         </div>
-
-        <!-- Пустое состояние: эндпоинта недавних карточек пока нет -->
-        <div v-else-if="recentCards.length === 0" class="mt-4 flex h-[96px] items-center justify-center rounded-control border border-dashed border-divider text-[15px] text-muted">
-          Пока нет правок — начните редактировать карточки.
-        </div>
-
-        <!-- Плитки карточек (появятся, когда бэкенд отдаст список) -->
-        <div v-else class="mt-4 grid grid-cols-3 gap-4">
-          <div v-for="card in recentCards" :key="card.id" class="rounded-control bg-surface p-4">
-            <p class="text-[14px] font-medium text-link">{{ card.title }}</p>
+        <template v-else>
+          <div v-if="error || gamesError" class="mt-4 text-sm">
+            <p class="text-danger" role="status">{{ [error, gamesError].filter(Boolean).join(' ') }}</p>
+            <button v-if="error" type="button" class="min-h-11 rounded-control text-link underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus" @click="refresh">
+              Повторить загрузку коллекций
+            </button>
           </div>
-        </div>
+          <ul v-if="recentItems.length" class="mt-4 grid gap-4 sm:grid-cols-3">
+            <li v-for="item in recentItems" :key="item.to" class="min-w-0">
+              <NuxtLink :to="item.to" class="block h-full rounded-control border border-divider bg-surface p-4 hover:bg-raised focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
+                <p class="text-sm text-muted">{{ item.kind }}</p>
+                <p class="mt-1 break-words font-medium text-link">{{ item.title }}</p>
+                <time :datetime="item.updatedAt" class="mt-1 block text-sm text-muted">{{ formatEditedAt(item.updatedAt) }}</time>
+              </NuxtLink>
+            </li>
+          </ul>
+          <p v-else-if="!error && !gamesError" class="mt-4 rounded-control border border-dashed border-divider p-4 text-center text-[15px] text-muted">
+            Здесь появятся коллекции и игры, которые вы создадите или измените.
+          </p>
+        </template>
       </section>
 
       <section class="mt-8" aria-labelledby="workspace-items">
@@ -198,8 +225,6 @@ onMounted(() => refresh())
         </form>
 
         <div v-if="collectionNotice" class="fixed bottom-6 right-6 z-50 max-w-sm rounded-control border border-divider bg-raised p-4 text-content shadow-lg" role="status">{{ collectionNotice }}</div>
-        <p v-if="gamesError" class="mt-3 text-danger" role="alert">{{ gamesError }}</p>
-
         <table class="mt-4 w-full table-fixed rounded-control bg-surface text-left text-sm">
           <caption class="sr-only">Игры и коллекции рабочего пространства</caption>
           <thead class="text-muted">
@@ -258,10 +283,10 @@ onMounted(() => refresh())
             <tr v-if="pending || (!collections.length && !error)">
               <td colspan="4" class="px-4 py-4 text-muted" role="status">{{ pending ? 'Загружаем коллекции…' : 'Коллекций пока нет.' }}</td>
             </tr>
-            <tr v-if="error">
+            <tr v-if="error || loadMoreError">
               <td colspan="4" class="px-4 py-2 text-danger">
-                <span role="alert">{{ error }}</span>
-                <button v-if="!hasMore" type="button" class="ml-2 min-h-11 text-link hover:underline" @click="refresh">Повторить</button>
+                <span role="alert">{{ error || loadMoreError }}</span>
+                <button v-if="error" type="button" class="ml-2 min-h-11 text-link hover:underline" @click="refresh">Повторить</button>
               </td>
             </tr>
             <tr v-if="hasMore">

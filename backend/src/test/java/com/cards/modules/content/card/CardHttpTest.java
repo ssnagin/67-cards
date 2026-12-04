@@ -77,6 +77,8 @@ class CardHttpTest extends AuthenticatedApiTest {
             .andExpect(jsonPath("$.front.blocks[1].data[1][1]").value(3))
             .andExpect(jsonPath("$.back.blocks[0].content").value("6"));
         assertThat(cards.findById(existing.getId()).orElseThrow().getDeckId()).isEqualTo(anotherDeck.getId());
+        assertThat(decks.findById(deck.getId()).orElseThrow().getUpdatedAt()).isNotNull();
+        assertThat(decks.findById(anotherDeck.getId()).orElseThrow().getUpdatedAt()).isNull();
     }
 
     @Test
@@ -117,6 +119,7 @@ class CardHttpTest extends AuthenticatedApiTest {
         assertThat(saved.getFront().getBlocks().getFirst().getContent()).isEqualTo("Столица Франции?");
         assertThat(saved.getBack().getBlocks().getFirst().getContent()).isEqualTo("Париж");
         assertThat(cards.findById(anotherCard.getId()).orElseThrow().getFront()).isNull();
+        assertThat(decks.findById(deck.getId()).orElseThrow().getUpdatedAt()).isNotNull();
     }
 
     @Test
@@ -132,6 +135,7 @@ class CardHttpTest extends AuthenticatedApiTest {
 
         assertThat(cards.findById(card.getId())).isEmpty();
         assertThat(cards.findById(remaining.getId())).isPresent();
+        assertThat(decks.findById(deck.getId()).orElseThrow().getUpdatedAt()).isNotNull();
     }
 
     @Test
