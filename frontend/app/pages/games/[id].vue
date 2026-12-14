@@ -107,7 +107,7 @@ async function openLobby() {
     const session = await api.request(apiEndpoints.sessions.open(serverGame.value.id))
     if (generation === requestGeneration && key === storageKey.value) await navigateTo(`/sessions/${session.id}`)
   } catch (failure) {
-    if (generation === requestGeneration && key === storageKey.value) error.value = `Не удалось открыть лобби. ${gameError(failure)} Повторите запрос, чтобы восстановить действующее лобби опубликованной версии.`
+    if (generation === requestGeneration && key === storageKey.value) error.value = `Не удалось открыть лобби. ${gameError(failure)} Повторное открытие того же мероприятия возвращает уже созданное лобби с прежней опубликованной версией.`
   } finally { if (generation === requestGeneration && key === storageKey.value) pending.value = false }
 }
 const ready = ref(false)

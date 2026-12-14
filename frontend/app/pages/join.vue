@@ -81,6 +81,7 @@ async function poll() {
     if (current !== generation) return
     session.value = result
     error.value = ''
+    if (result.status === 'CLOSED') { expired.value = true; error.value = 'Ведущий закрыл лобби. Вернитесь ко входу, чтобы присоединиться к другой игре.' }
   } catch (failure) {
     if (current !== generation) return
     const status = (failure as { statusCode?: number }).statusCode
@@ -115,7 +116,7 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
       <h1 class="text-3xl font-semibold">{{ session ? 'Лобби игрока' : 'Вход в игру' }}</h1>
       <p v-if="error" class="mt-4 text-danger" role="alert">{{ error }}</p>
       <template v-if="session">
-        <p class="my-5 text-muted" role="status">{{ session.status ? `Статус: ${session.status}.` : 'Восстанавливаем подключение…' }} Ожидайте ведущего.</p>
+        <p class="my-5 text-muted" role="status">{{ session.status === 'CLOSED' ? 'Лобби закрыто.' : session.status ? 'Ожидайте ведущего.' : 'Восстанавливаем подключение…' }}</p>
         <LobbyPlayers :players="session.players" />
         <button type="button" class="mt-4 min-h-11 text-link underline" @click="returnToJoin">{{ expired ? 'Вернуться ко входу' : 'Войти в другую комнату' }}</button>
       </template>

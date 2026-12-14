@@ -45,6 +45,8 @@ public class LobbyService {
 
     @Transactional
     public LobbyModels.HostSession open(UUID eventId, Long hostId) {
+        // Serialize opens across all events owned by the same host, including other application instances.
+        db.query("SELECT id FROM users WHERE id=? FOR UPDATE", (rs, row) -> rs.getLong(1), hostId);
         // The event lock serializes opening rooms and pins the same version as concurrent publication.
         PublishedVersion version = db.query("""
             SELECT published_version_id, published_revision FROM events WHERE id=? AND owner_id=? FOR UPDATE
@@ -54,12 +56,16 @@ public class LobbyService {
             throw new LobbyException(HttpStatus.CONFLICT, "Сначала опубликуйте мероприятие");
         }
 
-        Optional<Room> current = room("FROM game_sessions s WHERE s.event_version_id=? AND s.status='LOBBY' FOR UPDATE", version.id());
         Instant now = Instant.now();
-        if (current.isPresent()) {
-            Room previous = current.get();
-            if (previous.statusAt(now) == LobbyModels.Status.LOBBY) return hostSnapshot(previous, now);
-            db.update("UPDATE game_sessions SET status='EXPIRED' WHERE id=?", previous.id());
+        db.update("UPDATE game_sessions SET status='EXPIRED' WHERE status='LOBBY' AND expires_at <= ? AND event_id IN (SELECT id FROM events WHERE owner_id=?)", Timestamp.from(now), hostId);
+        var active = db.query("SELECT s.id, s.event_id FROM game_sessions s JOIN events e ON e.id=s.event_id WHERE e.owner_id=? AND s.status='LOBBY' ORDER BY s.created_at DESC FOR UPDATE OF s",
+            (rs, row) -> new UUID[] { rs.getObject(1, UUID.class), rs.getObject(2, UUID.class) }, hostId);
+        if (!active.isEmpty()) {
+            if (active.size() == 1 && active.getFirst()[1].equals(eventId)) {
+                Room existing = room("FROM game_sessions s WHERE s.id=?", active.getFirst()[0]).orElseThrow();
+                return hostSnapshot(existing, now);
+            }
+            throw new LobbyException(HttpStatus.CONFLICT, "У вас уже есть активное лобби. Закройте его перед созданием нового.");
         }
 
         UUID id = UUID.randomUUID();
@@ -75,6 +81,27 @@ public class LobbyService {
             if (inserted == 1) return new LobbyModels.HostSession(id, code, inviteId, List.of(), LobbyModels.Status.LOBBY);
         }
         throw new LobbyException(HttpStatus.SERVICE_UNAVAILABLE, "Не удалось выделить код. Повторите попытку");
+    }
+
+    @Transactional(readOnly = true)
+    public List<LobbyModels.ActiveSession> active(Long hostId) {
+        return db.query("""
+            SELECT s.id, v.title, s.join_code, (SELECT count(*) FROM session_players p WHERE p.session_id=s.id) AS player_count
+            FROM game_sessions s JOIN events e ON e.id=s.event_id JOIN event_versions v ON v.id=s.event_version_id
+            WHERE e.owner_id=? AND s.status='LOBBY' AND s.expires_at > now() ORDER BY s.created_at DESC
+            """, (rs, row) -> new LobbyModels.ActiveSession(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getInt(4)), hostId);
+    }
+
+    @Transactional
+    public LobbyModels.HostSession close(UUID sessionId, Long hostId) {
+        Room room = room("FROM game_sessions s JOIN events e ON e.id=s.event_id WHERE s.id=? AND e.owner_id=? FOR UPDATE OF s", sessionId, hostId)
+            .orElseThrow(() -> new LobbyException(HttpStatus.NOT_FOUND, "Лобби не найдено"));
+        if (room.status() == LobbyModels.Status.LOBBY && room.statusAt(Instant.now()) == LobbyModels.Status.LOBBY) {
+            db.update("UPDATE game_sessions SET status='CLOSED' WHERE id=?", sessionId);
+        } else if (room.status() == LobbyModels.Status.LOBBY) {
+            db.update("UPDATE game_sessions SET status='EXPIRED' WHERE id=?", sessionId);
+        }
+        return hostSnapshot(room("FROM game_sessions s WHERE s.id=?", sessionId).orElseThrow(), Instant.now());
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -130,6 +157,8 @@ public class LobbyService {
             """, sessionId, hash(token)).orElseThrow(LobbyService::invalidToken);
         LobbyModels.Status status = room.statusAt(Instant.now());
         if (status == LobbyModels.Status.EXPIRED) throw new LobbyException(HttpStatus.GONE, "Приглашение в лобби истекло");
+        // A closed room only exposes its terminal status, not the former participant list.
+        if (status == LobbyModels.Status.CLOSED) return new LobbyModels.GuestSession(room.id(), List.of(), status);
         return new LobbyModels.GuestSession(room.id(), players(room.id()), status);
     }
 
@@ -198,7 +227,7 @@ public class LobbyService {
 
     private record Room(UUID id, String code, UUID inviteId, LobbyModels.Status status, Instant expiresAt) {
         LobbyModels.Status statusAt(Instant time) {
-            return time.isBefore(expiresAt) ? status : LobbyModels.Status.EXPIRED;
+            return status == LobbyModels.Status.LOBBY && !time.isBefore(expiresAt) ? LobbyModels.Status.EXPIRED : status;
         }
     }
 }

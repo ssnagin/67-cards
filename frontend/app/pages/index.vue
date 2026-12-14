@@ -8,6 +8,8 @@ import { formatEditedAt } from '~/utils/format'
 import { useWorkspace } from '~/composables/content/useWorkspace'
 import auth from '~/middleware/auth/auth'
 import type { Deck } from '~/types/content/deck'
+import { useApi } from '~/composables/api/useApi'
+import { apiEndpoints, type ActiveLobby } from '~/utils/apiEndpoints'
 
 definePageMeta({
   layout: 'default',
@@ -19,6 +21,30 @@ const { user } = useAppAuth()
 const { collections, pending, error, refresh, createDeck, hasMore, loadingMore, loadMore, loadMoreError } = useWorkspace()
 const { drafts, legacy, legacyRaw, error: gamesError, pending: gamesPending, create: createGame, refresh: refreshGames } = useGameDrafts()
 const gamesLimit = ref(10)
+const api = useApi()
+const activeLobbies = ref<ActiveLobby[]>([])
+const lobbyError = ref('')
+const lobbyLoading = ref(true)
+const openingGame = ref('')
+async function refreshLobbies() {
+  lobbyLoading.value = true
+  try { activeLobbies.value = await api.request(apiEndpoints.sessions.active); lobbyError.value = '' }
+  catch { lobbyError.value = 'Не удалось проверить активные лобби. Проверьте соединение и повторите.' }
+  finally { lobbyLoading.value = false }
+}
+async function playGame(id: string) {
+  if (openingGame.value) return
+  openingGame.value = id
+  lobbyError.value = ''
+  try { const lobby = await api.request(apiEndpoints.sessions.open(id)); await navigateTo(`/sessions/${lobby.id}`) }
+  catch (failure) {
+    lobbyError.value = (failure as { data?: { message?: string } }).data?.message || 'Не удалось открыть лобби. Повторите попытку.'
+    await refreshLobbiesAfterFailure()
+  } finally { openingGame.value = '' }
+}
+async function refreshLobbiesAfterFailure() {
+  try { activeLobbies.value = await api.request(apiEndpoints.sessions.active) } catch { /* Preserve the original error. */ }
+}
 
 const recentItems = computed(() => [
   ...collections.value.map(deck => ({
@@ -116,7 +142,7 @@ async function submitDeck() {
   }
 }
 
-onMounted(() => refresh())
+onMounted(() => { void refresh(); void refreshLobbies() })
 </script>
 
 <template>
@@ -144,6 +170,14 @@ onMounted(() => refresh())
     </section>
 
     <main class="mx-auto max-w-[1312px] px-4 pb-16 sm:px-8 lg:px-16">
+      <section class="mt-4" aria-label="Активные лобби">
+        <p v-if="lobbyLoading" role="status" class="text-muted">Проверяем активное лобби…</p>
+        <div v-for="lobby in activeLobbies" :key="lobby.id" class="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-control border border-divider bg-surface p-4">
+          <div class="min-w-0"><p class="font-semibold">Активное лобби: <span class="break-words">{{ lobby.title }}</span></p><p class="text-sm text-muted">Код: {{ lobby.code }} · Игроков: {{ lobby.playerCount }}/30</p></div>
+          <NuxtLink :to="`/sessions/${lobby.id}`" class="inline-flex min-h-11 items-center rounded-control bg-brand-primary px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">Вернуться в лобби</NuxtLink>
+        </div>
+        <p v-if="lobbyError" role="alert" class="text-danger">{{ lobbyError }} <button type="button" class="min-h-11 text-link underline" @click="refreshLobbies">Обновить лобби</button></p>
+      </section>
       <!-- Недавно отредактированные -->
       <section class="mt-8" aria-labelledby="recent-heading">
         <h2 id="recent-heading" class="text-[26px] font-semibold leading-[33px] text-content">Недавно отредактированные</h2>
@@ -232,7 +266,7 @@ onMounted(() => refresh())
               <th scope="col" class="px-3 py-3 font-medium sm:px-4">Название</th>
               <th scope="col" class="hidden w-40 px-3 font-medium sm:table-cell">Изменено</th>
               <th scope="col" class="hidden w-36 px-3 font-medium md:table-cell">Владелец</th>
-              <th scope="col" class="w-16 sm:w-28"><span class="sr-only">Действия</span></th>
+              <th scope="col" class="w-24 sm:w-32"><span class="sr-only">Действия</span></th>
             </tr>
           </thead>
           <tbody>
@@ -256,6 +290,7 @@ onMounted(() => refresh())
               <td class="hidden px-3 text-muted sm:table-cell"><time :datetime="game.updatedAt">{{ formatEditedAt(game.updatedAt) }}</time></td>
               <td class="hidden break-words px-3 text-muted md:table-cell">{{ user?.username }}</td>
               <td class="px-2 text-right sm:px-4">
+                <button type="button" :disabled="!game.publishedVersionId || !!openingGame" :aria-label="game.publishedVersionId ? `Открыть лобби игры «${game.title}»` : `Сначала опубликуйте игру «${game.title}»`" :title="game.publishedVersionId ? 'Открыть лобби опубликованной версии' : 'Сначала опубликуйте игру'" class="inline-grid h-11 w-11 place-items-center rounded-control text-link hover:bg-raised focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-40" @click="playGame(game.id)"><AppIcon name="play" :size="16" /></button>
                 <NuxtLink :to="`/games/${game.id}`" :aria-label="`Редактировать игру «${game.title}»`" class="inline-grid h-11 w-11 place-items-center rounded-control text-muted hover:bg-raised hover:text-link focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
                   <AppIcon name="pen" :size="16" />
                 </NuxtLink>
@@ -263,6 +298,7 @@ onMounted(() => refresh())
             </tr>
             <tr v-if="gamesPending"><td colspan="4" class="px-4 py-4 text-muted" role="status">Загружаем игры…</td></tr>
             <tr v-if="gamesError"><td colspan="4" class="px-4 py-2 text-danger"><span role="alert">{{ gamesError }}</span> <button type="button" class="min-h-11 text-link underline" @click="refreshGames">Повторить</button></td></tr>
+            <tr v-if="lobbyError"><td colspan="4" class="px-4 py-2 text-danger">{{ lobbyError }}</td></tr>
             <tr v-if="!drafts.length && !legacy.length && !gamesPending && !gamesError"><td colspan="4" class="px-4 py-4 text-muted">Игр пока нет.</td></tr>
             <tr v-for="game in legacy" :key="`local-${game.id}`" class="border-t border-divider/70">
               <td colspan="4" class="px-4 py-2"><NuxtLink :to="{ path: `/games/${game.id}`, query: { local: '1' } }" class="inline-block min-h-11 py-3 text-link underline">{{ typeof game.title === 'string' ? game.title : 'Черновик с неверным названием' }} — локальный черновик</NuxtLink></td>

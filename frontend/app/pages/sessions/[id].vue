@@ -14,6 +14,8 @@ const api = useApi()
 const session = ref<HostLobbySession>()
 const error = ref('')
 const loading = ref(true)
+const closing = ref(false)
+const confirmClose = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
 let generation = 0
 const inviteUrl = computed(() => {
@@ -35,8 +37,17 @@ async function poll() {
     if (current !== generation) return
     error.value = 'Не удалось обновить лобби. Проверьте соединение и права доступа; показанные данные могут устареть.'
   } finally {
-    if (current === generation) { loading.value = false; timer = setTimeout(poll, 3000) }
+    if (current === generation) { loading.value = false; if (session.value?.status !== 'CLOSED') timer = setTimeout(poll, 3000) }
   }
+}
+async function closeLobby() {
+  if (!session.value || closing.value) return
+  closing.value = true
+  generation++
+  clearTimeout(timer)
+  try { session.value = await api.request(apiEndpoints.sessions.close(session.value.id)); error.value = ''; confirmClose.value = false }
+  catch { error.value = 'Не удалось подтвердить закрытие. Повторите запрос или обновите страницу.'; void poll() }
+  finally { closing.value = false }
 }
 onMounted(() => watch(() => route.params.id, () => { generation++; clearTimeout(timer); session.value = undefined; loading.value = true; void poll() }, { immediate: true }))
 onBeforeUnmount(() => { generation++; clearTimeout(timer) })
@@ -54,9 +65,17 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
         <p class="mt-4 text-sm text-muted">Ссылка для игроков:</p><a :href="inviteUrl" class="block break-all text-link underline">{{ inviteUrl }}</a>
         <p class="mt-3 text-sm text-muted">Отправьте ссылку или попросите игроков открыть страницу входа и ввести код.</p>
       </section>
-      <p v-else class="my-6 text-warning" role="status">Срок действия лобби истёк. Откройте новое лобби из опубликованной игры.</p>
+      <p v-else class="my-6 text-warning" role="status">{{ session.status === 'CLOSED' ? 'Лобби закрыто ведущим. Игроки больше не могут присоединиться.' : 'Срок действия лобби истёк. Откройте новое лобби из опубликованной игры.' }}</p>
       <LobbyPlayers :players="session.players" />
-      <p class="mt-4 text-muted" role="status">Статус: {{ session.status }}. Запуск игры пока недоступен.</p>
+      <p v-if="session.status === 'LOBBY'" class="mt-4 text-muted" role="status">Запуск игры пока недоступен.</p>
+      <div v-if="session.status === 'LOBBY'" class="mt-6">
+        <button v-if="!confirmClose" type="button" class="min-h-11 rounded-control border border-danger px-4 text-danger focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @click="confirmClose = true">Закрыть лобби</button>
+        <div v-else class="rounded-control border border-danger p-4" role="group" aria-label="Подтверждение закрытия лобби">
+          <p>Закрыть лобби? Все игроки потеряют доступ, а приглашение перестанет действовать. Отменить закрытие нельзя.</p>
+          <button type="button" :disabled="closing" class="mr-3 min-h-11 text-danger underline disabled:opacity-50" @click="closeLobby">{{ closing ? 'Закрываем…' : 'Да, закрыть лобби' }}</button>
+          <button type="button" :disabled="closing" class="min-h-11 text-link underline" @click="confirmClose = false">Отмена</button>
+        </div>
+      </div>
     </template>
   </main></div>
 </template>

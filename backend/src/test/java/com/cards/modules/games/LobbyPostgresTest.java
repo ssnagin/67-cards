@@ -136,7 +136,6 @@ class LobbyPostgresTest {
     @Test
     void replaysTheSameJoinAndScopesTheTokenToOneRoom() throws Exception {
         var room = openPublishedRoom();
-        var another = openPublishedRoom();
         UUID requestId = UUID.randomUUID();
         String secret = joinSecret();
         var request = new LobbyModels.JoinRequest(room.code(), "  Анна  ", null);
@@ -149,22 +148,68 @@ class LobbyPostgresTest {
 
         assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> lobbies.join(request, requestId, joinSecret()))
             .satisfies(error -> assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT));
-        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> lobbies.guest(another.id(), accepted.token()))
-            .satisfies(error -> assertThat(error.status()).isEqualTo(HttpStatus.UNAUTHORIZED));
         assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> lobbies.guest(room.id(), secret))
+            .satisfies(error -> assertThat(error.status()).isEqualTo(HttpStatus.UNAUTHORIZED));
+        lobbies.close(room.id(), owner);
+        var another = openPublishedRoom();
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> lobbies.guest(another.id(), accepted.token()))
             .satisfies(error -> assertThat(error.status()).isEqualTo(HttpStatus.UNAUTHORIZED));
     }
 
     @Test
     void rejectsAnInvitationFromAnotherRoom() {
         var room = openPublishedRoom();
+        lobbies.close(room.id(), owner);
         var another = openPublishedRoom();
-        var mismatched = new LobbyModels.JoinRequest(room.code(), "Игрок", another.inviteId().toString());
+        var mismatched = new LobbyModels.JoinRequest(another.code(), "Игрок", room.inviteId().toString());
         assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> lobbies.join(mismatched, UUID.randomUUID(), joinSecret()))
             .satisfies(error -> assertThat(error.status()).isEqualTo(HttpStatus.NOT_FOUND));
-        assertThat(lobbies.host(room.id(), owner).players()).isEmpty();
-        var valid = new LobbyModels.JoinRequest(room.code(), "Игрок", room.inviteId().toString());
-        assertThat(lobbies.join(valid, UUID.randomUUID(), joinSecret()).session().id()).isEqualTo(room.id());
+        assertThat(lobbies.host(another.id(), owner).players()).isEmpty();
+        var valid = new LobbyModels.JoinRequest(another.code(), "Игрок", another.inviteId().toString());
+        assertThat(lobbies.join(valid, UUID.randomUUID(), joinSecret()).session().id()).isEqualTo(another.id());
+    }
+
+    @Test
+    void closesRoomAndAllowsAnotherEvent() {
+        var room = openPublishedRoom();
+        var player = lobbies.join(new LobbyModels.JoinRequest(room.code(), "Игрок", null), UUID.randomUUID(), joinSecret());
+        UUID another = saveDraft();
+        games.publish(another, owner, 1);
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> lobbies.open(another, owner))
+            .satisfies(error -> assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT));
+        assertThat(lobbies.active(owner)).hasSize(1);
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> lobbies.close(room.id(), other))
+            .satisfies(error -> assertThat(error.status()).isEqualTo(HttpStatus.NOT_FOUND));
+        assertThat(lobbies.close(room.id(), owner).status()).isEqualTo(LobbyModels.Status.CLOSED);
+        assertThat(lobbies.close(room.id(), owner).status()).isEqualTo(LobbyModels.Status.CLOSED);
+        assertThat(lobbies.guest(room.id(), player.token()).status()).isEqualTo(LobbyModels.Status.CLOSED);
+        assertThat(lobbies.guest(room.id(), player.token()).players()).isEmpty();
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> lobbies.join(new LobbyModels.JoinRequest(room.code(), "Игрок", null), UUID.randomUUID(), joinSecret()))
+            .satisfies(error -> assertThat(error.status()).isEqualTo(HttpStatus.NOT_FOUND));
+        assertThat(lobbies.active(owner)).isEmpty();
+        assertThat(lobbies.open(another, owner).status()).isEqualTo(LobbyModels.Status.LOBBY);
+    }
+
+    @Test
+    void concurrentOpensForDifferentEventsCreateOnlyOneRoom() throws Exception {
+        UUID first = saveDraft();
+        UUID second = saveDraft();
+        games.publish(first, owner, 1);
+        games.publish(second, owner, 1);
+        var gate = new CyclicBarrier(2);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var left = executor.submit(() -> tryOpenTogether(gate, first));
+            var right = executor.submit(() -> tryOpenTogether(gate, second));
+            assertThat(List.of(left.get(15, TimeUnit.SECONDS), right.get(15, TimeUnit.SECONDS)))
+                .containsExactlyInAnyOrder(HttpStatus.OK, HttpStatus.CONFLICT);
+        }
+        assertThat(lobbies.active(owner)).hasSize(1);
+    }
+
+    private HttpStatus tryOpenTogether(CyclicBarrier gate, UUID event) throws Exception {
+        gate.await(10, TimeUnit.SECONDS);
+        try { lobbies.open(event, owner); return HttpStatus.OK; }
+        catch (LobbyException failure) { return failure.status(); }
     }
 
     @Test

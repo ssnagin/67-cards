@@ -9,11 +9,13 @@ import jakarta.validation.constraints.Size;
 public final class LobbyModels {
     private LobbyModels() {}
 
-    public enum Status { LOBBY, EXPIRED }
+    public enum Status { LOBBY, EXPIRED, CLOSED }
 
     public record Player(UUID id, String name) {}
 
     public record HostSession(UUID id, String code, UUID inviteId, List<Player> players, Status status) {}
+
+    public record ActiveSession(UUID id, String title, String code, int playerCount) {}
 
     public record GuestSession(UUID id, List<Player> players, Status status) {}
 

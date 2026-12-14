@@ -1,6 +1,7 @@
 package com.cards.modules.games;
 
 import java.util.UUID;
+import java.util.List;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
@@ -35,6 +36,16 @@ public class LobbyController {
     @GetMapping("/sessions/{id}")
     public ResponseEntity<LobbyModels.HostSession> host(@PathVariable UUID id) {
         return noStore(lobbies.host(id, currentUser.getCurrentUserId()));
+    }
+
+    @GetMapping("/sessions/active")
+    public ResponseEntity<List<LobbyModels.ActiveSession>> active() {
+        return noStore(lobbies.active(currentUser.getCurrentUserId()));
+    }
+
+    @PostMapping("/sessions/{id}/close")
+    public ResponseEntity<LobbyModels.HostSession> close(@PathVariable UUID id) {
+        return noStore(lobbies.close(id, currentUser.getCurrentUserId()));
     }
 
     @PostMapping("/lobby/join")

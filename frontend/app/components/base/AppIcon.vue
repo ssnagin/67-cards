@@ -5,7 +5,7 @@
 export type IconName =
   | 'cards' | 'chevron-down' | 'chevron-up' | 'clock' | 'arrow-right' | 'arrow-left' | 'sliders'
   | 'ellipsis-vertical' | 'image' | 'lock' | 'eye' | 'check' | 'logout' | 'user' | 'plus' | 'trash' | 'pen'
-  | 'help' | 'table' | 'sync' | 'warning' | 'xmark' | 'list' | 'grip'
+  | 'help' | 'table' | 'sync' | 'warning' | 'xmark' | 'list' | 'grip' | 'play'
   | 'settings' | 'heading' | 'paragraph' | 'list-ordered' | 'divider' | 'bold' | 'italic' | 'link' | 'strike'
 
 // fa-solid (filled) vs fa-regular (outline) — в соответствии с исходным набором FA Free.
@@ -28,6 +28,7 @@ const FA_CLASS: Record<IconName, string> = {
   plus: 'fa-solid fa-plus',
   trash: 'fa-regular fa-trash-can',
   pen: 'fa-solid fa-pen',
+  play: 'fa-solid fa-play',
   help: 'fa-regular fa-circle-question',
   table: 'fa-solid fa-table',
   sync: 'fa-solid fa-arrows-rotate',
