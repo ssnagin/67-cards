@@ -166,6 +166,39 @@ class GameConstructorPostgresTest {
     }
 
     @Test
+    void marketAndSettingsPersistAndAreCopiedIntoAnImmutableVersion() throws Exception {
+        UUID id = UUID.randomUUID();
+        var market = new GameModels.MarketSettings("Утонет ли Губка Боб?", "Да", "Нет", 60, 10, 500, true, true, "RETURN", 0, "PENALTY", 50);
+        var stage = new GameModels.Stage(UUID.randomUUID(), "MARKET", "Прогноз", null, null, market);
+        var request = new GameModels.SaveRequest("Игра", 0L, List.of(stage), 800);
+        assertThat(save(id, request).getResponse().getStatus()).isEqualTo(200);
+        assertThat(save(id, request).getResponse().getStatus()).isEqualTo(200);
+        mvc.perform(get("/api/events/{id}", id)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.initialBalance").value(800))
+            .andExpect(jsonPath("$.stages[0].market.question").value("Утонет ли Губка Боб?"))
+            .andExpect(jsonPath("$.stages[0].market.noBets").value("PENALTY"));
+        mvc.perform(post("/api/events/{id}/publish", id).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"revision\":1}")).andExpect(status().isOk());
+        assertThat(db.queryForObject("SELECT question FROM event_version_market_settings", String.class)).isEqualTo("Утонет ли Губка Боб?");
+        assertThat(db.queryForObject("SELECT initial_balance FROM event_version_game_settings", Integer.class)).isEqualTo(800);
+    }
+
+    @Test
+    void oldClientDoesNotEraseQuizSettingsOrInitialBalance() throws Exception {
+        UUID id = UUID.randomUUID();
+        UUID stageId = UUID.randomUUID();
+        var stage = new GameModels.Stage(stageId, "QUIZ", "Викторина", "history-quiz",
+            new GameModels.QuizSettings(45, 500, 200, 30), null);
+        assertThat(save(id, new GameModels.SaveRequest("Игра", 0L, List.of(stage), 800)).getResponse().getStatus()).isEqualTo(200);
+        var legacy = new GameModels.Stage(stageId, "QUIZ", "Викторина", "history-quiz");
+        assertThat(save(id, new GameModels.SaveRequest("Новое название", 1L, List.of(legacy))).getResponse().getStatus()).isEqualTo(200);
+        mvc.perform(get("/api/events/{id}", id)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.initialBalance").value(800))
+            .andExpect(jsonPath("$.stages[0].quiz.seconds").value(45))
+            .andExpect(jsonPath("$.stages[0].quiz.speedBonus").value(200));
+    }
+
+    @Test
     void publishesIndependentQuestionAndProtectsTheAnswer() throws Exception {
         var card = quizCard();
         provideCards("astronomy", List.of(card));

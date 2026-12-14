@@ -5,7 +5,7 @@ import { useApi } from '~/composables/api/useApi'
 import { gameError, useGameDrafts } from '~/composables/content/useGameDrafts'
 import { apiEndpoints } from '~/utils/apiEndpoints'
 import type { Deck } from '~/types/content/deck'
-import type { GameDraft, LegacyGame } from '~/types/content/game'
+import type { GameDraft, LegacyGame, GameStage } from '~/types/content/game'
 import auth from '~/middleware/auth/auth'
 
 definePageMeta({ middleware: auth })
@@ -40,7 +40,8 @@ async function loadGame() {
   } catch (failure) {
     if (generation !== requestGeneration || key !== storageKey.value) return
     if ((failure as { statusCode?: number }).statusCode === 404 && legacy.value.some(item => item.id === id)) {
-      await navigateTo({ path: route.path, query: { local: '1' } }, { replace: true })
+      leavingForLobby = true
+      try { await navigateTo({ path: route.path, query: { local: '1' } }, { replace: true }) } finally { leavingForLobby = false }
     } else error.value = gameError(failure)
   } finally {
     if (generation === requestGeneration && key === storageKey.value) { pending.value = false; ready.value = true }
@@ -48,18 +49,22 @@ async function loadGame() {
 }
 function discardAndReload() {
   clearTimeout(renameTimer)
+  clearTimeout(settingsTimer)
   renaming.value = false
   title.value = ''
+  editingStage.value = undefined
+  stageForm.value = undefined
+  gameSettingsOpen.value = false
   void loadGame()
 }
-async function save(draft: LegacyGame) {
+async function save(draft: LegacyGame & { initialBalance?: number }) {
   if (!serverGame.value || pending.value || localMode.value) return false
   const generation = requestGeneration
   const key = storageKey.value
   pending.value = true
   error.value = ''
   try {
-    const result = await api.request(apiEndpoints.events.save(draft.id), { body: { title: draft.title, revision: serverGame.value.revision, stages: draft.stages } })
+    const result = await api.request(apiEndpoints.events.save(draft.id), { body: { title: draft.title, revision: serverGame.value.revision, stages: draft.stages, initialBalance: draft.initialBalance ?? serverGame.value.initialBalance } })
     if (generation !== requestGeneration || key !== storageKey.value) return false
     serverGame.value = result
     return true
@@ -86,7 +91,8 @@ async function transfer() {
     if (result.id !== snapshot.id || result.title !== snapshot.title || JSON.stringify(returned) !== JSON.stringify(stages)) throw new Error('mismatch')
     if (!removeTransferred(snapshot, key)) throw new Error('local changed')
     serverGame.value = result
-    await navigateTo(`/games/${result.id}`, { replace: true })
+    leavingForLobby = true
+    try { await navigateTo(`/games/${result.id}`, { replace: true }) } finally { leavingForLobby = false }
   } catch (failure) {
     if (generation !== requestGeneration || key !== storageKey.value) return
     error.value = failure instanceof Error && ['mismatch', 'local changed'].includes(failure.message) ? 'Перенос не подтверждён: локальные или серверные данные отличаются. Локальная запись сохранена.' : `Перенос не выполнен. ${gameError(failure)}`
@@ -94,6 +100,7 @@ async function transfer() {
 }
 async function openLobby() {
   if (!serverGame.value || pending.value) return
+  if (!await flushSettings()) return
   clearTimeout(renameTimer)
   if (renaming.value && title.value.trim() !== serverGame.value.title) {
     if (!title.value.trim()) { error.value = 'Введите название игры.'; return }
@@ -121,6 +128,27 @@ const loadingCollections = ref(false)
 const loadedCollections = ref(false)
 const collectionsError = ref('')
 const editingStage = ref<string>()
+const stageForm = ref<GameStage>()
+const gameSettingsOpen = ref(false)
+const initialBalance = ref(0)
+let settingsTimer: ReturnType<typeof setTimeout> | undefined
+const gameSettingsDirty = computed(() => gameSettingsOpen.value && !!serverGame.value && initialBalance.value !== serverGame.value.initialBalance)
+function showGameSettings() {
+  if (!serverGame.value) return
+  if (gameSettingsDirty.value) { error.value = 'Сначала сохраните общие настройки.'; return }
+  if (stageDirty.value) { error.value = 'Сначала сохраните настройки этапа.'; return }
+  initialBalance.value = serverGame.value.initialBalance
+  gameSettingsOpen.value = !gameSettingsOpen.value
+}
+async function saveGameSettings(close = true) {
+  if (!serverGame.value || pending.value || !Number.isInteger(initialBalance.value) || initialBalance.value < 0 || initialBalance.value > 1000000) return
+  if (await save({ ...serverGame.value, initialBalance: initialBalance.value }) && close) gameSettingsOpen.value = false
+}
+const stageDirty = computed(() => {
+  if (!stageForm.value) return false
+  const saved = serverGame.value?.stages.find(stage => stage.id === stageForm.value?.id)
+  return !!saved && JSON.stringify(saved) !== JSON.stringify(stageForm.value)
+})
 const dragging = ref<string>()
 const dropTarget = ref<string>()
 const stages = computed(() => validStages(game.value?.stages) ? game.value.stages : [])
@@ -156,16 +184,22 @@ async function changeCollection(stageId: string, event: Event) {
   const deckId = select.value
   if (!deckId) return
   await save({ ...game.value, stages: game.value.stages.map(stage => stage.id === stageId ? { ...stage, deckId } : stage) })
+  const updated = serverGame.value?.stages.find(stage => stage.id === stageId)
+  if (updated && editingStage.value === stageId) stageForm.value = JSON.parse(JSON.stringify(updated)) as GameStage
   // Возвращаем значение в соответствие с сервером и при ошибке сохранения.
   select.value = game.value?.stages.find(stage => stage.id === stageId)?.deckId ?? ''
 }
 
 onMounted(() => {
   watch([() => route.params.id, storageKey], () => {
+    clearTimeout(settingsTimer)
     renaming.value = false
     title.value = ''
     adding.value = false
     editingStage.value = undefined
+    stageForm.value = undefined
+    gameSettingsOpen.value = false
+    initialBalance.value = 0
     endDrag()
   }, { flush: 'sync' })
   watch([() => route.fullPath, storageKey, legacyLoaded], () => { void loadGame() }, { immediate: true, flush: 'sync' })
@@ -226,31 +260,83 @@ function scheduleRename() {
 }
 watch(pending, (busy) => {
   if (!busy && renaming.value && serverGame.value && title.value.trim() && title.value.trim() !== serverGame.value.title && !error.value) scheduleRename()
+  if (!busy && !error.value) scheduleSettingsSave()
 })
+function scheduleSettingsSave() {
+  clearTimeout(settingsTimer)
+  if (pending.value || error.value) return
+  settingsTimer = setTimeout(() => {
+    if (pending.value || error.value) return
+    if (stageDirty.value) void saveStageSettings(false)
+    else if (gameSettingsDirty.value) void saveGameSettings(false)
+  }, 900)
+}
+watch(stageForm, scheduleSettingsSave, { deep: true })
+watch(initialBalance, scheduleSettingsSave)
 function warnUnsaved(event: BeforeUnloadEvent) {
-  if (pending.value || (renaming.value && serverGame.value && title.value.trim() !== serverGame.value.title)) {
+  if (pending.value || stageDirty.value || gameSettingsDirty.value || (renaming.value && serverGame.value && title.value.trim() !== serverGame.value.title)) {
     event.preventDefault()
     event.returnValue = ''
   }
 }
 onMounted(() => window.addEventListener('beforeunload', warnUnsaved))
 onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnsaved))
-onBeforeUnmount(() => clearTimeout(renameTimer))
-onBeforeRouteLeave(async () => {
+onBeforeUnmount(() => { clearTimeout(renameTimer); clearTimeout(settingsTimer) })
+async function guardUnsaved() {
   if (leavingForLobby) return
   clearTimeout(renameTimer)
+  clearTimeout(settingsTimer)
   if (pending.value) return false
+  if (!await flushSettings()) return false
   if (renaming.value && serverGame.value && title.value.trim() !== serverGame.value.title) {
     if (!title.value.trim()) { error.value = 'Введите название игры перед выходом.'; return false }
     return await save({ ...serverGame.value, title: title.value.trim() })
   }
-})
+}
+async function flushSettings() {
+  clearTimeout(settingsTimer)
+  if (stageDirty.value) await saveStageSettings(false)
+  if (!stageDirty.value && gameSettingsDirty.value) await saveGameSettings(false)
+  if (stageDirty.value || gameSettingsDirty.value) {
+    if (!error.value) error.value = 'Проверьте и сохраните настройки игры и этапа.'
+    return false
+  }
+  return true
+}
+onBeforeRouteLeave(guardUnsaved)
+onBeforeRouteUpdate(guardUnsaved)
 
 async function addCollection(deckId: string) {
   const deck = availableCollections.value.find(item => item.id === deckId)
   if (!game.value || !deck || loadingCollections.value || collectionsError.value) return
-  const stage = { id: crypto.randomUUID(), type: 'QUIZ', title: deck.title, deckId }
+  const stage = { id: crypto.randomUUID(), type: 'QUIZ', title: deck.title, deckId, quiz: { seconds: 30, points: 500, speedBonus: 200, wrongPenalty: 0 } }
   if (await save({ ...game.value, stages: [...game.value.stages, stage] })) adding.value = false
+}
+
+async function addMarket() {
+  if (!game.value) return
+  const stage: GameStage = { id: crypto.randomUUID(), type: 'MARKET', title: 'Рынок прогнозов', market: { question: '', outcomeA: 'Да', outcomeB: 'Нет', seconds: 60, minBet: 0, maxBet: 1000, allowChange: false, showPool: true, noWinners: 'NONE', noWinnersAmount: 0, noBets: 'NONE', noBetsAmount: 0 } }
+  if (await save({ ...game.value, stages: [...game.value.stages, stage] })) {
+    const saved = serverGame.value?.stages.find(item => item.id === stage.id)
+    if (saved) { editingStage.value = stage.id; stageForm.value = JSON.parse(JSON.stringify(saved)) as GameStage }
+  }
+}
+function editStage(stage: GameStage) {
+  if (stageDirty.value) { error.value = 'Сначала сохраните настройки этапа.'; return }
+  if (editingStage.value === stage.id) { editingStage.value = undefined; stageForm.value = undefined; return }
+  editingStage.value = stage.id
+  stageForm.value = JSON.parse(JSON.stringify(stage)) as GameStage
+}
+async function saveStageSettings(close = true) {
+  if (!game.value || !stageForm.value) return
+  const form = stageForm.value
+  const numeric = form.quiz ? [form.quiz.seconds, form.quiz.points, form.quiz.speedBonus, form.quiz.wrongPenalty] : form.market ? [form.market.seconds, form.market.minBet, form.market.maxBet, form.market.noWinnersAmount, form.market.noBetsAmount] : []
+  if (numeric.some(value => !Number.isInteger(value) || value < 0 || value > 1000000) || (form.quiz && (form.quiz.seconds < 1 || form.quiz.seconds > 3600)) || (form.market && (form.market.seconds < 1 || form.market.seconds > 3600 || form.market.minBet > form.market.maxBet))) { if (close) error.value = 'Проверьте время и диапазон ставок или баллов.'; return }
+  if (await save({ ...game.value, stages: game.value.stages.map(stage => stage.id === form.id ? form : stage) })) {
+    const saved = serverGame.value?.stages.find(stage => stage.id === form.id)
+    if (close) { stageForm.value = undefined; editingStage.value = undefined }
+    else if (saved) stageForm.value = JSON.parse(JSON.stringify(saved)) as GameStage
+  }
 }
 
 async function removeStage(id: string) {
@@ -274,7 +360,7 @@ function moveStage(id: string, targetId?: string) {
 }
 
 function startDrag(id: string, event: DragEvent) {
-  if (pending.value || localMode.value) return
+  if (pending.value || localMode.value || stageDirty.value) { event.preventDefault(); return }
   dragging.value = id
   if (event.dataTransfer) {
     event.dataTransfer.setData('text/plain', id)
@@ -322,9 +408,19 @@ function drop(id: string, event: DragEvent) {
       <p v-if="ready && !game && !pending && !error" class="mt-8 text-center text-muted">Черновик игры не найден.</p>
       <section v-if="game" class="mx-auto mt-6 max-w-3xl" aria-labelledby="game-title">
         <h1 id="game-title" class="break-words text-center text-3xl font-semibold">{{ game.title }}</h1>
-        <p class="mb-6 mt-2 text-center text-sm text-muted" role="status">{{ localMode ? 'Локальный черновик доступен только в этом браузере.' : pending ? 'Сохраняем изменения…' : renaming && serverGame && title.trim() !== serverGame.title ? 'Есть несохранённые изменения названия.' : 'Изменения сохранены.' }}</p>
+        <p class="mt-3 text-center text-sm text-muted">Пока можно подготовить сценарий и открыть лобби. Проведение игры и начисление баллов ещё разрабатываются.</p>
+        <p class="mb-6 mt-2 text-center text-sm text-muted" role="status">{{ localMode ? 'Локальный черновик доступен только в этом браузере.' : pending ? 'Сохраняем изменения…' : stageDirty || gameSettingsDirty || (renaming && serverGame && title.trim() !== serverGame.title) ? 'Есть несохранённые изменения.' : 'Изменения сохранены.' }}</p>
         <div v-if="localMode" class="mb-4"><button type="button" class="editor-control" :disabled="pending || loadingCollections" @click="transfer">Перенести на сервер</button><p class="text-sm text-muted">Локальная запись удалится только после подтверждения переноса. Недоступные коллекции сохранятся как ссылки: их можно заменить после переноса.</p></div>
         <div v-else class="mb-6 flex flex-wrap items-center justify-center gap-3"><button type="button" class="inline-flex min-h-11 items-center gap-2 rounded-control bg-brand-primary px-5 font-semibold hover:bg-brand-primary-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50" :disabled="pending" @click="openLobby"><AppIcon name="play" :size="16" /> Играть</button></div>
+        <div v-if="!localMode" class="mb-4">
+          <button type="button" :disabled="pending" class="editor-control" :aria-expanded="gameSettingsOpen" @click="showGameSettings"><AppIcon name="settings" :size="16" /> Общие настройки</button>
+          <form v-if="gameSettingsOpen" class="mt-2 space-y-3 rounded-control bg-surface p-4" @submit.prevent="saveGameSettings()">
+            <label class="block">Начальный баланс игрока<input v-model.number="initialBalance" class="settings-input" type="number" min="0" max="1000000" :disabled="pending" required></label>
+            <p class="text-sm text-muted">Начальное количество баллов каждого игрока.</p>
+            <button type="submit" :disabled="pending" class="editor-control">Сохранить сейчас</button>
+            <button v-if="gameSettingsDirty" type="button" :disabled="pending" class="editor-control ml-2" @click="initialBalance = serverGame?.initialBalance ?? 0">Отменить изменения</button>
+          </form>
+        </div>
         <details v-if="localMode" class="mb-4"><summary>Показать исходные данные черновика</summary><pre class="whitespace-pre-wrap break-all">{{ JSON.stringify(localGame, null, 2) }}</pre></details>
         <fieldset :disabled="pending || localMode">
         <form v-if="renaming" class="mb-3 flex flex-wrap items-end gap-2 rounded-control bg-surface p-3" @submit.prevent="renameGame">
@@ -347,26 +443,52 @@ function drop(id: string, event: DragEvent) {
                 <AppIcon name="grip" :size="16" />
               </span>
               <AppIcon name="help" :size="18" class="shrink-0 text-link" />
-              <span class="min-w-0 flex-1 break-words">{{ collectionsById.get(stage.deckId ?? '')?.title ?? stage.title }} <span v-if="stage.type !== 'QUIZ'">(неподдерживаемый тип: {{ stage.type }})</span><span v-else-if="!stage.deckId"> (коллекция не выбрана)</span><span v-else-if="deckStatuses[stage.deckId] === 'unavailable'"> (коллекция недоступна)</span><span v-else-if="deckStatuses[stage.deckId] === 'unknown'"> (не удалось проверить доступ к коллекции)</span><span v-else-if="deckStatuses[stage.deckId] === 'checking'"> (проверяем доступ)</span></span>
-              <button type="button" class="editor-control disabled:opacity-40" :disabled="index === 0" :aria-label="`Переместить выше: ${stage.title}`" @click="moveStage(stage.id, stages[index - 1]?.id)"><AppIcon name="chevron-up" :size="14" /></button>
-              <button type="button" class="editor-control disabled:opacity-40" :disabled="index === stages.length - 1" :aria-label="`Переместить ниже: ${stage.title}`" @click="moveStage(stage.id, stages[index + 1]?.id)"><AppIcon name="chevron-down" :size="14" /></button>
-              <button type="button" class="editor-control" :aria-label="`Открыть коллекцию «${stage.title}»`" :aria-expanded="editingStage === stage.id" @click="editingStage = editingStage === stage.id ? undefined : stage.id"><AppIcon name="settings" :size="16" /></button>
+              <span class="min-w-0 flex-1 break-words">{{ stage.type === 'MARKET' ? stage.market?.question || stage.title : collectionsById.get(stage.deckId ?? '')?.title ?? stage.title }} <span v-if="stage.type === 'MARKET'"> · Рынок прогнозов</span><span v-else-if="stage.type !== 'QUIZ'">(неподдерживаемый тип: {{ stage.type }})</span><span v-else-if="!stage.deckId"> (коллекция не выбрана)</span><span v-else-if="deckStatuses[stage.deckId] === 'unavailable'"> (коллекция недоступна)</span><span v-else-if="deckStatuses[stage.deckId] === 'unknown'"> (не удалось проверить доступ к коллекции)</span><span v-else-if="deckStatuses[stage.deckId] === 'checking'"> (проверяем доступ)</span></span>
+              <button type="button" class="editor-control disabled:opacity-40" :disabled="index === 0 || stageDirty" :aria-label="`Переместить выше: ${stage.title}`" @click="moveStage(stage.id, stages[index - 1]?.id)"><AppIcon name="chevron-up" :size="14" /></button>
+              <button type="button" class="editor-control disabled:opacity-40" :disabled="index === stages.length - 1 || stageDirty" :aria-label="`Переместить ниже: ${stage.title}`" @click="moveStage(stage.id, stages[index + 1]?.id)"><AppIcon name="chevron-down" :size="14" /></button>
+              <button type="button" class="editor-control" :aria-label="`Настройки этапа «${stage.title}»`" :aria-expanded="editingStage === stage.id" @click="editStage(stage)"><AppIcon name="settings" :size="16" /></button>
             </div>
-            <div v-if="editingStage === stage.id" class="flex flex-wrap items-center justify-between gap-2 border-t border-divider p-3">
-              <NuxtLink v-if="collectionsById.has(stage.deckId ?? '')" :to="`/decks/${stage.deckId}`" class="editor-control text-link">Открыть карточки</NuxtLink>
-              <p v-else-if="stage.deckId" class="text-sm text-warning">{{ deckStatuses[stage.deckId] === 'unavailable' ? 'Коллекция недоступна. Выберите другую или уберите этап.' : deckStatuses[stage.deckId] === 'unknown' ? 'Не удалось проверить доступ к коллекции.' : 'Коллекции нет в списке ваших коллекций.' }}</p>
-              <label v-if="!localMode" class="text-sm">Прикрепить или заменить коллекцию
-                <select class="editor-control ml-2" :value="stage.deckId ?? ''" :disabled="loadingCollections || !!collectionsError" @change="changeCollection(stage.id, $event)">
+            <div v-if="editingStage === stage.id && stageForm" class="space-y-4 border-t border-divider p-4">
+              <NuxtLink v-if="stage.type === 'QUIZ' && collectionsById.has(stage.deckId ?? '')" :to="`/decks/${stage.deckId}`" class="editor-control text-link">Открыть карточки</NuxtLink>
+              <p v-else-if="stage.type === 'QUIZ' && stage.deckId" class="text-sm text-warning">{{ deckStatuses[stage.deckId] === 'unavailable' ? 'Коллекция недоступна. Выберите другую или уберите этап.' : 'Коллекции нет в списке ваших коллекций или доступ не проверен.' }}</p>
+              <label v-if="!localMode && stage.type === 'QUIZ'" class="block text-sm">Прикрепить или заменить коллекцию
+                <select class="editor-control ml-2" :value="stage.deckId ?? ''" :disabled="stageDirty || loadingCollections || !!collectionsError" @change="changeCollection(stage.id, $event)">
                   <option value="" disabled>Выберите коллекцию</option>
                   <option v-if="stage.deckId && !collectionsById.has(stage.deckId)" :value="stage.deckId">Текущая коллекция</option>
                   <option v-for="deck in collections" :key="deck.id" :value="deck.id">{{ deck.title }}</option>
                 </select>
               </label>
-              <button type="button" class="editor-control text-danger" @click="removeStage(stage.id)">Убрать из игры</button>
+              <form class="grid gap-3 sm:grid-cols-2" @submit.prevent="saveStageSettings()">
+                <template v-if="stageForm.quiz">
+                  <label>Время ответа, сек.<input v-model.number="stageForm.quiz.seconds" class="settings-input" type="number" min="1" max="3600" required></label>
+                  <label>Баллы за верный ответ<input v-model.number="stageForm.quiz.points" class="settings-input" type="number" min="0" max="1000000" required></label>
+                  <label>Максимальный бонус за скорость<input v-model.number="stageForm.quiz.speedBonus" class="settings-input" type="number" min="0" max="1000000" required></label>
+                  <label>Штраф за неверный ответ<input v-model.number="stageForm.quiz.wrongPenalty" class="settings-input" type="number" min="0" max="1000000" required></label>
+                  <p class="text-sm text-muted sm:col-span-2">Предусмотрено линейное уменьшение бонуса от максимума до нуля за отведённое время. Игровые раунды ещё разрабатываются.</p>
+                </template>
+                <template v-if="stageForm.market">
+                  <label class="sm:col-span-2">Событие<textarea v-model="stageForm.market.question" class="settings-input" maxlength="500" rows="2" placeholder="Утонет ли Губка Боб?" /></label>
+                  <label>Первый исход<input v-model="stageForm.market.outcomeA" class="settings-input" maxlength="200"></label>
+                  <label>Второй исход<input v-model="stageForm.market.outcomeB" class="settings-input" maxlength="200"></label>
+                  <label>Время ставок, сек.<input v-model.number="stageForm.market.seconds" class="settings-input" type="number" min="1" max="3600" required></label>
+                  <label>Минимальная ставка<input v-model.number="stageForm.market.minBet" class="settings-input" type="number" min="0" max="1000000" required></label>
+                  <label>Максимальная ставка<input v-model.number="stageForm.market.maxBet" class="settings-input" type="number" min="0" max="1000000" required></label>
+                  <label class="flex min-h-11 items-center gap-2"><input v-model="stageForm.market.allowChange" type="checkbox"> Разрешить изменение ставки до закрытия</label>
+                  <label class="flex min-h-11 items-center gap-2"><input v-model="stageForm.market.showPool" type="checkbox"> Показывать банк ставок</label>
+                  <label>Если никто не угадал<select v-model="stageForm.market.noWinners" class="settings-input"><option value="NONE">Ничего не начислять</option><option value="RETURN">Вернуть ставки</option><option value="REWARD">Начислить всем</option><option value="PENALTY">Оштрафовать всех</option></select></label>
+                  <label v-if="['REWARD', 'PENALTY'].includes(stageForm.market.noWinners)">Сумма на игрока<input v-model.number="stageForm.market.noWinnersAmount" class="settings-input" type="number" min="0" max="1000000" required></label>
+                  <label>Если ставок нет<select v-model="stageForm.market.noBets" class="settings-input"><option value="NONE">Ничего не делать</option><option value="REWARD">Начислить всем</option><option value="PENALTY">Оштрафовать всех</option></select></label>
+                  <label v-if="stageForm.market.noBets !== 'NONE'">Сумма на игрока<input v-model.number="stageForm.market.noBetsAmount" class="settings-input" type="number" min="0" max="1000000" required></label>
+                </template>
+                <button type="submit" class="editor-control sm:col-span-2">Сохранить сейчас</button>
+                <button v-if="stageDirty" type="button" class="editor-control sm:col-span-2" @click="stageForm = JSON.parse(JSON.stringify(stage))">Отменить изменения настроек</button>
+              </form>
+              <button type="button" :disabled="stageDirty" class="editor-control text-danger" @click="removeStage(stage.id)">Убрать из игры</button>
             </div>
           </li>
           <li>
-            <button type="button" class="editor-control w-full justify-start" :aria-expanded="adding" @click="toggleCollections"><AppIcon name="plus" :size="16" /> Добавить коллекцию</button>
+            <button type="button" :disabled="stageDirty" class="editor-control mb-2 w-full justify-start" @click="addMarket"><AppIcon name="plus" :size="16" /> Добавить рынок прогнозов</button>
+            <button type="button" :disabled="stageDirty" class="editor-control w-full justify-start" :aria-expanded="adding" @click="toggleCollections"><AppIcon name="plus" :size="16" /> Добавить коллекцию</button>
             <div v-if="adding" class="mt-2 rounded-control bg-surface p-3">
               <p v-if="loadingCollections" class="text-sm text-muted" role="status">Загружаем коллекции…</p>
               <div v-else-if="collectionsError" class="flex flex-wrap items-center gap-2">
@@ -401,5 +523,8 @@ function drop(id: string, event: DragEvent) {
 }
 .stage-row {
   @apply flex min-h-14 items-center gap-2 rounded-control bg-surface px-3 py-1.5;
+}
+.settings-input {
+  @apply mt-1 block min-h-11 w-full rounded-control border border-divider bg-canvas px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus;
 }
 </style>
