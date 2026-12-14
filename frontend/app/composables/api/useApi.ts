@@ -36,8 +36,9 @@ export const useApi = () => {
 
     // Авторизация не нужна только на самих auth-эндпоинтах (login/register).
     const isAuthEndpoint = endpoint.path.startsWith('/api/auth/')
+    const isGuestEndpoint = endpoint.path.startsWith('/api/lobby/')
     headers.delete('Authorization')
-    if (!isAuthEndpoint && auth.token.value) {
+    if (!isAuthEndpoint && !isGuestEndpoint && auth.token.value) {
       // auth.token.value уже содержит префикс «Bearer » (sidebase formatToken).
       headers.set('Authorization', auth.token.value)
     }
@@ -52,7 +53,7 @@ export const useApi = () => {
     catch (error: unknown) {
       const statusCode = (error as { statusCode?: number }).statusCode
       // 401 завершает сессию; 403 означает недостаток прав.
-      if (statusCode === 401 && !isAuthEndpoint) await auth.signOut({ redirect: false })
+      if (statusCode === 401 && !isAuthEndpoint && !isGuestEndpoint) await auth.signOut({ redirect: false })
       throw error
     }
   }

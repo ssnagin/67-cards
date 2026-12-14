@@ -97,6 +97,19 @@ async function transfer() {
     error.value = failure instanceof Error && ['mismatch', 'local changed'].includes(failure.message) ? 'Перенос не подтверждён: локальные или серверные данные отличаются. Локальная запись сохранена.' : `Перенос не выполнен. ${gameError(failure)}`
   } finally { if (generation === requestGeneration && key === storageKey.value) pending.value = false }
 }
+async function openLobby() {
+  if (!serverGame.value?.publishedVersionId || pending.value) return
+  pending.value = true
+  error.value = ''
+  const generation = requestGeneration
+  const key = storageKey.value
+  try {
+    const session = await api.request(apiEndpoints.sessions.open(serverGame.value.id))
+    if (generation === requestGeneration && key === storageKey.value) await navigateTo(`/sessions/${session.id}`)
+  } catch (failure) {
+    if (generation === requestGeneration && key === storageKey.value) error.value = `Не удалось открыть лобби. ${gameError(failure)} Повторите запрос, чтобы восстановить действующее лобби опубликованной версии.`
+  } finally { if (generation === requestGeneration && key === storageKey.value) pending.value = false }
+}
 const ready = ref(false)
 const renaming = ref(false)
 const title = ref('')
@@ -273,7 +286,7 @@ function drop(id: string, event: DragEvent) {
         <h1 id="game-title" class="break-words text-center text-3xl font-semibold">{{ game.title }}</h1>
         <p class="mb-6 mt-2 text-center text-sm text-muted">{{ localMode ? 'Локальный черновик доступен только в этом браузере.' : 'Черновик сохранён на сервере.' }}</p>
         <div v-if="localMode" class="mb-4"><button type="button" class="editor-control" :disabled="pending || loadingCollections" @click="transfer">Перенести на сервер</button><p class="text-sm text-muted">Локальная запись удалится только после подтверждения переноса. Недоступные коллекции сохранятся как ссылки: их можно заменить после переноса.</p></div>
-        <div v-else class="mb-4"><button type="button" class="editor-control" :disabled="pending || renaming" @click="publish">Опубликовать текущую версию</button><p class="text-sm text-muted">{{ serverGame?.publishedVersionId ? (serverGame.publishedRevision === serverGame.revision ? `Опубликована текущая ревизия ${serverGame.revision}.` : `Опубликована ревизия ${serverGame.publishedRevision}; текущие изменения ещё не опубликованы.`) : 'Игра ещё не опубликована.' }} {{ renaming ? 'Сначала сохраните или закройте форму названия.' : 'Публикация не запускает лобби.' }}</p></div>
+        <div v-else class="mb-4"><button type="button" class="editor-control" :disabled="pending || renaming" @click="publish">Опубликовать текущую версию</button><p class="text-sm text-muted">{{ serverGame?.publishedVersionId ? (serverGame.publishedRevision === serverGame.revision ? `Опубликована текущая ревизия ${serverGame.revision}.` : `Опубликована ревизия ${serverGame.publishedRevision}; текущие изменения ещё не опубликованы.`) : 'Игра ещё не опубликована.' }} {{ renaming ? 'Сначала сохраните или закройте форму названия.' : 'Публикация не запускает лобби.' }}</p><button v-if="serverGame?.publishedVersionId" type="button" class="editor-control mt-2" :disabled="pending" @click="openLobby">Открыть лобби опубликованной версии</button></div>
         <details v-if="localMode" class="mb-4"><summary>Показать исходные данные черновика</summary><pre class="whitespace-pre-wrap break-all">{{ JSON.stringify(localGame, null, 2) }}</pre></details>
         <fieldset :disabled="pending || localMode">
         <form v-if="renaming" class="mb-3 flex flex-wrap items-end gap-2 rounded-control bg-surface p-3" @submit.prevent="renameGame">

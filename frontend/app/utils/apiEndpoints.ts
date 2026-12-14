@@ -14,7 +14,20 @@ export interface EndpointConfig<Req = undefined, Res = undefined> {
   _res?: Res
 }
 
+export type LobbyPlayer = { id: string; name: string }
+export type LobbySession = { id: string; players: LobbyPlayer[]; status: string }
+export type HostLobbySession = LobbySession & { code: string; inviteId: string }
+export type JoinLobbyResponse = { session: LobbySession; playerId: string; token: string }
+
 export const apiEndpoints = {
+    sessions: {
+        open: (eventId: string) => ({ path: `/api/events/${eventId}/sessions`, method: 'POST' } as EndpointConfig<undefined, HostLobbySession>),
+        get: (id: string) => ({ path: `/api/sessions/${id}`, method: 'GET' } as EndpointConfig<undefined, HostLobbySession>),
+    },
+    lobby: {
+        join: { path: '/api/lobby/join', method: 'POST' } as EndpointConfig<{ code: string; name: string; inviteId?: string }, JoinLobbyResponse>,
+        get: (id: string) => ({ path: `/api/lobby/${id}`, method: 'GET' } as EndpointConfig<undefined, LobbySession>),
+    },
     events: {
         list: { path: '/api/events', method: 'GET' } as EndpointConfig<undefined, GameDraft[]>,
         get: (id: string) => ({ path: `/api/events/${id}`, method: 'GET' } as EndpointConfig<undefined, GameDraft>),
