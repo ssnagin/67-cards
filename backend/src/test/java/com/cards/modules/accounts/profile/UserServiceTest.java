@@ -49,7 +49,7 @@ class UserServiceTest {
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
         when(userRepository.save(user)).thenReturn(user);
 
-        userService.updateProfile(1L, new UpdateProfileRequest("   ", "  "));
+        userService.updateProfile(1L, new UpdateProfileRequest("   ", "  ", null, null, null));
 
         assertEquals("user@example.com", user.getEmail());
         assertEquals("old-hash", user.getPasswordHash());
@@ -62,9 +62,10 @@ class UserServiceTest {
         Users user = user("old@example.com", "hash");
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
         when(userRepository.existsByEmail("new@example.com")).thenReturn(false);
+        when(passwordEncoder.matches("current", "hash")).thenReturn(true);
         when(userRepository.save(user)).thenReturn(user);
 
-        userService.updateProfile(1L, new UpdateProfileRequest("new@example.com", null));
+        userService.updateProfile(1L, new UpdateProfileRequest("new@example.com", null, null, null, "current"));
 
         assertEquals("new@example.com", user.getEmail());
         verify(userRepository).existsByEmail("new@example.com");
@@ -75,9 +76,10 @@ class UserServiceTest {
         Users user = user("old@example.com", "hash");
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
         when(userRepository.existsByEmail("taken@example.com")).thenReturn(true);
+        when(passwordEncoder.matches("current", "hash")).thenReturn(true);
 
         assertThrows(IllegalArgumentException.class,
-            () -> userService.updateProfile(1L, new UpdateProfileRequest("taken@example.com", null)));
+            () -> userService.updateProfile(1L, new UpdateProfileRequest("taken@example.com", null, null, null, "current")));
 
         assertEquals("old@example.com", user.getEmail());
         verify(userRepository, never()).save(any());
@@ -88,11 +90,34 @@ class UserServiceTest {
         Users user = user("user@example.com", "old-hash");
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
         when(passwordEncoder.encode("password123")).thenReturn("new-hash");
+        when(passwordEncoder.matches("current", "old-hash")).thenReturn(true);
         when(userRepository.save(user)).thenReturn(user);
 
-        userService.updateProfile(1L, new UpdateProfileRequest(null, "password123"));
+        userService.updateProfile(1L, new UpdateProfileRequest(null, "password123", null, null, "current"));
 
         assertEquals("new-hash", user.getPasswordHash());
+    }
+
+    @Test
+    void descriptionCanBeUpdatedAndClearedWithoutPassword() {
+        Users user = user("user@example.com", "hash");
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.save(user)).thenReturn(user);
+        userService.updateProfile(1L, new UpdateProfileRequest(null, null, " Имя ", " О себе ", null));
+        assertEquals("Имя", user.getUsername());
+        assertEquals("О себе", user.getDescription());
+        userService.updateProfile(1L, new UpdateProfileRequest(null, null, null, "", null));
+        assertEquals("", user.getDescription());
+    }
+
+    @Test
+    void rejectsChangingEmailOrPasswordWithoutCurrentPassword() {
+        Users user = user("user@example.com", "hash");
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        assertThrows(IllegalArgumentException.class, () -> userService.updateProfile(1L,
+            new UpdateProfileRequest("new@example.com", null, null, null, null)));
+        assertEquals("user@example.com", user.getEmail());
+        verify(userRepository, never()).save(any());
     }
 
     @Test

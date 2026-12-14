@@ -12,5 +12,9 @@ public record UpdateProfileRequest(
   String email,
 
   @Size(min = 8, max = 72)
-  String password
+  String password,
+
+  @Size(max = 100) String username,
+  @Size(max = 2000) String description,
+  String currentPassword
 ) {}

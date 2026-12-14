@@ -9,7 +9,7 @@ import jakarta.validation.constraints.Size;
 public final class LobbyModels {
     private LobbyModels() {}
 
-    public enum Status { LOBBY, EXPIRED, CLOSED }
+    public enum Status { LOBBY, EXPIRED, CLOSED, KICKED }
 
     public record Player(UUID id, String name) {}
 

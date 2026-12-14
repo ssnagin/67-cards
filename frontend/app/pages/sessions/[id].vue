@@ -3,7 +3,7 @@ import AppHeader from '~/components/workspace/AppHeader.vue'
 import LobbyPlayers from '~/components/lobby/LobbyPlayers.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints } from '~/utils/apiEndpoints'
-import type { HostLobbySession } from '~/utils/apiEndpoints'
+import type { HostLobbySession, LobbyPlayer } from '~/utils/apiEndpoints'
 import auth from '~/middleware/auth/auth'
 
 definePageMeta({ middleware: auth })
@@ -16,6 +16,11 @@ const error = ref('')
 const loading = ref(true)
 const closing = ref(false)
 const confirmClose = ref(false)
+const removing = ref(false)
+const selectedPlayer = ref<LobbyPlayer>()
+const notice = ref('')
+const removalError = ref('')
+const closeError = ref('')
 let timer: ReturnType<typeof setTimeout> | undefined
 let generation = 0
 const inviteUrl = computed(() => {
@@ -43,11 +48,29 @@ async function poll() {
 async function closeLobby() {
   if (!session.value || closing.value) return
   closing.value = true
-  generation++
+  closeError.value = ''
+  const current = ++generation
   clearTimeout(timer)
-  try { session.value = await api.request(apiEndpoints.sessions.close(session.value.id)); error.value = ''; confirmClose.value = false }
-  catch { error.value = 'Не удалось подтвердить закрытие. Повторите запрос или обновите страницу.'; void poll() }
+  try { const result = await api.request(apiEndpoints.sessions.close(session.value.id)); if (current === generation) { session.value = result; error.value = ''; confirmClose.value = false } }
+  catch { if (current === generation) { closeError.value = 'Не удалось подтвердить закрытие. Повторите запрос или обновите страницу.'; void poll() } }
   finally { closing.value = false }
+}
+async function kickPlayer() {
+  if (!session.value || !selectedPlayer.value || removing.value) return
+  removing.value = true
+  removalError.value = ''
+  const current = ++generation
+  clearTimeout(timer)
+  try {
+    const name = selectedPlayer.value.name
+    const result = await api.request(apiEndpoints.sessions.kick(session.value.id, selectedPlayer.value.id))
+    if (current !== generation) return
+    session.value = result
+    selectedPlayer.value = undefined
+    notice.value = `Игрок «${name}» удалён из лобби.`
+    error.value = ''
+  } catch { if (current === generation) removalError.value = 'Не удалось подтвердить удаление игрока. Повторите попытку.' }
+  finally { removing.value = false; if (current === generation) void poll() }
 }
 onMounted(() => watch(() => route.params.id, () => { generation++; clearTimeout(timer); session.value = undefined; loading.value = true; void poll() }, { immediate: true }))
 onBeforeUnmount(() => { generation++; clearTimeout(timer) })
@@ -59,6 +82,7 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
     <h1 class="mt-4 text-3xl font-semibold">Лобби ведущего</h1>
     <p v-if="loading" role="status" class="mt-4 text-muted">Загружаем лобби…</p>
     <p v-if="error" role="alert" class="mt-4 text-danger">{{ error }}</p>
+    <p v-if="closeError" role="alert" class="mt-4 text-danger">{{ closeError }}</p>
     <template v-if="session">
       <section v-if="session.status === 'LOBBY'" class="my-6 rounded-control bg-surface p-5">
         <p>Код для входа</p><p class="my-2 break-all text-4xl font-semibold tracking-widest">{{ session.code }}</p>
@@ -66,7 +90,14 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
         <p class="mt-3 text-sm text-muted">Отправьте ссылку или попросите игроков открыть страницу входа и ввести код.</p>
       </section>
       <p v-else class="my-6 text-warning" role="status">{{ session.status === 'CLOSED' ? 'Лобби закрыто ведущим. Игроки больше не могут присоединиться.' : 'Срок действия лобби истёк. Откройте новое лобби из опубликованной игры.' }}</p>
-      <LobbyPlayers :players="session.players" />
+      <LobbyPlayers :players="session.players" :can-remove="session.status === 'LOBBY'" :busy="removing || closing" @remove="selectedPlayer = $event" />
+      <p v-if="notice" class="mt-3 text-muted" role="status">{{ notice }}</p>
+      <p v-if="removalError" class="mt-3 text-danger" role="alert">{{ removalError }}</p>
+      <div v-if="selectedPlayer && session.status === 'LOBBY'" class="mt-3 rounded-control border border-danger p-4" role="group" aria-label="Подтверждение удаления игрока">
+        <p>Удалить игрока «{{ selectedPlayer.name }}» из лобби? Он сможет войти снова по коду.</p>
+        <button type="button" :disabled="removing" class="mr-3 min-h-11 text-danger underline" @click="kickPlayer">{{ removing ? 'Удаляем…' : 'Да, удалить' }}</button>
+        <button type="button" :disabled="removing" class="min-h-11 text-link underline" @click="selectedPlayer = undefined">Отмена</button>
+      </div>
       <p v-if="session.status === 'LOBBY'" class="mt-4 text-muted" role="status">Запуск игры пока недоступен.</p>
       <div v-if="session.status === 'LOBBY'" class="mt-6">
         <button v-if="!confirmClose" type="button" class="min-h-11 rounded-control border border-danger px-4 text-danger focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @click="confirmClose = true">Закрыть лобби</button>

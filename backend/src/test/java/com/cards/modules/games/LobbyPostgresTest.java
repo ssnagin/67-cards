@@ -101,7 +101,7 @@ class LobbyPostgresTest {
         transaction.setTransactionManager(new JdbcTransactionManager(dataSource));
         transaction.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         games = transactional(new GameService(db, cards, access, new JsonMapper()), GameService.class, transaction);
-        lobbies = transactional(new LobbyService(db, new SecretKeySpec(randomBytes(), "HmacSHA256")),
+        lobbies = transactional(new LobbyService(db, new SecretKeySpec(randomBytes(), "HmacSHA256"), games),
             LobbyService.class, transaction);
     }
 
@@ -113,8 +113,6 @@ class LobbyPostgresTest {
     @Test
     void opensOnlyPublishedEventsAndReusesTheCurrentVersionsRoom() {
         UUID eventId = saveDraft();
-        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> lobbies.open(eventId, owner))
-            .satisfies(error -> assertThat(error.status()).isEqualTo(HttpStatus.CONFLICT));
         UUID version = games.publish(eventId, owner, 1).publishedVersionId();
 
         var room = lobbies.open(eventId, owner);
@@ -125,7 +123,7 @@ class LobbyPostgresTest {
         assertThat(lobbies.open(eventId, owner)).isEqualTo(room);
         assertThat(lobbies.host(room.id(), owner)).isEqualTo(room);
         assertThat(db.queryForObject("SELECT event_version_id FROM game_sessions WHERE id=?", UUID.class, room.id()))
-            .isEqualTo(version);
+            .isNotEqualTo(version);
 
         assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> lobbies.open(eventId, other))
             .satisfies(error -> assertThat(error.status()).isEqualTo(HttpStatus.NOT_FOUND));
@@ -210,6 +208,38 @@ class LobbyPostgresTest {
         gate.await(10, TimeUnit.SECONDS);
         try { lobbies.open(event, owner); return HttpStatus.OK; }
         catch (LobbyException failure) { return failure.status(); }
+    }
+
+    @Test
+    void hostCanRemovePlayerWithoutReplayingJoinOrLosingSeat() {
+        var room = openPublishedRoom();
+        var request = new LobbyModels.JoinRequest(room.code(), "Игрок", null);
+        var id = UUID.randomUUID();
+        var secret = joinSecret();
+        var player = lobbies.join(request, id, secret);
+        var second = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> lobbies.kick(room.id(), player.playerId(), other))
+            .satisfies(failure -> assertThat(failure.status()).isEqualTo(HttpStatus.NOT_FOUND));
+        assertThat(lobbies.kick(room.id(), player.playerId(), owner).players()).hasSize(1);
+        assertThat(lobbies.kick(room.id(), player.playerId(), owner).players()).hasSize(1);
+        assertThat(lobbies.guest(room.id(), player.token()).status()).isEqualTo(LobbyModels.Status.KICKED);
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> lobbies.join(request, id, secret))
+            .satisfies(failure -> assertThat(failure.status()).isEqualTo(HttpStatus.GONE));
+        var replacement = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        assertThat(replacement.session().players()).extracting(LobbyModels.Player::id)
+            .containsExactly(replacement.playerId(), second.playerId());
+    }
+
+    @Test
+    void openingASecondRoomCreatesNewSnapshotEvenWithoutEditingTheDraft() {
+        UUID eventId = saveDraft();
+        var first = lobbies.open(eventId, owner);
+        UUID firstVersion = db.queryForObject("SELECT event_version_id FROM game_sessions WHERE id=?", UUID.class, first.id());
+        lobbies.close(first.id(), owner);
+        var second = lobbies.open(eventId, owner);
+        UUID secondVersion = db.queryForObject("SELECT event_version_id FROM game_sessions WHERE id=?", UUID.class, second.id());
+        assertThat(secondVersion).isNotEqualTo(firstVersion);
+        assertThat(db.queryForObject("SELECT count(*) FROM event_versions WHERE event_id=?", Integer.class, eventId)).isEqualTo(2);
     }
 
     @Test

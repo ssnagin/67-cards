@@ -290,7 +290,7 @@ onMounted(() => { void refresh(); void refreshLobbies() })
               <td class="hidden px-3 text-muted sm:table-cell"><time :datetime="game.updatedAt">{{ formatEditedAt(game.updatedAt) }}</time></td>
               <td class="hidden break-words px-3 text-muted md:table-cell">{{ user?.username }}</td>
               <td class="px-2 text-right sm:px-4">
-                <button type="button" :disabled="!game.publishedVersionId || !!openingGame" :aria-label="game.publishedVersionId ? `Открыть лобби игры «${game.title}»` : `Сначала опубликуйте игру «${game.title}»`" :title="game.publishedVersionId ? 'Открыть лобби опубликованной версии' : 'Сначала опубликуйте игру'" class="inline-grid h-11 w-11 place-items-center rounded-control text-link hover:bg-raised focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-40" @click="playGame(game.id)"><AppIcon name="play" :size="16" /></button>
+                <button type="button" :disabled="!!openingGame" :aria-label="`Открыть лобби игры «${game.title}»`" title="Открыть лобби" class="inline-grid h-11 w-11 place-items-center rounded-control text-link hover:bg-raised focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-40" @click="playGame(game.id)"><AppIcon name="play" :size="16" /></button>
                 <NuxtLink :to="`/games/${game.id}`" :aria-label="`Редактировать игру «${game.title}»`" class="inline-grid h-11 w-11 place-items-center rounded-control text-muted hover:bg-raised hover:text-link focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
                   <AppIcon name="pen" :size="16" />
                 </NuxtLink>

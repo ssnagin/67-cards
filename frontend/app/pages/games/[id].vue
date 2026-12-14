@@ -17,6 +17,7 @@ let requestGeneration = 0
 const serverGame = ref<GameDraft>()
 const error = ref('')
 const pending = ref(false)
+let leavingForLobby = false
 const localMode = computed(() => route.query.local === '1')
 const localGame = computed(() => legacy.value.find(item => item.id === route.params.id))
 const validStages = (value: unknown): value is LegacyGame['stages'] => Array.isArray(value) && value.every(stage => stage && typeof stage === 'object' && typeof stage.id === 'string' && typeof stage.type === 'string' && typeof stage.title === 'string' && (stage.deckId == null || typeof stage.deckId === 'string'))
@@ -45,6 +46,12 @@ async function loadGame() {
     if (generation === requestGeneration && key === storageKey.value) { pending.value = false; ready.value = true }
   }
 }
+function discardAndReload() {
+  clearTimeout(renameTimer)
+  renaming.value = false
+  title.value = ''
+  void loadGame()
+}
 async function save(draft: LegacyGame) {
   if (!serverGame.value || pending.value || localMode.value) return false
   const generation = requestGeneration
@@ -57,18 +64,6 @@ async function save(draft: LegacyGame) {
     serverGame.value = result
     return true
   } catch (failure) { if (generation === requestGeneration && key === storageKey.value) error.value = gameError(failure); return false }
-  finally { if (generation === requestGeneration && key === storageKey.value) pending.value = false }
-}
-async function publish() {
-  if (!serverGame.value || pending.value) return
-  const generation = requestGeneration
-  const key = storageKey.value
-  pending.value = true
-  error.value = ''
-  try {
-    const result = await api.request(apiEndpoints.events.publish(serverGame.value.id), { body: { revision: serverGame.value.revision } })
-    if (generation === requestGeneration && key === storageKey.value) serverGame.value = result
-  } catch (failure) { if (generation === requestGeneration && key === storageKey.value) error.value = gameError(failure) }
   finally { if (generation === requestGeneration && key === storageKey.value) pending.value = false }
 }
 async function transfer() {
@@ -98,21 +93,27 @@ async function transfer() {
   } finally { if (generation === requestGeneration && key === storageKey.value) pending.value = false }
 }
 async function openLobby() {
-  if (!serverGame.value?.publishedVersionId || pending.value) return
+  if (!serverGame.value || pending.value) return
+  clearTimeout(renameTimer)
+  if (renaming.value && title.value.trim() !== serverGame.value.title) {
+    if (!title.value.trim()) { error.value = 'Введите название игры.'; return }
+    if (!await save({ ...serverGame.value, title: title.value.trim() })) return
+  }
   pending.value = true
   error.value = ''
   const generation = requestGeneration
   const key = storageKey.value
   try {
     const session = await api.request(apiEndpoints.sessions.open(serverGame.value.id))
-    if (generation === requestGeneration && key === storageKey.value) await navigateTo(`/sessions/${session.id}`)
+    if (generation === requestGeneration && key === storageKey.value) { leavingForLobby = true; await navigateTo(`/sessions/${session.id}`) }
   } catch (failure) {
     if (generation === requestGeneration && key === storageKey.value) error.value = `Не удалось открыть лобби. ${gameError(failure)} Повторное открытие того же мероприятия возвращает уже созданное лобби с прежней опубликованной версией.`
-  } finally { if (generation === requestGeneration && key === storageKey.value) pending.value = false }
+  } finally { leavingForLobby = false; if (generation === requestGeneration && key === storageKey.value) pending.value = false }
 }
 const ready = ref(false)
 const renaming = ref(false)
 const title = ref('')
+let renameTimer: ReturnType<typeof setTimeout> | undefined
 const adding = ref(false)
 const api = useApi()
 const collections = ref<Deck[]>([])
@@ -205,8 +206,45 @@ function toggleCollections() {
 
 async function renameGame() {
   if (!game.value || !title.value.trim()) return
+  clearTimeout(renameTimer)
+  if (title.value.trim() === game.value.title) { renaming.value = false; return }
   if (await save({ ...game.value, title: title.value.trim() })) renaming.value = false
 }
+async function toggleRename() {
+  if (!game.value) return
+  if (renaming.value) { await renameGame(); return }
+  title.value = game.value.title
+  renaming.value = true
+}
+function scheduleRename() {
+  clearTimeout(renameTimer)
+  renameTimer = setTimeout(() => {
+    if (serverGame.value && title.value.trim() && title.value.trim() !== serverGame.value.title && !pending.value) {
+      void save({ ...serverGame.value, title: title.value.trim() })
+    }
+  }, 700)
+}
+watch(pending, (busy) => {
+  if (!busy && renaming.value && serverGame.value && title.value.trim() && title.value.trim() !== serverGame.value.title && !error.value) scheduleRename()
+})
+function warnUnsaved(event: BeforeUnloadEvent) {
+  if (pending.value || (renaming.value && serverGame.value && title.value.trim() !== serverGame.value.title)) {
+    event.preventDefault()
+    event.returnValue = ''
+  }
+}
+onMounted(() => window.addEventListener('beforeunload', warnUnsaved))
+onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnsaved))
+onBeforeUnmount(() => clearTimeout(renameTimer))
+onBeforeRouteLeave(async () => {
+  if (leavingForLobby) return
+  clearTimeout(renameTimer)
+  if (pending.value) return false
+  if (renaming.value && serverGame.value && title.value.trim() !== serverGame.value.title) {
+    if (!title.value.trim()) { error.value = 'Введите название игры перед выходом.'; return false }
+    return await save({ ...serverGame.value, title: title.value.trim() })
+  }
+})
 
 async function addCollection(deckId: string) {
   const deck = availableCollections.value.find(item => item.id === deckId)
@@ -273,27 +311,27 @@ function drop(id: string, event: DragEvent) {
         <NuxtLink to="/" aria-label="Вернуться в рабочее пространство" class="editor-control">
           <AppIcon name="arrow-left" :size="18" />
         </NuxtLink>
-        <button v-if="game && !localMode" :disabled="pending" type="button" class="editor-control" aria-label="Переименовать игру" @click="title = game.title; renaming = !renaming">
+        <button v-if="game && !localMode" :disabled="pending" type="button" class="editor-control" aria-label="Переименовать игру" @click="toggleRename">
           <AppIcon name="pen" :size="16" />
         </button>
       </div>
 
       <p v-if="error || listError" class="mx-auto mt-4 max-w-3xl text-danger" role="alert">{{ error || listError }}</p>
       <p v-if="pending" class="mx-auto mt-4 max-w-3xl text-muted" role="status">Выполняем запрос…</p>
-      <button v-if="error && !localMode" type="button" class="editor-control" :disabled="pending" @click="loadGame">Обновить с сервера</button>
+      <button v-if="error && !localMode" type="button" class="editor-control" :disabled="pending" @click="discardAndReload">Отбросить несохранённые изменения и обновить</button>
       <p v-if="ready && !game && !pending && !error" class="mt-8 text-center text-muted">Черновик игры не найден.</p>
       <section v-if="game" class="mx-auto mt-6 max-w-3xl" aria-labelledby="game-title">
         <h1 id="game-title" class="break-words text-center text-3xl font-semibold">{{ game.title }}</h1>
-        <p class="mb-6 mt-2 text-center text-sm text-muted">{{ localMode ? 'Локальный черновик доступен только в этом браузере.' : 'Черновик сохранён на сервере.' }}</p>
+        <p class="mb-6 mt-2 text-center text-sm text-muted" role="status">{{ localMode ? 'Локальный черновик доступен только в этом браузере.' : pending ? 'Сохраняем изменения…' : renaming && serverGame && title.trim() !== serverGame.title ? 'Есть несохранённые изменения названия.' : 'Изменения сохранены.' }}</p>
         <div v-if="localMode" class="mb-4"><button type="button" class="editor-control" :disabled="pending || loadingCollections" @click="transfer">Перенести на сервер</button><p class="text-sm text-muted">Локальная запись удалится только после подтверждения переноса. Недоступные коллекции сохранятся как ссылки: их можно заменить после переноса.</p></div>
-        <div v-else class="mb-4"><button type="button" class="editor-control" :disabled="pending || renaming" @click="publish">Опубликовать текущую версию</button><p class="text-sm text-muted">{{ serverGame?.publishedVersionId ? (serverGame.publishedRevision === serverGame.revision ? `Опубликована текущая ревизия ${serverGame.revision}.` : `Опубликована ревизия ${serverGame.publishedRevision}; текущие изменения ещё не опубликованы.`) : 'Игра ещё не опубликована.' }} {{ renaming ? 'Сначала сохраните или закройте форму названия.' : 'Публикация не запускает лобби.' }}</p><button v-if="serverGame?.publishedVersionId" type="button" class="editor-control mt-2" :disabled="pending" @click="openLobby">Открыть лобби опубликованной версии</button></div>
+        <div v-else class="mb-6 flex flex-wrap items-center justify-center gap-3"><button type="button" class="inline-flex min-h-11 items-center gap-2 rounded-control bg-brand-primary px-5 font-semibold hover:bg-brand-primary-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50" :disabled="pending" @click="openLobby"><AppIcon name="play" :size="16" /> Играть</button></div>
         <details v-if="localMode" class="mb-4"><summary>Показать исходные данные черновика</summary><pre class="whitespace-pre-wrap break-all">{{ JSON.stringify(localGame, null, 2) }}</pre></details>
         <fieldset :disabled="pending || localMode">
         <form v-if="renaming" class="mb-3 flex flex-wrap items-end gap-2 rounded-control bg-surface p-3" @submit.prevent="renameGame">
           <label class="min-w-0 flex-1 text-sm">Название игры
-            <input v-model="title" maxlength="200" class="mt-1 block min-h-11 w-full rounded-control border border-divider bg-canvas px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
+            <input v-model="title" maxlength="200" class="mt-1 block min-h-11 w-full rounded-control border border-divider bg-canvas px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @input="scheduleRename">
           </label>
-          <button type="submit" class="editor-control" :disabled="!title.trim()">Сохранить</button>
+          <button type="submit" class="editor-control" :disabled="!title.trim()">Готово</button>
         </form>
 
         <ol class="space-y-2">

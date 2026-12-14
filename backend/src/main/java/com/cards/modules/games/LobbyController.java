@@ -48,6 +48,11 @@ public class LobbyController {
         return noStore(lobbies.close(id, currentUser.getCurrentUserId()));
     }
 
+    @PostMapping("/sessions/{id}/players/{playerId}/kick")
+    public ResponseEntity<LobbyModels.HostSession> kick(@PathVariable UUID id, @PathVariable UUID playerId) {
+        return noStore(lobbies.kick(id, playerId, currentUser.getCurrentUserId()));
+    }
+
     @PostMapping("/lobby/join")
     public ResponseEntity<LobbyModels.JoinResult> join(@Valid @RequestBody LobbyModels.JoinRequest request,
         @RequestHeader("X-Join-Request-Id") UUID requestId,

@@ -24,6 +24,6 @@ public class UserController {
     Users user = currentUserService.getCurrentUser();
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
-        .body(new UserResponse(user.getId(), user.getUsername(), user.getEmail(), user.getRole().name()));
+        .body(new UserResponse(user.getId(), user.getUsername(), user.getEmail(), user.getRole().name(), user.getDescription()));
   }
 }

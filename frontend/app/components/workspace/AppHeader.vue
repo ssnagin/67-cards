@@ -69,6 +69,9 @@ async function signOut() {
               <p class="truncate text-[14px] font-medium text-content">{{ user?.username }}</p>
               <p class="truncate text-[13px] text-muted">{{ user?.email }}</p>
             </div>
+            <NuxtLink to="/user/profile" role="menuitem" class="flex min-h-11 items-center gap-2.5 px-4 py-2.5 text-sm text-content hover:bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @click="menuOpen = false">
+              <AppIcon name="settings" :size="20" class="text-muted" /> Настройки профиля
+            </NuxtLink>
             <button
               type="button"
               role="menuitem"

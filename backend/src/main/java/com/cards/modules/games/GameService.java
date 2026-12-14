@@ -133,9 +133,18 @@ public class GameService {
 
     @Transactional
     public Draft publish(UUID id, Long owner, long revision) {
+        return publish(id, owner, revision, false);
+    }
+
+    @Transactional
+    public Draft publishFresh(UUID id, Long owner, long revision) {
+        return publish(id, owner, revision, true);
+    }
+
+    private Draft publish(UUID id, Long owner, long revision, boolean fresh) {
         lockDraft(id, owner, revision);
         Draft draft = get(id, owner);
-        if (Objects.equals(draft.publishedRevision(), revision)) return draft;
+        if (!fresh && Objects.equals(draft.publishedRevision(), revision)) return draft;
         if (draft.stages().isEmpty()) throw new IllegalArgumentException("Добавьте хотя бы один этап");
 
         UUID version = UUID.randomUUID();

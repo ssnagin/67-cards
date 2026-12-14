@@ -26,6 +26,7 @@ export const apiEndpoints = {
         get: (id: string) => ({ path: `/api/sessions/${id}`, method: 'GET' } as EndpointConfig<undefined, HostLobbySession>),
         active: { path: '/api/sessions/active', method: 'GET' } as EndpointConfig<undefined, ActiveLobby[]>,
         close: (id: string) => ({ path: `/api/sessions/${id}/close`, method: 'POST' } as EndpointConfig<undefined, HostLobbySession>),
+        kick: (id: string, playerId: string) => ({ path: `/api/sessions/${id}/players/${playerId}/kick`, method: 'POST' } as EndpointConfig<undefined, HostLobbySession>),
     },
     lobby: {
         join: { path: '/api/lobby/join', method: 'POST' } as EndpointConfig<{ code: string; name: string; inviteId?: string }, JoinLobbyResponse>,
@@ -42,6 +43,7 @@ export const apiEndpoints = {
             path: '/api/users/me',
             method: 'GET'
         } as EndpointConfig<undefined, UserResponse>
+        ,update: { path: '/api/users/me', method: 'PATCH' } as EndpointConfig<{ username?: string; description?: string; email?: string; password?: string; currentPassword?: string }, UserResponse>
     },
     decks: {
         get: (id: string) => ({ path: `/api/decks/${id}`, method: 'GET' } as EndpointConfig<undefined, Deck>),

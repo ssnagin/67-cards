@@ -24,6 +24,9 @@ public class Users {
     @Column(nullable = false, length = 100)
     private String username;
 
+    @Column(nullable = false, length = 2000)
+    private String description = "";
+
     private String passwordHash;
 
     @Enumerated(EnumType.STRING)
@@ -46,6 +49,11 @@ public class Users {
      */
     public void changeEmail(String email) {
         this.email = email;
+    }
+
+    public void changeProfile(String username, String description) {
+        this.username = username;
+        this.description = description;
     }
 
     /**

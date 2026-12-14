@@ -23,9 +23,9 @@ public class ProfileController {
     // здесь остались только операции изменения профиля.
 
     @PatchMapping("/me")
-    public ProfileResponse update(@Valid @RequestBody UpdateProfileRequest request) {
+    public UserResponse update(@Valid @RequestBody UpdateProfileRequest request) {
         Users updated = userService.updateProfile(currentUserService.getCurrentUserId(), request);
-        return toResponse(updated);
+        return new UserResponse(updated.getId(), updated.getUsername(), updated.getEmail(), updated.getRole().name(), updated.getDescription());
     }
 
     @DeleteMapping("/me")
@@ -34,7 +34,4 @@ public class ProfileController {
         return ResponseEntity.noContent().build();
     }
 
-    private ProfileResponse toResponse(Users user) {
-        return new ProfileResponse(user.getId(), user.getEmail(), user.getRole().name());
-    }
 }
