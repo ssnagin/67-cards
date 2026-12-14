@@ -28,6 +28,8 @@ public class SecurityConfig {
     .authorizeHttpRequests(auth -> auth.requestMatchers("/api/auth/**").permitAll()
     .requestMatchers(HttpMethod.POST, "/api/lobby/join").permitAll()
     .requestMatchers(HttpMethod.GET, "/api/lobby/{id}").permitAll()
+    .requestMatchers(HttpMethod.GET, "/api/lobby/{id}/game").permitAll()
+    .requestMatchers(HttpMethod.POST, "/api/lobby/{id}/game/answer", "/api/lobby/{id}/game/bet").permitAll()
     .anyRequest().authenticated()
     )
     .formLogin(formlogin -> formlogin.disable())

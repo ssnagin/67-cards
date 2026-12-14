@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import LobbyPlayers from '~/components/lobby/LobbyPlayers.vue'
+import GamePanel from '~/components/lobby/GamePanel.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints } from '~/utils/apiEndpoints'
-import type { LobbySession } from '~/utils/apiEndpoints'
+import type { LobbySession, GameView } from '~/utils/apiEndpoints'
 
 definePageMeta({ layout: false })
 useHead({ title: '67 Cards — Вход в игру' })
@@ -13,6 +14,7 @@ const inviteId = typeof route.query.inviteId === 'string' ? route.query.inviteId
 const code = ref(initialCode)
 const name = ref('')
 const session = ref<LobbySession>()
+const game = ref<GameView>()
 const token = ref('')
 const error = ref('')
 const pending = ref(false)
@@ -80,6 +82,11 @@ async function poll() {
     const result = await api.request(apiEndpoints.lobby.get(session.value.id), { headers: { 'X-Player-Token': token.value } })
     if (current !== generation) return
     session.value = result
+    if (result.status === 'RUNNING' || result.status === 'FINISHED') {
+      const state = await api.request(apiEndpoints.lobby.game(result.id), { headers: { 'X-Player-Token': token.value } })
+      if (current !== generation) return
+      game.value = state
+    } else game.value = undefined
     error.value = ''
     if (result.status === 'CLOSED') { expired.value = true; error.value = 'Ведущий закрыл лобби. Вернитесь ко входу, чтобы присоединиться к другой игре.' }
     if (result.status === 'KICKED') { expired.value = true; error.value = 'Ведущий удалил вас из лобби. Вернитесь ко входу, чтобы присоединиться снова.' }
@@ -92,12 +99,20 @@ async function poll() {
     if (current === generation && !expired.value) timer = setTimeout(poll, 3000)
   }
 }
+function updateGame(state: GameView) {
+  generation++
+  clearTimeout(timer)
+  game.value = state
+  if (session.value) session.value = { ...session.value, status: state.status }
+  timer = setTimeout(poll, 1000)
+}
 function returnToJoin() {
   try {
     sessionStorage.removeItem(sessionKey)
     generation++
     clearTimeout(timer)
     session.value = undefined
+    game.value = undefined
     token.value = ''
     expired.value = false
     error.value = ''
@@ -117,8 +132,9 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
       <h1 class="text-3xl font-semibold">{{ session ? 'Лобби игрока' : 'Вход в игру' }}</h1>
       <p v-if="error" class="mt-4 text-danger" role="alert">{{ error }}</p>
       <template v-if="session">
-        <p class="my-5 text-muted" role="status">{{ session.status === 'CLOSED' ? 'Лобби закрыто.' : session.status === 'KICKED' ? 'Вы удалены из лобби.' : session.status ? 'Ожидайте ведущего.' : 'Восстанавливаем подключение…' }}</p>
-        <LobbyPlayers :players="session.players" />
+        <p v-if="session.status !== 'RUNNING' && session.status !== 'FINISHED'" class="my-5 text-muted" role="status">{{ session.status === 'CLOSED' ? 'Лобби закрыто.' : session.status === 'KICKED' ? 'Вы удалены из лобби.' : session.status ? 'Ожидайте ведущего.' : 'Восстанавливаем подключение…' }}</p>
+        <LobbyPlayers v-if="session.status === 'LOBBY'" :players="session.players" />
+        <GamePanel v-if="game && (session.status === 'RUNNING' || session.status === 'FINISHED')" :session-id="session.id" :game="game" :token="token" :disconnected="!!error" @updated="updateGame" />
         <button type="button" class="mt-4 min-h-11 text-link underline" @click="returnToJoin">{{ expired ? 'Вернуться ко входу' : 'Войти в другую комнату' }}</button>
       </template>
       <form v-else class="mt-6 space-y-4 rounded-control bg-surface p-5" @submit.prevent="join">

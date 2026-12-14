@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import AppHeader from '~/components/workspace/AppHeader.vue'
 import LobbyPlayers from '~/components/lobby/LobbyPlayers.vue'
+import GamePanel from '~/components/lobby/GamePanel.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints } from '~/utils/apiEndpoints'
-import type { HostLobbySession, LobbyPlayer } from '~/utils/apiEndpoints'
+import type { HostLobbySession, LobbyPlayer, GameView } from '~/utils/apiEndpoints'
 import auth from '~/middleware/auth/auth'
 
 definePageMeta({ middleware: auth })
@@ -14,6 +15,8 @@ const api = useApi()
 const session = ref<HostLobbySession>()
 const error = ref('')
 const loading = ref(true)
+const game = ref<GameView>()
+const starting = ref(false)
 const closing = ref(false)
 const confirmClose = ref(false)
 const removing = ref(false)
@@ -37,6 +40,11 @@ async function poll() {
     const result = await api.request(apiEndpoints.sessions.get(id))
     if (current !== generation) return
     session.value = result
+    if (result.status === 'RUNNING' || result.status === 'FINISHED') {
+      const state = await api.request(apiEndpoints.sessions.game(id))
+      if (current !== generation) return
+      game.value = state
+    } else game.value = undefined
     error.value = ''
   } catch {
     if (current !== generation) return
@@ -44,6 +52,27 @@ async function poll() {
   } finally {
     if (current === generation) { loading.value = false; if (session.value?.status !== 'CLOSED') timer = setTimeout(poll, 3000) }
   }
+}
+async function startGame() {
+  if (!session.value || starting.value) return
+  starting.value = true
+  const current = ++generation
+  clearTimeout(timer)
+  try {
+    const result = await api.request(apiEndpoints.sessions.start(session.value.id))
+    if (current !== generation) return
+    game.value = result
+    session.value = { ...session.value, status: result.status }
+    error.value = ''
+  } catch (failure) { if (current === generation) error.value = (failure as { data?: { message?: string } }).data?.message || 'Не удалось начать игру. Повторите попытку.' }
+  finally { starting.value = false; if (current === generation) timer = setTimeout(poll, 3000) }
+}
+function updateGame(state: GameView) {
+  generation++
+  clearTimeout(timer)
+  game.value = state
+  if (session.value) session.value = { ...session.value, status: state.status }
+  timer = setTimeout(poll, 1000)
 }
 async function closeLobby() {
   if (!session.value || closing.value) return
@@ -72,7 +101,7 @@ async function kickPlayer() {
   } catch { if (current === generation) removalError.value = 'Не удалось подтвердить удаление игрока. Повторите попытку.' }
   finally { removing.value = false; if (current === generation) void poll() }
 }
-onMounted(() => watch(() => route.params.id, () => { generation++; clearTimeout(timer); session.value = undefined; loading.value = true; void poll() }, { immediate: true }))
+onMounted(() => watch(() => route.params.id, () => { generation++; clearTimeout(timer); session.value = undefined; game.value = undefined; loading.value = true; void poll() }, { immediate: true }))
 onBeforeUnmount(() => { generation++; clearTimeout(timer) })
 </script>
 
@@ -89,8 +118,9 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
         <p class="mt-4 text-sm text-muted">Ссылка для игроков:</p><a :href="inviteUrl" class="block break-all text-link underline">{{ inviteUrl }}</a>
         <p class="mt-3 text-sm text-muted">Отправьте ссылку или попросите игроков открыть страницу входа и ввести код.</p>
       </section>
-      <p v-else class="my-6 text-warning" role="status">{{ session.status === 'CLOSED' ? 'Лобби закрыто ведущим. Игроки больше не могут присоединиться.' : 'Срок действия лобби истёк. Откройте новое лобби из опубликованной игры.' }}</p>
-      <LobbyPlayers :players="session.players" :can-remove="session.status === 'LOBBY'" :busy="removing || closing" @remove="selectedPlayer = $event" />
+      <p v-else-if="session.status === 'CLOSED' || session.status === 'EXPIRED'" class="my-6 text-warning" role="status">{{ session.status === 'CLOSED' ? 'Сессия закрыта ведущим.' : 'Срок действия лобби истёк.' }}</p>
+      <LobbyPlayers v-if="session.status === 'LOBBY'" :players="session.players" :can-remove="true" :busy="removing || closing" @remove="selectedPlayer = $event" />
+      <GamePanel v-if="game && (session.status === 'RUNNING' || session.status === 'FINISHED')" :session-id="session.id" :game="game" :disconnected="!!error" host @updated="updateGame" />
       <p v-if="notice" class="mt-3 text-muted" role="status">{{ notice }}</p>
       <p v-if="removalError" class="mt-3 text-danger" role="alert">{{ removalError }}</p>
       <div v-if="selectedPlayer && session.status === 'LOBBY'" class="mt-3 rounded-control border border-danger p-4" role="group" aria-label="Подтверждение удаления игрока">
@@ -98,11 +128,11 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
         <button type="button" :disabled="removing" class="mr-3 min-h-11 text-danger underline" @click="kickPlayer">{{ removing ? 'Удаляем…' : 'Да, удалить' }}</button>
         <button type="button" :disabled="removing" class="min-h-11 text-link underline" @click="selectedPlayer = undefined">Отмена</button>
       </div>
-      <p v-if="session.status === 'LOBBY'" class="mt-4 text-muted" role="status">Запуск игры пока недоступен.</p>
-      <div v-if="session.status === 'LOBBY'" class="mt-6">
-        <button v-if="!confirmClose" type="button" class="min-h-11 rounded-control border border-danger px-4 text-danger focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @click="confirmClose = true">Закрыть лобби</button>
+      <button v-if="session.status === 'LOBBY'" type="button" class="mt-4 min-h-11 rounded-control bg-brand-primary px-4 font-semibold disabled:opacity-50" :disabled="starting || !!error || session.players.length === 0" @click="startGame">{{ starting ? 'Запускаем…' : 'Начать игру' }}</button>
+      <div v-if="session.status === 'LOBBY' || session.status === 'RUNNING'" class="mt-6">
+        <button v-if="!confirmClose" type="button" class="min-h-11 rounded-control border border-danger px-4 text-danger focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @click="confirmClose = true">{{ session.status === 'RUNNING' ? 'Завершить сессию досрочно' : 'Закрыть лобби' }}</button>
         <div v-else class="rounded-control border border-danger p-4" role="group" aria-label="Подтверждение закрытия лобби">
-          <p>Закрыть лобби? Все игроки потеряют доступ, а приглашение перестанет действовать. Отменить закрытие нельзя.</p>
+          <p>Закрыть сессию? Все игроки потеряют доступ, а приглашение перестанет действовать. Отменить закрытие нельзя.</p>
           <button type="button" :disabled="closing" class="mr-3 min-h-11 text-danger underline disabled:opacity-50" @click="closeLobby">{{ closing ? 'Закрываем…' : 'Да, закрыть лобби' }}</button>
           <button type="button" :disabled="closing" class="min-h-11 text-link underline" @click="confirmClose = false">Отмена</button>
         </div>

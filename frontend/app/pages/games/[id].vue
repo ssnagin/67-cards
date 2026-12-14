@@ -408,7 +408,7 @@ function drop(id: string, event: DragEvent) {
       <p v-if="ready && !game && !pending && !error" class="mt-8 text-center text-muted">Черновик игры не найден.</p>
       <section v-if="game" class="mx-auto mt-6 max-w-3xl" aria-labelledby="game-title">
         <h1 id="game-title" class="break-words text-center text-3xl font-semibold">{{ game.title }}</h1>
-        <p class="mt-3 text-center text-sm text-muted">Пока можно подготовить сценарий и открыть лобби. Проведение игры и начисление баллов ещё разрабатываются.</p>
+        <p class="mt-3 text-center text-sm text-muted">Соберите сценарий, затем откройте лобби и пригласите игроков.</p>
         <p class="mb-6 mt-2 text-center text-sm text-muted" role="status">{{ localMode ? 'Локальный черновик доступен только в этом браузере.' : pending ? 'Сохраняем изменения…' : stageDirty || gameSettingsDirty || (renaming && serverGame && title.trim() !== serverGame.title) ? 'Есть несохранённые изменения.' : 'Изменения сохранены.' }}</p>
         <div v-if="localMode" class="mb-4"><button type="button" class="editor-control" :disabled="pending || loadingCollections" @click="transfer">Перенести на сервер</button><p class="text-sm text-muted">Локальная запись удалится только после подтверждения переноса. Недоступные коллекции сохранятся как ссылки: их можно заменить после переноса.</p></div>
         <div v-else class="mb-6 flex flex-wrap items-center justify-center gap-3"><button type="button" class="inline-flex min-h-11 items-center gap-2 rounded-control bg-brand-primary px-5 font-semibold hover:bg-brand-primary-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50" :disabled="pending" @click="openLobby"><AppIcon name="play" :size="16" /> Играть</button></div>

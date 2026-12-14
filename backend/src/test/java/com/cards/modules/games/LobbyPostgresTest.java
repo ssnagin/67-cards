@@ -41,6 +41,11 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
 class LobbyPostgresTest {
     private static final String TEST_USER = "cards_test";
@@ -53,6 +58,7 @@ class LobbyPostgresTest {
     private JdbcTemplate db;
     private GameService games;
     private LobbyService lobbies;
+    private PlayService play;
     private long owner;
     private long other;
 
@@ -103,6 +109,7 @@ class LobbyPostgresTest {
         games = transactional(new GameService(db, cards, access, new JsonMapper()), GameService.class, transaction);
         lobbies = transactional(new LobbyService(db, new SecretKeySpec(randomBytes(), "HmacSHA256"), games),
             LobbyService.class, transaction);
+        play = transactional(new PlayService(db, new JsonMapper()), PlayService.class, transaction);
     }
 
     @AfterEach
@@ -240,6 +247,170 @@ class LobbyPostgresTest {
         UUID secondVersion = db.queryForObject("SELECT event_version_id FROM game_sessions WHERE id=?", UUID.class, second.id());
         assertThat(secondVersion).isNotEqualTo(firstVersion);
         assertThat(db.queryForObject("SELECT count(*) FROM event_versions WHERE event_id=?", Integer.class, eventId)).isEqualTo(2);
+    }
+
+    @Test
+    void quizHidesAnswerAndAwardsOnceAcrossRetries() {
+        var lobby = openPublishedRoom();
+        var request = new LobbyModels.JoinRequest(lobby.code(), "Игрок", null);
+        var a = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        var b = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        var start = play.start(lobby.id(), owner);
+        assertThat(start.status()).isEqualTo("RUNNING");
+        assertThat(start.phase()).isEqualTo("PREPARING");
+        var aView = play.guestView(lobby.id(), a.token());
+        var bView = play.guestView(lobby.id(), b.token());
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.guestView(lobby.id(), joinSecret()))
+            .satisfies(failure -> assertThat(failure.status()).isEqualTo(HttpStatus.UNAUTHORIZED));
+        assertThat(aView.correctOption()).isNull();
+        assertThat(aView.opensAt()).isEqualTo(bView.opensAt()).isEqualTo(start.opensAt());
+        assertThat(aView.question()).isNull();
+        assertThat(aView.options()).isEmpty();
+        assertThat(bView.question()).isNull();
+        assertThat(bView.options()).isEmpty();
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.answer(lobby.id(), a.token(), start.roundId(), 1));
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.answer(lobby.id(), b.token(), start.roundId(), 1));
+        makeRoundReady(lobby.id(), start.roundId());
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.hostView(lobby.id(), other));
+        var first = play.answer(lobby.id(), a.token(), start.roundId(), 1);
+        assertThat(first.chosenOption()).isEqualTo(1);
+        assertThat(first.correctOption()).isNull();
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.answer(lobby.id(), a.token(), start.roundId(), 0));
+        var revealed = play.answer(lobby.id(), b.token(), start.roundId(), 0);
+        assertThat(revealed.correctOption()).isEqualTo(1);
+        assertThat(revealed.phase()).isEqualTo("RESULT");
+        assertThat(play.answer(lobby.id(), a.token(), start.roundId(), 1).phase()).isEqualTo("RESULT");
+        assertThat(db.queryForObject("SELECT count(*) FROM game_score_entries WHERE kind='QUIZ'", Integer.class)).isEqualTo(2);
+        assertThat(db.queryForObject("SELECT sum(amount) FROM game_score_entries WHERE player_id=?", Long.class, a.playerId())).isEqualTo(100L);
+        assertThat(play.next(lobby.id(), owner, start.roundId()).status()).isEqualTo("FINISHED");
+        assertThat(play.next(lobby.id(), owner, start.roundId()).status()).isEqualTo("FINISHED");
+    }
+
+    @Test
+    void marketReservesBalancesAndSettlesPoolOnlyOnce() {
+        UUID event = UUID.randomUUID();
+        var config = new GameModels.MarketSettings("Утонет ли Губка Боб?", "Да", "Нет", 60, 1, 100, true, true, "NONE", 0, "PENALTY", 5);
+        var stage = new GameModels.Stage(UUID.randomUUID(), "MARKET", "Прогноз", null, null, config);
+        games.save(event, owner, new GameModels.SaveRequest("Игра", 0L, List.of(stage), 100));
+        var lobby = lobbies.open(event, owner);
+        var request = new LobbyModels.JoinRequest(lobby.code(), "Игрок", null);
+        var a = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        var b = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        var round = play.start(lobby.id(), owner);
+        makeRoundReady(lobby.id(), round.roundId());
+        assertThat(play.bet(lobby.id(), a.token(), round.roundId(), 0, 40, 0).availableBalance()).isEqualTo(60L);
+        assertThat(play.bet(lobby.id(), a.token(), round.roundId(), 0, 0, 1).availableBalance()).isEqualTo(100L);
+        play.bet(lobby.id(), a.token(), round.roundId(), 0, 40, 2);
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.bet(lobby.id(), a.token(), round.roundId(), 0, 0, 1));
+        play.bet(lobby.id(), a.token(), round.roundId(), 0, 50, 3);
+        play.bet(lobby.id(), a.token(), round.roundId(), 0, 40, 4);
+        play.bet(lobby.id(), b.token(), round.roundId(), 1, 60, 0);
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.bet(lobby.id(), a.token(), round.roundId(), 1, 61, 0));
+        assertThat(play.closeRound(lobby.id(), owner, round.roundId()).phase()).isEqualTo("AWAIT_RESULT");
+        assertThat(play.bet(lobby.id(), a.token(), round.roundId(), 0, 40, 0).phase()).isEqualTo("AWAIT_RESULT");
+        var result = play.resolve(lobby.id(), owner, round.roundId(), 0);
+        assertThat(result.phase()).isEqualTo("RESULT");
+        assertThat(result.correctOption()).isZero();
+        assertThat(play.resolve(lobby.id(), owner, round.roundId(), 0).phase()).isEqualTo("RESULT");
+        assertThat(play.guestView(lobby.id(), a.token()).availableBalance()).isEqualTo(160L);
+        assertThat(db.queryForObject("SELECT sum(amount) FROM game_score_entries WHERE player_id=?", Long.class, a.playerId())).isEqualTo(160L);
+        assertThat(db.queryForObject("SELECT sum(amount) FROM game_score_entries WHERE player_id=?", Long.class, b.playerId())).isEqualTo(40L);
+        assertThat(db.queryForObject("SELECT count(*) FROM game_score_entries WHERE kind='MARKET'", Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    void simultaneousDifferentAnswersAcceptOnlyOne() throws Exception {
+        var lobby = openPublishedRoom();
+        var request = new LobbyModels.JoinRequest(lobby.code(), "Игрок", null);
+        var a = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        lobbies.join(request, UUID.randomUUID(), joinSecret());
+        var round = play.start(lobby.id(), owner);
+        makeRoundReady(lobby.id(), round.roundId());
+        var gate = new CyclicBarrier(2);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> tryAnswerTogether(gate, lobby.id(), a.token(), round.roundId(), 0));
+            var second = executor.submit(() -> tryAnswerTogether(gate, lobby.id(), a.token(), round.roundId(), 1));
+            assertThat(List.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS))).containsExactlyInAnyOrder(HttpStatus.OK, HttpStatus.CONFLICT);
+        }
+        assertThat(db.queryForObject("SELECT count(*) FROM game_quiz_answers WHERE round_id=?", Integer.class, round.roundId())).isEqualTo(1);
+    }
+
+    private HttpStatus tryAnswerTogether(CyclicBarrier gate, UUID session, String token, UUID round, int option) throws Exception {
+        gate.await(10, TimeUnit.SECONDS);
+        try { play.answer(session, token, round, option); return HttpStatus.OK; }
+        catch (LobbyException failure) { return failure.status(); }
+    }
+
+    @Test
+    void quizAndMarketAdvanceInOrderAndPersistAcrossReads() {
+        UUID event = UUID.randomUUID();
+        var quiz = new GameModels.Stage(UUID.randomUUID(), "QUIZ", "Астрономия", "astronomy", new GameModels.QuizSettings(30, 500, 200, 0), null);
+        var config = new GameModels.MarketSettings("Произойдёт событие?", "Да", "Нет", 60, 1, 1000, true, true, "NONE", 0, "NONE", 0);
+        var market = new GameModels.Stage(UUID.randomUUID(), "MARKET", "Прогноз", null, null, config);
+        games.save(event, owner, new GameModels.SaveRequest("Игра", 0L, List.of(quiz, market), 100));
+        var lobby = lobbies.open(event, owner);
+        var guest = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        var first = play.start(lobby.id(), owner);
+        makeRoundReady(lobby.id(), first.roundId());
+        assertThat(first.type()).isEqualTo("QUIZ");
+        assertThat(play.answer(lobby.id(), guest.token(), first.roundId(), 1).phase()).isEqualTo("RESULT");
+        var second = play.next(lobby.id(), owner, first.roundId());
+        makeRoundReady(lobby.id(), second.roundId());
+        assertThat(second.type()).isEqualTo("MARKET");
+        assertThat(play.next(lobby.id(), owner, first.roundId()).roundId()).isEqualTo(second.roundId());
+        assertThat(play.guestView(lobby.id(), guest.token()).roundId()).isEqualTo(second.roundId());
+        play.bet(lobby.id(), guest.token(), second.roundId(), 0, 100, 0);
+        play.closeRound(lobby.id(), owner, second.roundId());
+        play.resolve(lobby.id(), owner, second.roundId(), 0);
+        assertThat(play.next(lobby.id(), owner, second.roundId()).status()).isEqualTo("FINISHED");
+        assertThat(play.guestView(lobby.id(), guest.token()).scores()).hasSize(1);
+    }
+
+    @Test
+    void expiredQuestionClosesOnReadAndRejectsLateAnswer() {
+        var lobby = openPublishedRoom();
+        var guest = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        var round = play.start(lobby.id(), owner);
+        db.update("UPDATE game_rounds SET opened_at=clock_timestamp()-interval '31 seconds', deadline=clock_timestamp()-interval '1 second' WHERE id=?", round.roundId());
+        assertThat(play.guestView(lobby.id(), guest.token()).phase()).isEqualTo("RESULT");
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.answer(lobby.id(), guest.token(), round.roundId(), 1));
+        assertThat(db.queryForObject("SELECT count(*) FROM game_quiz_answers WHERE round_id=?", Integer.class, round.roundId())).isZero();
+    }
+
+    @Test
+    void closedSessionNeverSettlesOrAcceptsNewCommands() {
+        var lobby = openPublishedRoom();
+        var guest = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        var round = play.start(lobby.id(), owner);
+        lobbies.close(lobby.id(), owner);
+        db.update("UPDATE game_rounds SET opened_at=clock_timestamp()-interval '31 seconds', deadline=clock_timestamp()-interval '1 second' WHERE id=?", round.roundId());
+        assertThat(play.hostView(lobby.id(), owner).status()).isEqualTo("CLOSED");
+        assertThat(db.queryForObject("SELECT phase FROM game_rounds WHERE id=?", String.class, round.roundId())).isEqualTo("PREPARING");
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.answer(lobby.id(), guest.token(), round.roundId(), 1));
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.guestView(lobby.id(), guest.token()));
+    }
+
+    @Test
+    void hostAndGuestCanPlayAQuizThroughHttp() throws Exception {
+        var lobby = openPublishedRoom();
+        var guest = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        var user = mock(com.cards.commons.security.CurrentUserId.class);
+        when(user.getCurrentUserId()).thenReturn(owner);
+        var mvc = standaloneSetup(new PlayController(play, user)).setControllerAdvice(new com.cards.commons.web.GlobalExceptionHandler()).build();
+        mvc.perform(post("/api/sessions/{id}/game/start", lobby.id())).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("RUNNING"));
+        var game = play.hostView(lobby.id(), owner);
+        makeRoundReady(lobby.id(), game.roundId());
+        mvc.perform(get("/api/lobby/{id}/game", lobby.id()).header("X-Player-Token", guest.token()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.correctOption").doesNotExist());
+        mvc.perform(post("/api/lobby/{id}/game/answer", lobby.id()).header("X-Player-Token", guest.token())
+            .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+            .content("{\"roundId\":\"" + game.roundId() + "\",\"option\":1}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.phase").value("RESULT")).andExpect(jsonPath("$.correctOption").value(1));
+    }
+
+    private void makeRoundReady(UUID session, UUID round) {
+        db.update("UPDATE game_rounds SET deadline=clock_timestamp()+(deadline-opened_at), opened_at=clock_timestamp()-interval '1 millisecond' WHERE id=?", round);
+        assertThat(play.hostView(session, owner).phase()).isEqualTo("OPEN");
     }
 
     @Test

@@ -19,6 +19,7 @@ export type LobbySession = { id: string; players: LobbyPlayer[]; status: string 
 export type HostLobbySession = LobbySession & { code: string; inviteId: string }
 export type ActiveLobby = { id: string; title: string; code: string; playerCount: number }
 export type JoinLobbyResponse = { session: LobbySession; playerId: string; token: string }
+export type GameView = { status: string; roundId: string | null; phase: string | null; type: string | null; stageTitle: string | null; question: unknown; options: { position: number; text: string }[]; opensAt: string | null; deadline: string | null; serverNow: string; correctOption: number | null; chosenOption: number | null; betA: number; betB: number; betRevisionA: number; betRevisionB: number; availableBalance: number | null; pool: number | null; allowChange: boolean; minBet: number; maxBet: number; scores: { id: string; name: string; balance: number }[] }
 
 export const apiEndpoints = {
     sessions: {
@@ -27,10 +28,18 @@ export const apiEndpoints = {
         active: { path: '/api/sessions/active', method: 'GET' } as EndpointConfig<undefined, ActiveLobby[]>,
         close: (id: string) => ({ path: `/api/sessions/${id}/close`, method: 'POST' } as EndpointConfig<undefined, HostLobbySession>),
         kick: (id: string, playerId: string) => ({ path: `/api/sessions/${id}/players/${playerId}/kick`, method: 'POST' } as EndpointConfig<undefined, HostLobbySession>),
+        game: (id: string) => ({ path: `/api/sessions/${id}/game`, method: 'GET' } as EndpointConfig<undefined, GameView>),
+        start: (id: string) => ({ path: `/api/sessions/${id}/game/start`, method: 'POST' } as EndpointConfig<undefined, GameView>),
+        next: (id: string) => ({ path: `/api/sessions/${id}/game/next`, method: 'POST' } as EndpointConfig<{ roundId: string }, GameView>),
+        closeRound: (id: string) => ({ path: `/api/sessions/${id}/game/close-round`, method: 'POST' } as EndpointConfig<{ roundId: string }, GameView>),
+        resolve: (id: string) => ({ path: `/api/sessions/${id}/game/resolve`, method: 'POST' } as EndpointConfig<{ roundId: string; option: number }, GameView>),
     },
     lobby: {
         join: { path: '/api/lobby/join', method: 'POST' } as EndpointConfig<{ code: string; name: string; inviteId?: string }, JoinLobbyResponse>,
         get: (id: string) => ({ path: `/api/lobby/${id}`, method: 'GET' } as EndpointConfig<undefined, LobbySession>),
+        game: (id: string) => ({ path: `/api/lobby/${id}/game`, method: 'GET' } as EndpointConfig<undefined, GameView>),
+        answer: (id: string) => ({ path: `/api/lobby/${id}/game/answer`, method: 'POST' } as EndpointConfig<{ roundId: string; option: number }, GameView>),
+        bet: (id: string) => ({ path: `/api/lobby/${id}/game/bet`, method: 'POST' } as EndpointConfig<{ roundId: string; outcome: number; amount: number; expectedRevision: number }, GameView>),
     },
     events: {
         list: { path: '/api/events', method: 'GET' } as EndpointConfig<undefined, GameDraft[]>,

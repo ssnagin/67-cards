@@ -57,7 +57,7 @@ public class LobbyService {
 
         Instant now = Instant.now();
         db.update("UPDATE game_sessions SET status='EXPIRED' WHERE status='LOBBY' AND expires_at <= ? AND event_id IN (SELECT id FROM events WHERE owner_id=?)", Timestamp.from(now), hostId);
-        var active = db.query("SELECT s.id, s.event_id FROM game_sessions s JOIN events e ON e.id=s.event_id WHERE e.owner_id=? AND s.status='LOBBY' ORDER BY s.created_at DESC FOR UPDATE OF s",
+        var active = db.query("SELECT s.id, s.event_id FROM game_sessions s JOIN events e ON e.id=s.event_id WHERE e.owner_id=? AND s.status IN ('LOBBY','RUNNING') ORDER BY s.created_at DESC FOR UPDATE OF s",
             (rs, row) -> new UUID[] { rs.getObject(1, UUID.class), rs.getObject(2, UUID.class) }, hostId);
         if (!active.isEmpty()) {
             if (active.size() == 1 && active.getFirst()[1].equals(eventId)) {
@@ -90,7 +90,7 @@ public class LobbyService {
         return db.query("""
             SELECT s.id, v.title, s.join_code, (SELECT count(*) FROM session_players p WHERE p.session_id=s.id AND p.kicked_at IS NULL) AS player_count
             FROM game_sessions s JOIN events e ON e.id=s.event_id JOIN event_versions v ON v.id=s.event_version_id
-            WHERE e.owner_id=? AND s.status='LOBBY' AND s.expires_at > now() ORDER BY s.created_at DESC
+            WHERE e.owner_id=? AND (s.status='RUNNING' OR (s.status='LOBBY' AND s.expires_at > now())) ORDER BY s.created_at DESC
             """, (rs, row) -> new LobbyModels.ActiveSession(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getInt(4)), hostId);
     }
 
@@ -108,7 +108,7 @@ public class LobbyService {
     public LobbyModels.HostSession close(UUID sessionId, Long hostId) {
         Room room = room("FROM game_sessions s JOIN events e ON e.id=s.event_id WHERE s.id=? AND e.owner_id=? FOR UPDATE OF s", sessionId, hostId)
             .orElseThrow(() -> new LobbyException(HttpStatus.NOT_FOUND, "Лобби не найдено"));
-        if (room.status() == LobbyModels.Status.LOBBY && room.statusAt(Instant.now()) == LobbyModels.Status.LOBBY) {
+        if (room.status() == LobbyModels.Status.RUNNING || (room.status() == LobbyModels.Status.LOBBY && room.statusAt(Instant.now()) == LobbyModels.Status.LOBBY)) {
             db.update("UPDATE game_sessions SET status='CLOSED' WHERE id=?", sessionId);
         } else if (room.status() == LobbyModels.Status.LOBBY) {
             db.update("UPDATE game_sessions SET status='EXPIRED' WHERE id=?", sessionId);
@@ -134,7 +134,7 @@ public class LobbyService {
         Optional<Room> matchingRoom = request.inviteId() == null
             ? room("FROM game_sessions s WHERE s.join_code=? FOR UPDATE", request.code())
             : room("FROM game_sessions s WHERE s.join_code=? AND s.invite_id=? FOR UPDATE", request.code(), UUID.fromString(request.inviteId()));
-        Room room = matchingRoom.filter(match -> match.statusAt(Instant.now()) == LobbyModels.Status.LOBBY)
+        Room room = matchingRoom.filter(match -> match.statusAt(Instant.now()) == LobbyModels.Status.LOBBY || match.status() == LobbyModels.Status.RUNNING)
             .orElseThrow(() -> new LobbyException(HttpStatus.NOT_FOUND, "Код или приглашение недействительны"));
 
         String token = retryableToken(room.id(), requestId, secret);
@@ -149,8 +149,10 @@ public class LobbyService {
             if (!accepted.name().equals(name) || !MessageDigest.isEqual(accepted.tokenHash(), tokenHash)) {
                 throw new LobbyException(HttpStatus.CONFLICT, "Такой запрос на вход уже обработан с другими данными");
             }
-            return joinResult(room.id(), accepted.id(), token);
+            return joinResult(room, accepted.id(), token);
         }
+
+        if (room.status() != LobbyModels.Status.LOBBY) throw new LobbyException(HttpStatus.NOT_FOUND, "Игра уже началась");
 
         // Room lock covers capacity, seat assignment and insert. A replay uses its original seat even in a full room.
         Integer seat = db.query("SELECT n FROM generate_series(1, ?) n WHERE NOT EXISTS (SELECT 1 FROM session_players WHERE session_id=? AND seat=n AND kicked_at IS NULL) ORDER BY n LIMIT 1", (rs, row) -> rs.getInt(1), CAPACITY, room.id()).stream().findFirst().orElse(null);
@@ -159,7 +161,7 @@ public class LobbyService {
         db.update("""
             INSERT INTO session_players (id, session_id, name, seat, token_hash, join_request_id) VALUES (?, ?, ?, ?, ?, ?)
             """, playerId, room.id(), name, seat, tokenHash, requestId);
-        return joinResult(room.id(), playerId, token);
+        return joinResult(room, playerId, token);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -190,8 +192,8 @@ public class LobbyService {
         return new LobbyModels.HostSession(room.id(), room.code(), room.inviteId(), players(room.id()), room.statusAt(now));
     }
 
-    private LobbyModels.JoinResult joinResult(UUID sessionId, UUID playerId, String token) {
-        return new LobbyModels.JoinResult(new LobbyModels.GuestSession(sessionId, players(sessionId), LobbyModels.Status.LOBBY), playerId, token);
+    private LobbyModels.JoinResult joinResult(Room room, UUID playerId, String token) {
+        return new LobbyModels.JoinResult(new LobbyModels.GuestSession(room.id(), players(room.id()), room.status()), playerId, token);
     }
 
     private String retryableToken(UUID sessionId, UUID requestId, byte[] secret) {
@@ -206,7 +208,7 @@ public class LobbyService {
         }
     }
 
-    private static byte[] hash(String token) {
+    static byte[] hash(String token) {
         try {
             return MessageDigest.getInstance("SHA-256").digest(token.getBytes(UTF_8));
         } catch (GeneralSecurityException error) {
@@ -222,7 +224,7 @@ public class LobbyService {
         return decoded;
     }
 
-    private static byte[] decodeToken(String encoded) {
+    static byte[] decodeToken(String encoded) {
         if (encoded == null || encoded.length() != 43) return null;
         try {
             byte[] decoded = TOKEN_DECODER.decode(encoded);
