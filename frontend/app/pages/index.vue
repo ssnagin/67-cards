@@ -17,7 +17,7 @@ useHead({ title: '67 Cards — Рабочее пространство' })
 
 const { user } = useAppAuth()
 const { collections, pending, error, refresh, createDeck, hasMore, loadingMore, loadMore, loadMoreError } = useWorkspace()
-const { drafts, error: gamesError, create: createGame } = useGameDrafts()
+const { drafts, legacy, legacyRaw, error: gamesError, pending: gamesPending, create: createGame, refresh: refreshGames } = useGameDrafts()
 const gamesLimit = ref(10)
 
 const recentItems = computed(() => [
@@ -40,7 +40,7 @@ const recentItems = computed(() => [
   .slice(0, 3))
 
 async function openGameEditor() {
-  const draft = createGame()
+  const draft = await createGame()
   if (draft) await navigateTo(`/games/${draft.id}`)
 }
 const collectionNotice = ref('')
@@ -240,7 +240,7 @@ onMounted(() => refresh())
               <th colspan="4" scope="rowgroup" class="px-3 py-2 sm:px-4">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <span class="text-base">Мои игры</span>
-                  <button type="button" class="inline-flex min-h-11 items-center gap-2 rounded-control bg-brand-primary px-3 font-semibold hover:bg-brand-primary-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" :disabled="!user" @click="openGameEditor">
+                  <button type="button" class="inline-flex min-h-11 items-center gap-2 rounded-control bg-brand-primary px-3 font-semibold hover:bg-brand-primary-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" :disabled="!user || gamesPending" @click="openGameEditor">
                     <AppIcon name="plus" :size="16" /> Создать игру
                   </button>
                 </div>
@@ -261,7 +261,13 @@ onMounted(() => refresh())
                 </NuxtLink>
               </td>
             </tr>
-            <tr v-if="!drafts.length"><td colspan="4" class="px-4 py-4 text-muted">Игр пока нет.</td></tr>
+            <tr v-if="gamesPending"><td colspan="4" class="px-4 py-4 text-muted" role="status">Загружаем игры…</td></tr>
+            <tr v-if="gamesError"><td colspan="4" class="px-4 py-2 text-danger"><span role="alert">{{ gamesError }}</span> <button type="button" class="min-h-11 text-link underline" @click="refreshGames">Повторить</button></td></tr>
+            <tr v-if="!drafts.length && !legacy.length && !gamesPending && !gamesError"><td colspan="4" class="px-4 py-4 text-muted">Игр пока нет.</td></tr>
+            <tr v-for="game in legacy" :key="`local-${game.id}`" class="border-t border-divider/70">
+              <td colspan="4" class="px-4 py-2"><NuxtLink :to="{ path: `/games/${game.id}`, query: { local: '1' } }" class="inline-block min-h-11 py-3 text-link underline">{{ typeof game.title === 'string' ? game.title : 'Черновик с неверным названием' }} — локальный черновик</NuxtLink></td>
+            </tr>
+            <tr v-if="legacyRaw"><td colspan="4" class="px-4 py-2"><details><summary>Показать локальные данные с неверным форматом</summary><pre class="whitespace-pre-wrap break-all">{{ legacyRaw }}</pre></details></td></tr>
             <tr v-if="drafts.length > gamesLimit">
               <td colspan="4" class="border-t border-divider px-4 py-1">
                 <button type="button" aria-label="Показать больше игр" class="min-h-11 rounded-control px-2 text-link hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @click="gamesLimit += 10">Показать больше</button>

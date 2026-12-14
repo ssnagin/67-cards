@@ -1,6 +1,7 @@
 import type { AuthResponse, LoginData, UserResponse, RegisterData, StatusResponse } from "~/types/user/auth/userAuth"
 import type { Deck, DeckPage, CreateDeckPayload } from "~/types/content/deck"
 import type { Card } from "~/types/content/card"
+import type { GameDraft, SaveGame } from '../types/content/game'
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH'
 
@@ -14,6 +15,12 @@ export interface EndpointConfig<Req = undefined, Res = undefined> {
 }
 
 export const apiEndpoints = {
+    events: {
+        list: { path: '/api/events', method: 'GET' } as EndpointConfig<undefined, GameDraft[]>,
+        get: (id: string) => ({ path: `/api/events/${id}`, method: 'GET' } as EndpointConfig<undefined, GameDraft>),
+        save: (id: string) => ({ path: `/api/events/${id}`, method: 'PUT' } as EndpointConfig<SaveGame, GameDraft>),
+        publish: (id: string) => ({ path: `/api/events/${id}/publish`, method: 'POST' } as EndpointConfig<{ revision: number }, GameDraft>),
+    },
     users: {
         me: {
             path: '/api/users/me',

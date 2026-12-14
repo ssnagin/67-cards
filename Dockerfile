@@ -7,7 +7,7 @@ COPY backend/gradle ./gradle
 COPY backend/src ./src
 
 # Сборка внутри образа исключает попадание устаревшего локального JAR.
-RUN chmod +x gradlew && ./gradlew --no-daemon bootJar
+RUN sed -i 's/\r$//' gradlew && chmod +x gradlew && ./gradlew --no-daemon bootJar
 
 FROM eclipse-temurin:25-alpine
 

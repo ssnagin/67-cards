@@ -2,17 +2,101 @@
 import AppIcon from '~/components/base/AppIcon.vue'
 import AppHeader from '~/components/workspace/AppHeader.vue'
 import { useApi } from '~/composables/api/useApi'
-import { useGameDrafts } from '~/composables/content/useGameDrafts'
+import { gameError, useGameDrafts } from '~/composables/content/useGameDrafts'
 import { apiEndpoints } from '~/utils/apiEndpoints'
 import type { Deck } from '~/types/content/deck'
+import type { GameDraft, LegacyGame } from '~/types/content/game'
 import auth from '~/middleware/auth/auth'
 
 definePageMeta({ middleware: auth })
 useHead({ title: '67 Cards — Редактор игры' })
 
 const route = useRoute()
-const { drafts, error, save } = useGameDrafts()
-const game = computed(() => drafts.value.find(item => item.id === route.params.id))
+const { legacy, legacyLoaded, error: listError, removeTransferred, storageKey } = useGameDrafts({ list: false })
+let requestGeneration = 0
+const serverGame = ref<GameDraft>()
+const error = ref('')
+const pending = ref(false)
+const localMode = computed(() => route.query.local === '1')
+const localGame = computed(() => legacy.value.find(item => item.id === route.params.id))
+const validStages = (value: unknown): value is LegacyGame['stages'] => Array.isArray(value) && value.every(stage => stage && typeof stage === 'object' && typeof stage.id === 'string' && typeof stage.type === 'string' && typeof stage.title === 'string' && (stage.deckId == null || typeof stage.deckId === 'string'))
+const validLocal = computed(() => !localGame.value || (typeof localGame.value.title === 'string' && validStages(localGame.value.stages)))
+const game = computed(() => localMode.value ? localGame.value : serverGame.value)
+async function loadGame() {
+  const generation = ++requestGeneration
+  const key = storageKey.value
+  const id = String(route.params.id)
+  serverGame.value = undefined
+  error.value = ''
+  pending.value = false
+  ready.value = false
+  if (!key || !legacyLoaded.value) return
+  if (localMode.value) { ready.value = true; return }
+  pending.value = true
+  try {
+    const result = await api.request(apiEndpoints.events.get(id))
+    if (generation === requestGeneration && key === storageKey.value) serverGame.value = result
+  } catch (failure) {
+    if (generation !== requestGeneration || key !== storageKey.value) return
+    if ((failure as { statusCode?: number }).statusCode === 404 && legacy.value.some(item => item.id === id)) {
+      await navigateTo({ path: route.path, query: { local: '1' } }, { replace: true })
+    } else error.value = gameError(failure)
+  } finally {
+    if (generation === requestGeneration && key === storageKey.value) { pending.value = false; ready.value = true }
+  }
+}
+async function save(draft: LegacyGame) {
+  if (!serverGame.value || pending.value || localMode.value) return false
+  const generation = requestGeneration
+  const key = storageKey.value
+  pending.value = true
+  error.value = ''
+  try {
+    const result = await api.request(apiEndpoints.events.save(draft.id), { body: { title: draft.title, revision: serverGame.value.revision, stages: draft.stages } })
+    if (generation !== requestGeneration || key !== storageKey.value) return false
+    serverGame.value = result
+    return true
+  } catch (failure) { if (generation === requestGeneration && key === storageKey.value) error.value = gameError(failure); return false }
+  finally { if (generation === requestGeneration && key === storageKey.value) pending.value = false }
+}
+async function publish() {
+  if (!serverGame.value || pending.value) return
+  const generation = requestGeneration
+  const key = storageKey.value
+  pending.value = true
+  error.value = ''
+  try {
+    const result = await api.request(apiEndpoints.events.publish(serverGame.value.id), { body: { revision: serverGame.value.revision } })
+    if (generation === requestGeneration && key === storageKey.value) serverGame.value = result
+  } catch (failure) { if (generation === requestGeneration && key === storageKey.value) error.value = gameError(failure) }
+  finally { if (generation === requestGeneration && key === storageKey.value) pending.value = false }
+}
+async function transfer() {
+  const source = localGame.value
+  const key = storageKey.value
+  if (!source || !key || pending.value) return
+  if (!validLocal.value) { error.value = 'Перенос заблокирован: данные черновика имеют неверный формат. Данные сохранены в браузере.'; return }
+  if (source.stages.some(stage => stage.type !== 'QUIZ' && stage.type !== 'Викторина')) { error.value = 'Перенос заблокирован: в черновике есть нестандартный этап.'; return }
+  const extraFields = Object.keys(source).some(field => !['id', 'title', 'updatedAt', 'stages'].includes(field)) || source.stages.some(stage => Object.keys(stage).some(field => !['id', 'type', 'title', 'deckId'].includes(field)))
+  if (extraFields) { error.value = 'Перенос заблокирован: в черновике есть дополнительные данные, которые сервер пока не поддерживает.'; return }
+  const snapshot = JSON.parse(JSON.stringify(source)) as LegacyGame
+  const stages = snapshot.stages.map(stage => ({ id: stage.id, type: stage.type === 'Викторина' ? 'QUIZ' : stage.type, title: stage.title, deckId: stage.deckId ?? null }))
+  const generation = requestGeneration
+  pending.value = true
+  error.value = ''
+  try {
+    const result = await api.request(apiEndpoints.events.save(snapshot.id), { body: { title: snapshot.title, revision: 0, stages } })
+    if (generation !== requestGeneration || key !== storageKey.value) return
+    const returned = result.stages.map(stage => ({ id: stage.id, type: stage.type, title: stage.title, deckId: stage.deckId ?? null }))
+    if (result.id !== snapshot.id || result.title !== snapshot.title || JSON.stringify(returned) !== JSON.stringify(stages)) throw new Error('mismatch')
+    if (!removeTransferred(snapshot, key)) throw new Error('local changed')
+    serverGame.value = result
+    await navigateTo(`/games/${result.id}`, { replace: true })
+  } catch (failure) {
+    if (generation !== requestGeneration || key !== storageKey.value) return
+    error.value = failure instanceof Error && ['mismatch', 'local changed'].includes(failure.message) ? 'Перенос не подтверждён: локальные или серверные данные отличаются. Локальная запись сохранена.' : `Перенос не выполнен. ${gameError(failure)}`
+  } finally { if (generation === requestGeneration && key === storageKey.value) pending.value = false }
+}
 const ready = ref(false)
 const renaming = ref(false)
 const title = ref('')
@@ -25,20 +109,58 @@ const collectionsError = ref('')
 const editingStage = ref<string>()
 const dragging = ref<string>()
 const dropTarget = ref<string>()
-const stages = computed(() => game.value?.stages.filter(stage => stage.type === 'QUIZ' && stage.deckId) ?? [])
+const stages = computed(() => validStages(game.value?.stages) ? game.value.stages : [])
 const availableCollections = computed(() => {
   const selectedIds = new Set(stages.value.map(stage => stage.deckId))
   return collections.value.filter(deck => !selectedIds.has(deck.id))
 })
 const collectionsById = computed(() => new Map(collections.value.map(deck => [deck.id, deck])))
+const deckStatuses = ref<Record<string, 'checking' | 'available' | 'unavailable' | 'unknown'>>({})
+let deckCheckGeneration = 0
+// Список автора не включает чужие публичные коллекции; доступ проверяем отдельно.
+watch([() => game.value?.stages, storageKey], async () => {
+  const generation = ++deckCheckGeneration
+  const key = storageKey.value
+  const ids = [...new Set(stages.value.map(stage => stage.deckId).filter((id): id is string => !!id))]
+  deckStatuses.value = Object.fromEntries(ids.map(id => [id, 'checking']))
+  await Promise.all(ids.map(async id => {
+    try {
+      const deck = await api.request(apiEndpoints.decks.get(id))
+      if (generation === deckCheckGeneration && key === storageKey.value) deckStatuses.value[id] = deck.type === 'QUIZ' ? 'available' : 'unavailable'
+    } catch (failure) {
+      if (generation === deckCheckGeneration && key === storageKey.value) {
+        const status = (failure as { statusCode?: number }).statusCode
+        deckStatuses.value[id] = status === 403 || status === 404 ? 'unavailable' : 'unknown'
+      }
+    }
+  }))
+}, { immediate: true })
+
+async function changeCollection(stageId: string, event: Event) {
+  if (!game.value) return
+  const select = event.target as HTMLSelectElement
+  const deckId = select.value
+  if (!deckId) return
+  await save({ ...game.value, stages: game.value.stages.map(stage => stage.id === stageId ? { ...stage, deckId } : stage) })
+  // Возвращаем значение в соответствие с сервером и при ошибке сохранения.
+  select.value = game.value?.stages.find(stage => stage.id === stageId)?.deckId ?? ''
+}
 
 onMounted(() => {
-  ready.value = true
-  void loadCollections()
+  watch([() => route.params.id, storageKey], () => {
+    renaming.value = false
+    title.value = ''
+    adding.value = false
+    editingStage.value = undefined
+    endDrag()
+  }, { flush: 'sync' })
+  watch([() => route.fullPath, storageKey, legacyLoaded], () => { void loadGame() }, { immediate: true, flush: 'sync' })
+  watch(storageKey, () => { collections.value = []; loadedCollections.value = false; loadingCollections.value = false; void loadCollections() }, { immediate: true, flush: 'sync' })
 })
 
 async function loadCollections() {
-  if (loadingCollections.value) return
+  if (loadingCollections.value || !storageKey.value) return
+  const key = storageKey.value
   loadingCollections.value = true
   collectionsError.value = ''
   try {
@@ -53,12 +175,13 @@ async function loadCollections() {
       totalPages = page.totalPages
       pageNumber++
     } while (pageNumber < totalPages)
+    if (key !== storageKey.value) return
     collections.value = [...new Map(all.map(deck => [deck.id, deck])).values()]
     loadedCollections.value = true
   } catch {
-    collectionsError.value = 'Не удалось загрузить коллекции.'
+    if (key === storageKey.value) collectionsError.value = 'Не удалось загрузить коллекции.'
   } finally {
-    loadingCollections.value = false
+    if (key === storageKey.value) loadingCollections.value = false
   }
 }
 
@@ -67,21 +190,21 @@ function toggleCollections() {
   if (adding.value) void loadCollections()
 }
 
-function renameGame() {
+async function renameGame() {
   if (!game.value || !title.value.trim()) return
-  if (save({ ...game.value, title: title.value.trim() })) renaming.value = false
+  if (await save({ ...game.value, title: title.value.trim() })) renaming.value = false
 }
 
-function addCollection(deckId: string) {
+async function addCollection(deckId: string) {
   const deck = availableCollections.value.find(item => item.id === deckId)
   if (!game.value || !deck || loadingCollections.value || collectionsError.value) return
   const stage = { id: crypto.randomUUID(), type: 'QUIZ', title: deck.title, deckId }
-  if (save({ ...game.value, stages: [...game.value.stages, stage] })) adding.value = false
+  if (await save({ ...game.value, stages: [...game.value.stages, stage] })) adding.value = false
 }
 
-function removeStage(id: string) {
+async function removeStage(id: string) {
   if (!game.value) return
-  if (save({ ...game.value, stages: game.value.stages.filter(stage => stage.id !== id) })) {
+  if (await save({ ...game.value, stages: game.value.stages.filter(stage => stage.id !== id) })) {
     editingStage.value = undefined
   }
 }
@@ -95,11 +218,12 @@ function moveStage(id: string, targetId?: string) {
   const [moved] = next.splice(from, 1)
   if (moved) {
     next.splice(to, 0, moved)
-    save({ ...game.value, stages: next })
+    void save({ ...game.value, stages: next })
   }
 }
 
 function startDrag(id: string, event: DragEvent) {
+  if (pending.value || localMode.value) return
   dragging.value = id
   if (event.dataTransfer) {
     event.dataTransfer.setData('text/plain', id)
@@ -136,16 +260,22 @@ function drop(id: string, event: DragEvent) {
         <NuxtLink to="/" aria-label="Вернуться в рабочее пространство" class="editor-control">
           <AppIcon name="arrow-left" :size="18" />
         </NuxtLink>
-        <button v-if="game" type="button" class="editor-control" aria-label="Переименовать игру" @click="title = game.title; renaming = !renaming">
+        <button v-if="game && !localMode" :disabled="pending" type="button" class="editor-control" aria-label="Переименовать игру" @click="title = game.title; renaming = !renaming">
           <AppIcon name="pen" :size="16" />
         </button>
       </div>
 
-      <p v-if="error" class="mx-auto mt-4 max-w-3xl text-danger" role="alert">{{ error }}</p>
-      <p v-else-if="ready && !game" class="mt-8 text-center text-muted">Черновик игры не найден в этом браузере.</p>
+      <p v-if="error || listError" class="mx-auto mt-4 max-w-3xl text-danger" role="alert">{{ error || listError }}</p>
+      <p v-if="pending" class="mx-auto mt-4 max-w-3xl text-muted" role="status">Выполняем запрос…</p>
+      <button v-if="error && !localMode" type="button" class="editor-control" :disabled="pending" @click="loadGame">Обновить с сервера</button>
+      <p v-if="ready && !game && !pending && !error" class="mt-8 text-center text-muted">Черновик игры не найден.</p>
       <section v-if="game" class="mx-auto mt-6 max-w-3xl" aria-labelledby="game-title">
         <h1 id="game-title" class="break-words text-center text-3xl font-semibold">{{ game.title }}</h1>
-        <p class="mb-6 mt-2 text-center text-sm text-muted">Черновик хранится в этом браузере.</p>
+        <p class="mb-6 mt-2 text-center text-sm text-muted">{{ localMode ? 'Локальный черновик доступен только в этом браузере.' : 'Черновик сохранён на сервере.' }}</p>
+        <div v-if="localMode" class="mb-4"><button type="button" class="editor-control" :disabled="pending || loadingCollections" @click="transfer">Перенести на сервер</button><p class="text-sm text-muted">Локальная запись удалится только после подтверждения переноса. Недоступные коллекции сохранятся как ссылки: их можно заменить после переноса.</p></div>
+        <div v-else class="mb-4"><button type="button" class="editor-control" :disabled="pending || renaming" @click="publish">Опубликовать текущую версию</button><p class="text-sm text-muted">{{ serverGame?.publishedVersionId ? (serverGame.publishedRevision === serverGame.revision ? `Опубликована текущая ревизия ${serverGame.revision}.` : `Опубликована ревизия ${serverGame.publishedRevision}; текущие изменения ещё не опубликованы.`) : 'Игра ещё не опубликована.' }} {{ renaming ? 'Сначала сохраните или закройте форму названия.' : 'Публикация не запускает лобби.' }}</p></div>
+        <details v-if="localMode" class="mb-4"><summary>Показать исходные данные черновика</summary><pre class="whitespace-pre-wrap break-all">{{ JSON.stringify(localGame, null, 2) }}</pre></details>
+        <fieldset :disabled="pending || localMode">
         <form v-if="renaming" class="mb-3 flex flex-wrap items-end gap-2 rounded-control bg-surface p-3" @submit.prevent="renameGame">
           <label class="min-w-0 flex-1 text-sm">Название игры
             <input v-model="title" maxlength="200" class="mt-1 block min-h-11 w-full rounded-control border border-divider bg-canvas px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
@@ -155,23 +285,32 @@ function drop(id: string, event: DragEvent) {
 
         <ol class="space-y-2">
           <li class="stage-row"><AppIcon name="user" :size="18" class="text-link" /> Лобби</li>
-          <li v-for="(stage, index) in stages" :key="stage.id" class="rounded-control bg-surface"
+          <li
+            v-for="(stage, index) in stages" :key="stage.id" class="rounded-control bg-surface"
             :class="{ 'outline outline-2 outline-link': dropTarget === stage.id, 'opacity-50': dragging === stage.id }"
             @dragover="dragOver(stage.id, $event)" @drop="drop(stage.id, $event)">
             <div class="stage-row">
-              <span class="grid h-11 w-11 shrink-0 cursor-grab place-items-center text-muted active:cursor-grabbing" draggable="true"
+              <span
+                class="grid h-11 w-11 shrink-0 cursor-grab place-items-center text-muted active:cursor-grabbing" draggable="true"
                 title="Перетащить коллекцию" @dragstart="startDrag(stage.id, $event)" @dragend="endDrag">
                 <AppIcon name="grip" :size="16" />
               </span>
               <AppIcon name="help" :size="18" class="shrink-0 text-link" />
-              <span class="min-w-0 flex-1 break-words">{{ collectionsById.get(stage.deckId ?? '')?.title ?? stage.title }}</span>
+              <span class="min-w-0 flex-1 break-words">{{ collectionsById.get(stage.deckId ?? '')?.title ?? stage.title }} <span v-if="stage.type !== 'QUIZ'">(неподдерживаемый тип: {{ stage.type }})</span><span v-else-if="!stage.deckId"> (коллекция не выбрана)</span><span v-else-if="deckStatuses[stage.deckId] === 'unavailable'"> (коллекция недоступна)</span><span v-else-if="deckStatuses[stage.deckId] === 'unknown'"> (не удалось проверить доступ к коллекции)</span><span v-else-if="deckStatuses[stage.deckId] === 'checking'"> (проверяем доступ)</span></span>
               <button type="button" class="editor-control disabled:opacity-40" :disabled="index === 0" :aria-label="`Переместить выше: ${stage.title}`" @click="moveStage(stage.id, stages[index - 1]?.id)"><AppIcon name="chevron-up" :size="14" /></button>
               <button type="button" class="editor-control disabled:opacity-40" :disabled="index === stages.length - 1" :aria-label="`Переместить ниже: ${stage.title}`" @click="moveStage(stage.id, stages[index + 1]?.id)"><AppIcon name="chevron-down" :size="14" /></button>
               <button type="button" class="editor-control" :aria-label="`Открыть коллекцию «${stage.title}»`" :aria-expanded="editingStage === stage.id" @click="editingStage = editingStage === stage.id ? undefined : stage.id"><AppIcon name="settings" :size="16" /></button>
             </div>
             <div v-if="editingStage === stage.id" class="flex flex-wrap items-center justify-between gap-2 border-t border-divider p-3">
               <NuxtLink v-if="collectionsById.has(stage.deckId ?? '')" :to="`/decks/${stage.deckId}`" class="editor-control text-link">Открыть карточки</NuxtLink>
-              <p v-else-if="loadedCollections && !collectionsError" class="text-sm text-warning">Коллекция недоступна.</p>
+              <p v-else-if="stage.deckId" class="text-sm text-warning">{{ deckStatuses[stage.deckId] === 'unavailable' ? 'Коллекция недоступна. Выберите другую или уберите этап.' : deckStatuses[stage.deckId] === 'unknown' ? 'Не удалось проверить доступ к коллекции.' : 'Коллекции нет в списке ваших коллекций.' }}</p>
+              <label v-if="!localMode" class="text-sm">Прикрепить или заменить коллекцию
+                <select class="editor-control ml-2" :value="stage.deckId ?? ''" :disabled="loadingCollections || !!collectionsError" @change="changeCollection(stage.id, $event)">
+                  <option value="" disabled>Выберите коллекцию</option>
+                  <option v-if="stage.deckId && !collectionsById.has(stage.deckId)" :value="stage.deckId">Текущая коллекция</option>
+                  <option v-for="deck in collections" :key="deck.id" :value="deck.id">{{ deck.title }}</option>
+                </select>
+              </label>
               <button type="button" class="editor-control text-danger" @click="removeStage(stage.id)">Убрать из игры</button>
             </div>
           </li>
@@ -196,6 +335,7 @@ function drop(id: string, event: DragEvent) {
           </li>
           <li class="stage-row"><AppIcon name="list" :size="18" class="text-link" /> Результаты</li>
         </ol>
+        </fieldset>
       </section>
     </main>
   </div>

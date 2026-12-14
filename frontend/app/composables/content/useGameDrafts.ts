@@ -1,53 +1,96 @@
 import useAppAuth from '~/composables/auth/useAppAuth'
+import { useApi } from '~/composables/api/useApi'
+import type { GameDraft, LegacyGame } from '~/types/content/game'
+import { apiEndpoints } from '~/utils/apiEndpoints'
 
-// A stage without a collection is a placeholder saved by an older editor.
-export type GameStage = { id: string; type: string; title: string; deckId?: string }
-export type GameDraft = {
-  id: string
-  title: string
-  updatedAt: string
-  stages: GameStage[]
+export function gameError(failure: unknown) {
+  const e = failure as { statusCode?: number; data?: { message?: string } }
+  if (e.statusCode === 409) return e.data?.message || 'Черновик изменён или уже существует на сервере. Обновите страницу и проверьте данные перед повтором.'
+  return e.data?.message || 'Не удалось выполнить запрос. Проверьте соединение и повторите.'
 }
 
-export function useGameDrafts() {
+export function useGameDrafts(options: { list?: boolean } = {}) {
   const { user } = useAppAuth()
+  const api = useApi()
   const drafts = ref<GameDraft[]>([])
+  const legacy = ref<LegacyGame[]>([])
   const error = ref('')
+  const legacyRaw = ref('')
+  const legacyLoaded = ref(false)
+  let requestGeneration = 0
+  const pending = ref(false)
+  let createId: string | undefined
   const storageKey = computed(() => user.value ? `67cards:game-drafts:${user.value.id}` : null)
 
-  function load() {
-    drafts.value = []
-    error.value = ''
+  function loadLegacy() {
+    legacy.value = []
+    legacyRaw.value = ''
+    legacyLoaded.value = false
     if (!storageKey.value) return
     try {
-      drafts.value = JSON.parse(localStorage.getItem(storageKey.value) ?? '[]')
-    } catch {
-      error.value = 'Не удалось прочитать черновики игр в этом браузере.'
-    }
+      const raw = localStorage.getItem(storageKey.value) ?? '[]'
+      legacyRaw.value = raw
+      const parsed: unknown = JSON.parse(raw)
+      if (!Array.isArray(parsed)) throw new Error('Invalid data')
+      legacy.value = parsed.filter((item): item is LegacyGame => item !== null && typeof item === 'object' && typeof item.id === 'string')
+      if (legacy.value.length === parsed.length) legacyRaw.value = ''
+    } catch { error.value = 'Не удалось прочитать локальные черновики. Данные в браузере сохранены.' }
+    finally { legacyLoaded.value = true }
   }
-
-  function save(draft: GameDraft) {
-    if (!storageKey.value) return false
-    const next = [{ ...draft, updatedAt: new Date().toISOString() }, ...drafts.value.filter(item => item.id !== draft.id)]
+  async function refresh() {
+    if (!storageKey.value) return
+    const key = storageKey.value
+    const generation = ++requestGeneration
+    pending.value = true
+    error.value = ''
+    loadLegacy()
     try {
-      localStorage.setItem(storageKey.value, JSON.stringify(next))
-      drafts.value = next
-      error.value = ''
+      const result = await api.request(apiEndpoints.events.list)
+      if (key === storageKey.value && generation === requestGeneration) drafts.value = result
+    } catch (failure) { if (key === storageKey.value && generation === requestGeneration) error.value = gameError(failure) }
+    finally { if (generation === requestGeneration) pending.value = false }
+  }
+  async function create() {
+    if (pending.value) return
+    pending.value = true
+    error.value = ''
+    const id = createId ??= crypto.randomUUID()
+    const key = storageKey.value
+    const generation = ++requestGeneration
+    try {
+      const result = await api.request(apiEndpoints.events.save(id), { body: { title: 'Новая игра', revision: 0, stages: [] } })
+      if (key !== storageKey.value || generation !== requestGeneration) return
+      createId = undefined
+      drafts.value = [result, ...drafts.value]
+      return result
+    } catch (failure) { if (generation === requestGeneration) error.value = gameError(failure) }
+    finally { if (generation === requestGeneration) pending.value = false }
+  }
+  // Удаляем только неизменившуюся запись того же пользователя после подтверждения сервера.
+  function removeTransferred(snapshot: LegacyGame, key: string) {
+    if (storageKey.value !== key) return false
+    try {
+      const current: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
+      if (!Array.isArray(current)) return false
+      const matches = current.filter(item => item?.id === snapshot.id)
+      if (matches.length !== 1 || JSON.stringify(matches[0]) !== JSON.stringify(snapshot)) return false
+      localStorage.setItem(key, JSON.stringify(current.filter(item => item?.id !== snapshot.id)))
+      loadLegacy()
       return true
-    } catch {
-      error.value = 'Не удалось сохранить черновик в этом браузере.'
-      return false
-    }
+    } catch { return false }
   }
-
-  function create() {
-    const draft: GameDraft = { id: crypto.randomUUID(), title: 'Новая игра', updatedAt: '', stages: [] }
-    return save(draft) ? draft : undefined
-  }
-
   onMounted(() => {
-    load()
-    watch(storageKey, load)
+    const reload = () => {
+      requestGeneration++
+      pending.value = false
+      drafts.value = []
+      createId = undefined
+      error.value = ''
+      loadLegacy()
+      if (options.list !== false) void refresh()
+    }
+    reload()
+    watch(storageKey, reload, { flush: 'sync' })
   })
-  return { drafts, error, create, save }
+  return { drafts, legacy, legacyRaw, legacyLoaded, error, pending, create, refresh, removeTransferred, storageKey }
 }

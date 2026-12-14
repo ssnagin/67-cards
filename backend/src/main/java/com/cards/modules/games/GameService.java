@@ -1,0 +1,194 @@
+package com.cards.modules.games;
+
+import com.cards.commons.web.NotFoundException;
+import com.cards.modules.content.access.AccessService;
+import com.cards.modules.content.card.Card;
+import com.cards.modules.content.card.CardService;
+import com.cards.modules.content.deck.Deck;
+import com.cards.modules.content.deck.DeckType;
+import com.cards.modules.games.GameModels.Draft;
+import com.cards.modules.games.GameModels.SaveRequest;
+import com.cards.modules.games.GameModels.Stage;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class GameService {
+    private static final String DRAFT_ROWS = """
+        SELECT e.id, e.title, e.updated_at, e.revision, e.published_version_id, e.published_revision,
+               s.id AS stage_id, s.type, s.title AS stage_title, s.deck_id
+        FROM events e LEFT JOIN event_draft_stages s ON s.event_id = e.id
+        WHERE e.owner_id = ?
+        """;
+
+    private final JdbcTemplate db;
+    private final CardService cards;
+    private final AccessService access;
+    private final ObjectMapper json;
+
+    public List<Draft> list(Long owner) {
+        return db.query(DRAFT_ROWS + " ORDER BY e.updated_at DESC, e.id, s.position", this::readDrafts, owner);
+    }
+
+    public Draft get(UUID id, Long owner) {
+        return db.query(DRAFT_ROWS + " AND e.id = ? ORDER BY s.position", this::readDrafts, owner, id).stream()
+            .findFirst().orElseThrow(() -> new NotFoundException("Мероприятие не найдено"));
+    }
+
+    private List<Draft> readDrafts(ResultSet rows) throws SQLException {
+        var drafts = new ArrayList<Draft>();
+        Draft current = null;
+        while (rows.next()) {
+            UUID id = rows.getObject("id", UUID.class);
+            if (current == null || !current.id().equals(id)) {
+                current = new Draft(id, rows.getString("title"), rows.getTimestamp("updated_at").toInstant(),
+                    rows.getLong("revision"), new ArrayList<>(), rows.getObject("published_version_id", UUID.class),
+                    rows.getObject("published_revision", Long.class));
+                drafts.add(current);
+            }
+            UUID stageId = rows.getObject("stage_id", UUID.class);
+            if (stageId != null) {
+                current.stages().add(new Stage(stageId, rows.getString("type"), rows.getString("stage_title"),
+                    rows.getString("deck_id")));
+            }
+        }
+        return drafts;
+    }
+
+    @Transactional
+    public Draft save(UUID id, Long owner, SaveRequest request) {
+        checkStages(request.stages());
+
+        if (request.revision() == 0) {
+            int inserted = db.update("""
+                INSERT INTO events (id, owner_id, title, revision, updated_at) VALUES (?, ?, ?, 1, now())
+                ON CONFLICT (id) DO NOTHING
+                """, id, owner, request.title());
+            if (inserted == 1) {
+                saveStages(id, request.stages());
+                return get(id, owner);
+            }
+
+            // A lost response can be retried with the same ID and original contents.
+            Draft existing = db.query(DRAFT_ROWS + " AND e.id = ? ORDER BY s.position", this::readDrafts, owner, id)
+                .stream().findFirst().orElse(null);
+            if (existing != null && existing.revision() == 1 && existing.title().equals(request.title())
+                && existing.stages().equals(request.stages())) {
+                return existing;
+            }
+            throw new IllegalArgumentException("Идентификатор мероприятия уже занят");
+        }
+
+        lockDraft(id, owner, request.revision());
+        db.update("UPDATE events SET title = ?, revision = revision + 1, updated_at = now() WHERE id = ?",
+            request.title(), id);
+        db.update("DELETE FROM event_draft_stages WHERE event_id = ?", id);
+        saveStages(id, request.stages());
+        return get(id, owner);
+    }
+
+    private void checkStages(List<Stage> stages) {
+        var ids = new HashSet<UUID>();
+        for (Stage stage : stages) {
+            if (!"QUIZ".equals(stage.type())) {
+                throw new IllegalArgumentException("В конструкторе пока поддерживается только викторина");
+            }
+            if (!ids.add(stage.id())) {
+                throw new IllegalArgumentException("В сценарии повторяется один и тот же этап");
+            }
+        }
+    }
+
+    private void saveStages(UUID id, List<Stage> stages) {
+        for (int position = 0; position < stages.size(); position++) {
+            Stage stage = stages.get(position);
+            db.update("""
+                INSERT INTO event_draft_stages (event_id, id, position, type, title, deck_id)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, id, stage.id(), position, stage.type(), stage.title(), stage.deckId());
+        }
+    }
+
+    private void lockDraft(UUID id, Long owner, long expectedRevision) {
+        long revision = db.query("SELECT revision FROM events WHERE id = ? AND owner_id = ? FOR UPDATE",
+            (rows, row) -> rows.getLong(1), id, owner).stream().findFirst()
+            .orElseThrow(() -> new NotFoundException("Мероприятие не найдено"));
+        if (revision != expectedRevision) {
+            throw new IllegalArgumentException("Черновик уже изменён. Обновите игру и повторите действие");
+        }
+    }
+
+    @Transactional
+    public Draft publish(UUID id, Long owner, long revision) {
+        lockDraft(id, owner, revision);
+        Draft draft = get(id, owner);
+        if (Objects.equals(draft.publishedRevision(), revision)) return draft;
+        if (draft.stages().isEmpty()) throw new IllegalArgumentException("Добавьте хотя бы один этап");
+
+        UUID version = UUID.randomUUID();
+        db.update("INSERT INTO event_versions (id, event_id, revision, title, created_at) VALUES (?, ?, ?, ?, now())",
+            version, id, revision, draft.title());
+        for (int position = 0; position < draft.stages().size(); position++) {
+            publishStage(version, position, draft.stages().get(position), owner);
+        }
+        db.update("UPDATE events SET published_version_id = ?, published_revision = ? WHERE id = ?", version, revision, id);
+        return get(id, owner);
+    }
+
+    private void publishStage(UUID version, int position, Stage stage, Long owner) {
+        String context = "Этап «" + stage.title() + "»";
+        if (stage.deckId() == null || stage.deckId().isBlank()) {
+            throw new IllegalArgumentException(context + ". Выберите коллекцию");
+        }
+
+        Deck deck;
+        List<Card> source;
+        try {
+            deck = access.getDeckForRead(stage.deckId(), owner);
+            if (deck.getType() != DeckType.QUIZ) {
+                throw new IllegalArgumentException(context + ". Выберите коллекцию викторины");
+            }
+            source = cards.list(stage.deckId(), owner);
+        } catch (NotFoundException | AccessDeniedException exception) {
+            throw new IllegalArgumentException(context + ". Коллекция недоступна");
+        }
+        if (source.isEmpty()) throw new IllegalArgumentException(context + ". В коллекции нет карточек");
+
+        UUID stageId = UUID.randomUUID();
+        db.update("""
+            INSERT INTO event_version_stages (id, version_id, position, title, type) VALUES (?, ?, ?, ?, 'QUIZ')
+            """, stageId, version, position, stage.title());
+        for (int index = 0; index < source.size(); index++) {
+            publishQuestion(stageId, index, source.get(index), deck.getTitle());
+        }
+    }
+
+    private void publishQuestion(UUID stage, int position, Card card, String deck) {
+        String context = "Коллекция «" + deck + "», карточка " + (position + 1) + ". ";
+        QuizQuestion snapshot = QuizQuestion.from(card, json, context);
+        UUID questionId = UUID.randomUUID();
+        db.update("""
+            INSERT INTO event_version_questions (id, stage_id, position, question, answer)
+            VALUES (?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb))
+            """, questionId, stage, position, json.writeValueAsString(snapshot.question()),
+            json.writeValueAsString(snapshot.answer()));
+        for (int index = 0; index < snapshot.options().size(); index++) {
+            var option = snapshot.options().get(index);
+            db.update("INSERT INTO event_version_options (question_id, position, text, correct) VALUES (?, ?, ?, ?)",
+                questionId, index, option.text(), option.correct());
+        }
+    }
+}

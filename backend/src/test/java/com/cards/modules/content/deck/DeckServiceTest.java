@@ -26,6 +26,8 @@ class DeckServiceTest {
     private CardRepository cardRepository;
     @Mock
     private AccessService accessService;
+    @Mock
+    private RecentDecksCache recentDecks;
     @InjectMocks
     private DeckService deckService;
 

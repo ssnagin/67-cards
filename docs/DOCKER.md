@@ -15,6 +15,8 @@
 делает ранее выданные JWT недействительными.
 Dockerfile собирает JAR из исходников внутри образа с JDK 25. При первой
 сборке Docker потребуется доступ к Gradle и Maven Central для загрузки зависимостей.
+Перед запуском Gradle Dockerfile приводит окончания строк `gradlew` к LF, чтобы сборка
+работала и с рабочей копией Windows, где Git может использовать CRLF.
 
 ```bash
 docker compose --env-file credentials.env config --quiet
