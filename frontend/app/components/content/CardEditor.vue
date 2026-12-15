@@ -9,7 +9,7 @@ import type { JSONContent } from '@tiptap/core'
 
 // Одна карточка = один Tiptap-документ (вопрос + разделитель + ответ).
 // Автосохранение — через useCardDraft (debounce + очередь без гонки).
-const props = defineProps<{ card: Card; persist: (card: Card) => Promise<Card>; quiz: boolean }>()
+const props = defineProps<{ card: Card; persist: (card: Card) => Promise<Card>; quiz: boolean; jeopardy?: boolean }>()
 
 const emit = defineEmits<{ 'sync-status': [status: 'saved' | 'saving' | 'dirty' | 'error'] }>()
 const imageDialog = ref<HTMLDialogElement | null>(null)
@@ -81,7 +81,7 @@ defineExpose({ flush, isDirty: () => dirty.value })
     </Teleport>
     <fieldset v-if="quiz" class="mt-4 border-t border-divider pt-4">
       <legend class="text-sm font-semibold text-content">Варианты ответа</legend>
-      <p class="mb-2 text-sm text-muted">Отметьте правильный вариант</p>
+      <p class="mb-2 text-sm text-muted">{{ jeopardy ? 'Необязательно. Если используете варианты, отметьте правильный.' : 'Отметьте правильный вариант' }}</p>
       <div v-for="(option, index) in draft.quizOptions ?? ['', '']" :key="index" class="flex items-center gap-2">
         <input :id="`correct-${card.id}-${index}`" type="radio" :name="`correct-${card.id}`" :checked="draft.correctOption === index" :aria-label="`Правильный вариант ${index + 1}`" @change="chooseOption(index)">
         <input :value="option" :aria-label="`Вариант ответа ${index + 1}`" class="min-h-11 w-full bg-transparent px-2 text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @input="updateOption(index, ($event.target as HTMLInputElement).value)">

@@ -67,6 +67,15 @@ public class DeckService {
         return updateFields(deckId, userId, new Update().set("title", title));
     }
 
+    public Deck updateGameMode(String deckId, Long userId, GameModeRequest request) {
+        Deck existing = accessService.getDeckForWrite(deckId, userId);
+        if (existing.getType() == DeckType.NORMAL || request.type() == DeckType.NORMAL) {
+            throw new IllegalArgumentException("Выберите игровой режим для игровой коллекции");
+        }
+        // Changing the mode never rewrites or removes existing card content.
+        return updateFields(deckId, userId, new Update().set("title", request.title()).set("type", request.type()));
+    }
+
     public void recordCardEdit(String deckId, Long ownerId) {
         try {
             mongo.updateFirst(ownedDeck(deckId, ownerId), new Update().max("updatedAt", Instant.now()), Deck.class);

@@ -19,6 +19,14 @@ record QuizQuestion(List<?> question, List<?> answer, List<Option> options) {
         "horizontalRule", "answerDivider");
 
     static QuizQuestion from(Card card, ObjectMapper json, String context) {
+        return build(card, json, context, false);
+    }
+
+    static QuizQuestion fromJeopardy(Card card, ObjectMapper json, String context) {
+        return build(card, json, context, true);
+    }
+
+    private static QuizQuestion build(Card card, ObjectMapper json, String context, boolean jeopardy) {
         List<?> front = copySide(card.getFront(), json);
         List<?> back = copySide(card.getBack(), json);
         if (containsMedia(front) || containsMedia(back)) {
@@ -30,7 +38,10 @@ record QuizQuestion(List<?> question, List<?> answer, List<Option> options) {
         if (!hasText(sides.question())) {
             throw new IllegalArgumentException(context + "Заполните вопрос");
         }
-        return new QuizQuestion(sides.question(), sides.answer(), choices(card, context));
+        boolean hasOptions = card.getQuizOptions() != null && card.getQuizOptions().stream().anyMatch(value -> value != null && !value.isBlank());
+        List<Option> options = !jeopardy || hasOptions ? choices(card, context) : List.of();
+        if (jeopardy && options.isEmpty() && !hasText(sides.answer())) throw new IllegalArgumentException(context + "Заполните ответ");
+        return new QuizQuestion(sides.question(), sides.answer(), options);
     }
 
     private static List<?> copySide(CardSide side, ObjectMapper json) {

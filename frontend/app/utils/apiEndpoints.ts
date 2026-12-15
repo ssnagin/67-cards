@@ -24,7 +24,7 @@ export type GameView = { leaderDraw?: LeaderDraw | null; status: string; roundId
 
 export type ScoreAdjustment = { id: string; playerId: string; playerName: string; authorId: number; amount: number; reason: string; createdAt: string }
 
-export type JeopardyView = { roundId: string; phase: string; categories: { id: string; title: string; questions: { id: string; points: number; played: boolean }[] }[]; correctOption?: number | null; respondentId: string | null; respondentName: string | null; answer: unknown; correct: boolean | null }
+export type JeopardyView = { roundId: string; phase: string; categories: { id: string; title: string; questions: { id: string; points: number; played: boolean }[] }[]; correctOption?: number | null; respondentId: string | null; respondentName: string | null; answer: unknown; correct: boolean | null; answerMode: 'MANUAL' | 'CHOICE'; canAnswer: boolean }
 
 export const apiEndpoints = {
     sessions: {
@@ -53,6 +53,7 @@ export const apiEndpoints = {
         game: (id: string) => ({ path: `/api/lobby/${id}/game`, method: 'GET' } as EndpointConfig<undefined, GameView>),
         jeopardy: (id: string) => ({ path: `/api/lobby/${id}/game/jeopardy`, method: 'GET' } as EndpointConfig<undefined, JeopardyView>),
         jeopardyReady: (id: string) => ({ path: `/api/lobby/${id}/game/jeopardy/ready`, method: 'POST' } as EndpointConfig<{ roundId: string }, { position: number }>),
+        jeopardyAnswer: (id: string) => ({ path: `/api/lobby/${id}/game/jeopardy/answer`, method: 'POST' } as EndpointConfig<{ roundId: string; option: number }, GameView>),
         answer: (id: string) => ({ path: `/api/lobby/${id}/game/answer`, method: 'POST' } as EndpointConfig<{ roundId: string; option: number }, GameView>),
         bet: (id: string) => ({ path: `/api/lobby/${id}/game/bet`, method: 'POST' } as EndpointConfig<{ roundId: string; outcome: number; amount: number; expectedRevision: number }, GameView>),
     },
@@ -72,6 +73,7 @@ export const apiEndpoints = {
     decks: {
         get: (id: string) => ({ path: `/api/decks/${id}`, method: 'GET' } as EndpointConfig<undefined, Deck>),
         update: (id: string) => ({ path: `/api/decks/${id}/title`, method: 'PATCH' } as EndpointConfig<{ title: string }, Deck>),
+        gameMode: (id: string) => ({ path: `/api/decks/${id}/game-mode`, method: 'PATCH' } as EndpointConfig<{ title: string; type: 'QUIZ' | 'JEOPARDY' }, Deck>),
         list: {
             path: '/api/decks',
             method: 'GET'

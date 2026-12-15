@@ -98,6 +98,7 @@ const creating = ref(false)
 const titleInput = ref<HTMLInputElement | null>(null)
 const newTitle = ref('')
 const newMode = ref<'normal' | 'game'>('normal')
+const newGameMode = ref<'QUIZ' | 'JEOPARDY'>('QUIZ')
 const newDescription = ref('')
 const newTemplate = ref('')
 const savingDeck = ref(false)
@@ -108,6 +109,7 @@ async function openCreate() {
   creating.value = true
   newTitle.value = ''
   newMode.value = 'normal'
+  newGameMode.value = 'QUIZ'
   newDescription.value = ''
   newTemplate.value = ''
   deckError.value = ''
@@ -141,7 +143,7 @@ async function submitDeck() {
       title,
       description: newDescription.value.trim(),
       isPublic: false,
-      type: newMode.value === 'game' ? 'QUIZ' : 'NORMAL',
+      type: newMode.value === 'game' ? newGameMode.value : 'NORMAL',
     })
     const template = collectionTemplates.find(item => item.id === newTemplate.value && item.mode === newMode.value)
     if (template) {
@@ -258,6 +260,13 @@ onMounted(() => { void refresh(); void refreshLobbies() })
             <option value="normal">Обычный</option>
             <option value="game">Игра</option>
           </select>
+          <template v-if="newMode === 'game'">
+            <label for="new-game-mode" class="mb-2 block text-sm font-medium">Игровой режим</label>
+            <select id="new-game-mode" v-model="newGameMode" :disabled="savingDeck" class="mb-5 min-h-12 w-full rounded-control border border-divider bg-canvas px-3 text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
+              <option value="QUIZ">Викторина</option>
+              <option value="JEOPARDY">Своя игра</option>
+            </select>
+          </template>
           <fieldset class="mb-5">
             <legend class="mb-2 text-sm font-medium">Шаблон карточек</legend>
             <div class="grid gap-2 sm:grid-cols-2">

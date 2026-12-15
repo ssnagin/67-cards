@@ -33,9 +33,12 @@ public final class GameModels {
     public record JeopardyCategory(@NotNull UUID id, @NotBlank @Size(max=200) String title, @NotBlank String deckId, @NotNull List<@NotNull @Valid JeopardyPrice> prices) {}
     public record JeopardySettings(@NotNull List<@NotNull @Valid JeopardyCategory> categories,
                                    @Min(1) @Max(3600) Integer seconds,
-                                   @Min(0) @Max(1000000) Integer wrongPenalty) {
-        public JeopardySettings { if (seconds == null) seconds = 30; }
-        public JeopardySettings(List<JeopardyCategory> categories) { this(categories, 30, null); }
+                                   @Min(0) @Max(1000000) Integer wrongPenalty,
+                                   @jakarta.validation.constraints.Pattern(regexp="MANUAL|CHOICE") String answerMode,
+                                   @Min(100) @Max(1000) Integer manualBonusPercent) {
+        public JeopardySettings { if (seconds == null) seconds = 30; if (answerMode == null) answerMode = "MANUAL"; if (manualBonusPercent == null) manualBonusPercent = 100; }
+        public JeopardySettings(List<JeopardyCategory> categories) { this(categories, 30, null, null, null); }
+        public JeopardySettings(List<JeopardyCategory> categories, Integer seconds, Integer wrongPenalty) { this(categories, seconds, wrongPenalty, null, null); }
     }
     public record Stage(@NotNull UUID id, @NotBlank String type, @NotBlank @Size(max = 200) String title, String deckId,
                         @Valid QuizSettings quiz, @Valid MarketSettings market, @Valid JeopardySettings jeopardy) {

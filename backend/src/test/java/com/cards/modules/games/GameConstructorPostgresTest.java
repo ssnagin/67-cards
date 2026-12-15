@@ -237,6 +237,24 @@ class GameConstructorPostgresTest {
     }
 
     @Test
+    void jeopardyCollectionPublishesOpenAnswerWithoutQuizOptions() throws Exception {
+        var card = quizCard();
+        card.setId("card-a");
+        card.setQuizOptions(null);
+        card.setCorrectOption(null);
+        provideCards("open-deck", List.of(card));
+        var deck = access.getDeckForRead("open-deck", owner);
+        deck.setType(DeckType.JEOPARDY);
+        UUID event = UUID.randomUUID();
+        var category = new GameModels.JeopardyCategory(UUID.randomUUID(), "Космос", "open-deck", List.of(new GameModels.JeopardyPrice("card-a", 500)));
+        var stage = new GameModels.Stage(UUID.randomUUID(), "JEOPARDY", "Своя игра", null, null, null, new GameModels.JeopardySettings(List.of(category)));
+        assertThat(save(event, new GameModels.SaveRequest("Игра", 0L, List.of(stage))).getResponse().getStatus()).isEqualTo(200);
+        publishedVersion(event, 1);
+        assertThat(db.queryForObject("SELECT answer::text FROM event_version_questions", String.class)).contains("оксид железа");
+        assertThat(db.queryForObject("SELECT count(*) FROM event_version_options", Integer.class)).isZero();
+    }
+
+    @Test
     void jeopardyConstructorCopiesCategoriesAndRollsBackInvalidPublication() throws Exception {
         var card = quizCard(); card.setId("card-a");
         provideCards("astronomy", List.of(card));

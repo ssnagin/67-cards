@@ -13,6 +13,7 @@ interface EditorHandle { flush: () => Promise<boolean>; isDirty: () => boolean }
 const props = defineProps<{
   card: Card
   quiz: boolean
+  jeopardy?: boolean
   isActive: boolean
   isReadOnly: boolean
   persist: (card: Card) => Promise<Card>
@@ -45,7 +46,7 @@ onBeforeUnmount(() => props.register?.(props.card.id, null))
 </script>
 
 <template>
-  <CardEditor v-if="isActive && !isReadOnly" :ref="setEditorRef" :card="card" :persist="persist" :quiz="quiz" @sync-status="emit('sync-status', $event)" />
+  <CardEditor v-if="isActive && !isReadOnly" :ref="setEditorRef" :card="card" :persist="persist" :quiz="quiz" :jeopardy="jeopardy" @sync-status="emit('sync-status', $event)" />
   <!-- Read-only карточка: «сплошняк» как блок заметки в Notion — без рамки и фона,
        подсветка появляется только при наведении. Клик — перейти в редактирование. -->
   <article

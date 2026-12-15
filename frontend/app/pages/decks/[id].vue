@@ -20,6 +20,7 @@ const { cards, list, create, update, remove } = useCards(deckId)
 const deck = ref<Deck | null>(null)
 const settingsOpen = ref(false)
 const settingsTitle = ref('')
+const settingsMode = ref<'QUIZ' | 'JEOPARDY'>('QUIZ')
 const settingsBusy = ref(false)
 const settingsError = ref('')
 const canEdit = ref(false)
@@ -94,6 +95,7 @@ async function setActive(cardId: string | null) {
 function openSettings() {
   if (!deck.value || titleStatus.value !== 'saved') return
   settingsTitle.value = deck.value.title
+  settingsMode.value = deck.value.type === 'JEOPARDY' ? 'JEOPARDY' : 'QUIZ'
   settingsError.value = ''
   settingsOpen.value = true
 }
@@ -106,7 +108,9 @@ async function saveSettings() {
   try {
     const handle = activeHandle()
     if (handle && !(await handle.flush())) throw new Error('card')
-    if (title !== deck.value.title) {
+    if (deck.value.type === 'QUIZ' || deck.value.type === 'JEOPARDY') {
+      if (title !== deck.value.title || settingsMode.value !== deck.value.type) deck.value = await api.request(apiEndpoints.decks.gameMode(deckId), { body: { title, type: settingsMode.value } })
+    } else if (title !== deck.value.title) {
       deck.value = await api.request(apiEndpoints.decks.update(deckId), { body: { title } })
     }
     settingsOpen.value = false
@@ -332,11 +336,14 @@ onBeforeUnmount(() => {
           <h2 id="deck-settings-title" class="mb-4 text-xl font-semibold">Настройки коллекции</h2>
           <label for="settings-title" class="mb-2 block">Название коллекции</label>
           <input id="settings-title" v-model="settingsTitle" maxlength="200" :disabled="settingsBusy" class="min-h-11 w-full border border-divider bg-canvas px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
-          <template v-if="deck?.type === 'QUIZ'">
+          <template v-if="deck?.type === 'QUIZ' || deck?.type === 'JEOPARDY'">
             <label for="settings-game" class="mb-2 mt-4 block">Игровой режим</label>
-            <select id="settings-game" class="min-h-11 w-full rounded-control border border-divider bg-canvas px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
+            <select id="settings-game" v-model="settingsMode" :disabled="settingsBusy" class="min-h-11 w-full rounded-control border border-divider bg-canvas px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
               <option value="QUIZ">Викторина</option>
+              <option value="JEOPARDY">Своя игра</option>
             </select>
+            <p class="mt-2 text-sm text-muted">Карточки сохраняются. Для «Своей игры» категории и стоимость задаются в редакторе игры.</p>
+            <p v-if="settingsMode !== deck.type" class="mt-2 text-sm text-warning">Тип уже добавленных этапов игры не изменится. Для викторины понадобится коллекция режима «Викторина».</p>
           </template>
           <p v-if="settingsError" class="mt-3 text-danger" role="alert">{{ settingsError }}</p>
           <div class="mt-4 flex gap-3"><button type="submit" :disabled="settingsBusy" class="min-h-11 bg-brand-primary px-4 disabled:opacity-50">{{ settingsBusy ? 'Сохраняем…' : 'Сохранить' }}</button><button type="button" :disabled="settingsBusy" class="min-h-11 px-4 text-muted" @click="settingsOpen = false">Отмена</button></div>
@@ -382,7 +389,8 @@ onBeforeUnmount(() => {
             </div>
             <CardListItem
               :card="card"
-              :quiz="deck?.type === 'QUIZ'"
+              :quiz="deck?.type === 'QUIZ' || deck?.type === 'JEOPARDY'"
+              :jeopardy="deck?.type === 'JEOPARDY'"
               :is-active="activeCardId === card.id"
               :is-read-only="isReadOnly(card)"
               :persist="persistCard"

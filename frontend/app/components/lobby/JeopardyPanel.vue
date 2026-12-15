@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import BlocksView from '~/components/content/BlocksView.vue'
+import MediaImage from '~/components/content/MediaImage.vue'
+import { boardRows as makeBoardRows, boardQuestion } from '~/utils/content/jeopardy-board.mjs'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type GameView, type JeopardyView } from '~/utils/apiEndpoints'
 import type { ContentBlock } from '~/types/content/card'
@@ -20,6 +22,7 @@ watch(() => props.game.serverNow, value => { clockOffset.value = Date.parse(valu
 const opensIn = computed(() => props.game.opensAt ? Math.max(0, Math.ceil((Date.parse(props.game.opensAt) - now.value - clockOffset.value) / 1000)) : 0)
 const closesIn = computed(() => props.game.deadline ? Math.max(0, Math.ceil((Date.parse(props.game.deadline) - now.value - clockOffset.value) / 1000)) : 0)
 const matchingGame = computed(() => state.value?.roundId === props.game.roundId && state.value?.phase === props.game.phase)
+const boardRows = computed(() => makeBoardRows(state.value?.categories ?? []))
 let generation = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 let stopped = false
@@ -29,8 +32,10 @@ async function refresh() {
   try {
     const result = props.host ? await api.request(apiEndpoints.sessions.jeopardy(props.sessionId)) : await api.request(apiEndpoints.lobby.jeopardy(props.sessionId), { headers: { 'X-Player-Token': props.token ?? '' } })
     if (stopped || request !== generation) return
+    const respondentChanged = state.value?.respondentId !== result.respondentId
+    if (respondentChanged) confirmation.value = null
     state.value = result
-    if (result.roundId !== props.game.roundId || result.phase !== props.game.phase) {
+    if (respondentChanged || result.roundId !== props.game.roundId || result.phase !== props.game.phase) {
       const game = props.host ? await api.request(apiEndpoints.sessions.game(props.sessionId)) : await api.request(apiEndpoints.lobby.game(props.sessionId), { headers: { 'X-Player-Token': props.token ?? '' } })
       if (stopped || request !== generation) return
       emit('updated', game)
@@ -64,6 +69,15 @@ async function ready() {
   catch (failure) { error.value = (failure as { data?: { message?: string } }).data?.message || 'Не удалось подтвердить готовность. Повторите.' }
   finally { busy.value = false }
 }
+async function answer(option: number) {
+  if (!state.value || busy.value || props.disconnected || !state.value.canAnswer) return
+  busy.value = true
+  try {
+    emit('updated', await api.request(apiEndpoints.lobby.jeopardyAnswer(props.sessionId), { body: { roundId: state.value.roundId, option }, headers: { 'X-Player-Token': props.token ?? '' } }))
+    await refresh()
+  } catch (failure) { error.value = (failure as { data?: { message?: string } }).data?.message || 'Не удалось сохранить ответ.' }
+  finally { busy.value = false }
+}
 async function next() {
   if (!state.value || busy.value || props.disconnected) return
   busy.value = true
@@ -74,7 +88,7 @@ async function next() {
 async function judge() {
   if (!state.value || confirmation.value === null || busy.value || props.disconnected) return
   busy.value = true
-  try { emit('updated', await api.request(apiEndpoints.sessions.jeopardyJudge(props.sessionId), { body: { roundId: state.value.roundId, correct: confirmation.value } })); confirmation.value = null; clearTimeout(timer); await refresh() }
+  try { emit('updated', await api.request(apiEndpoints.sessions.jeopardyJudge(props.sessionId), { body: { roundId: state.value.roundId, correct: confirmation.value, respondentId: state.value.respondentId } })); confirmation.value = null; clearTimeout(timer); await refresh() }
   catch (failure) { error.value = (failure as { data?: { message?: string } }).data?.message || 'Не удалось сохранить оценку.' }
   finally { busy.value = false }
 }
@@ -88,14 +102,23 @@ async function judge() {
     <template v-else>
       <div v-if="state.phase === 'BOARD'" class="mt-3 space-y-3">
         <p>{{ host ? 'Выберите вопрос.' : 'Ведущий выбирает вопрос.' }}</p>
-        <div v-for="category in state.categories" :key="category.id" class="rounded-control border border-divider p-3">
-          <h3 class="font-semibold break-words">{{ category.title }}</h3>
-          <div class="mt-2 flex flex-wrap gap-2"><button v-for="question in category.questions" :key="question.id" type="button" class="min-h-11 rounded-control border border-divider px-4 disabled:opacity-50" :disabled="!host || question.played || busy || disconnected" @click="select(question.id)">{{ question.points }}{{ question.played ? ' · сыграно' : '' }}</button></div>
+        <div class="overflow-x-auto" tabindex="0" aria-label="Игровое поле. Прокрутите для просмотра всех категорий">
+          <div class="grid min-w-max gap-2 pb-2" :style="{ gridTemplateColumns: `5rem repeat(${state.categories.length}, minmax(9rem, 11rem))` }">
+            <div class="flex h-20 items-center justify-center text-sm text-muted">Баллы</div>
+            <h3 v-for="category in state.categories" :key="category.id" class="flex h-20 items-center justify-center overflow-y-auto break-words bg-raised p-3 text-center font-semibold">{{ category.title }}</h3>
+            <template v-for="row in boardRows" :key="`${row.points}-${row.index}`">
+              <span class="flex min-h-14 items-center justify-center border border-divider px-2 font-semibold">{{ row.points }}</span>
+              <template v-for="category in state.categories" :key="category.id">
+                <button v-if="boardQuestion(category, row)" type="button" class="min-h-14 rounded-control border border-divider bg-canvas px-3 py-2 text-center text-lg font-semibold text-link focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50" :disabled="!host || boardQuestion(category, row)!.played || busy || disconnected" :aria-label="`${category.title}, ${row.points} баллов${boardQuestion(category, row)!.played ? ', сыграно' : ''}`" @click="select(boardQuestion(category, row)!.id)">{{ boardQuestion(category, row)!.played ? '✓ Сыграно' : '?' }}</button>
+                <span v-else class="min-h-14" aria-label="Вопрос отсутствует" />
+              </template>
+            </template>
+          </div>
         </div>
       </div>
       <template v-else>
         <BlocksView v-if="matchingGame && Array.isArray(game.question)" :blocks="game.question as ContentBlock[]" emphasis class="mt-3" />
-        <ul v-if="matchingGame && game.options.length" class="mt-3 space-y-2" aria-label="Варианты ответа"><li v-for="option in game.options" :key="option.position" class="rounded-control bg-raised p-3 break-words">{{ option.text }} <span v-if="(host || state.phase === 'RESULT') && state.correctOption === option.position" class="text-link">✓ Правильный вариант</span></li></ul>
+        <ul v-if="matchingGame && game.options.length" class="mt-3 space-y-2" aria-label="Варианты ответа"><li v-for="option in game.options" :key="option.position" class="rounded-control bg-raised p-3 break-words"><span>{{ option.text }} <span v-if="(host || state.phase === 'RESULT') && state.correctOption === option.position" class="text-link">✓ Правильный вариант</span></span><button v-if="!host && state.canAnswer" type="button" class="ml-3 min-h-11 rounded-control bg-brand-primary px-4 disabled:opacity-50" :disabled="busy || disconnected" @click="answer(option.position)">Ответить</button></li></ul>
         <p v-if="!matchingGame" class="mt-3 text-muted" role="status">Обновляем вопрос…</p>
         <div v-if="host && state.phase === 'OPEN'" class="mt-3">
           <button v-if="!confirmClose" type="button" class="min-h-11 text-link underline" :disabled="busy || disconnected" @click="confirmClose = true">Закрыть приём готовности</button>
@@ -112,6 +135,7 @@ async function judge() {
           <div v-if="confirmation !== null" class="rounded-control border border-divider p-3"><p>{{ state.respondentId ? `Зафиксировать оценку «${confirmation ? 'верно' : 'неверно'}»? Баллы будут изменены.` : 'Завершить вопрос без ответившего? Баллы не изменятся.' }}</p><button type="button" class="mr-3 min-h-11 underline" :disabled="busy || disconnected" @click="judge">Подтвердить</button><button type="button" class="min-h-11 underline" @click="confirmation = null">Отмена</button></div>
         </div>
         <p v-if="state.phase === 'RESULT'" class="mt-3" role="status">{{ !state.respondentId ? 'Никто не ответил' : state.correct === null ? 'Вопрос завершён' : state.correct ? '✓ Ответ верный' : '✕ Ответ неверный' }}</p>
+        <MediaImage v-if="matchingGame && state.phase === 'RESULT' && game.image" :path="host ? `/api/sessions/${sessionId}/game/images/${game.image.id}` : `/api/lobby/${sessionId}/game/images/${game.image.id}`" :player-token="host ? undefined : token" alt="Изображение ответа" />
         <button v-if="host && state.phase === 'RESULT'" type="button" class="mt-4 min-h-11 rounded-control bg-brand-primary px-4 disabled:opacity-50" :disabled="busy || disconnected" @click="next">Далее</button>
         <BlocksView v-if="(host || state.phase === 'RESULT') && Array.isArray(state.answer)" :blocks="state.answer as ContentBlock[]" class="mt-3" />
       </template>

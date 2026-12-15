@@ -234,7 +234,7 @@ async function loadCollections() {
       const page = await api.request(apiEndpoints.decks.list, {
         query: { page: pageNumber, size: 100, sort: ['title,asc', 'id,asc'] },
       })
-      all.push(...page.content.filter(deck => deck.type === 'QUIZ'))
+      all.push(...page.content.filter(deck => deck.type === 'QUIZ' || deck.type === 'JEOPARDY'))
       totalPages = page.totalPages
       pageNumber++
     } while (pageNumber < totalPages)
@@ -325,8 +325,21 @@ onBeforeRouteUpdate(guardUnsaved)
 
 async function addCollection(deckId: string) {
   const deck = availableCollections.value.find(item => item.id === deckId)
-  if (!game.value || !deck || loadingCollections.value || collectionsError.value) return
-  const stage = { id: crypto.randomUUID(), type: 'QUIZ', title: deck.title, deckId, quiz: { seconds: 30, points: 500, speedBonus: 200, wrongPenalty: 0 } }
+  if (!game.value || !deck || pending.value || categoryLoading.value || loadingCollections.value || collectionsError.value) return
+  const gameId = game.value.id
+  const generation = requestGeneration
+  const key = storageKey.value
+  let stage: GameStage
+  if (deck.type === 'JEOPARDY') {
+    categoryLoading.value = true
+    try {
+      const source = await api.request(apiEndpoints.cards(deckId).list)
+      if (generation !== requestGeneration || key !== storageKey.value || game.value?.id !== gameId) return
+      if (!source.length) { error.value = 'Добавьте карточки в коллекцию перед созданием поля.'; return }
+      stage = { id: crypto.randomUUID(), type: 'JEOPARDY', title: deck.title, jeopardy: { seconds: 30, wrongPenalty: null, categories: [{ id: crypto.randomUUID(), title: deck.title, deckId, prices: source.map((card, index) => ({ cardId: card.id, points: Math.min((index + 1) * 100, 1000000) })) }] } }
+    } catch { error.value = 'Не удалось загрузить карточки коллекции.'; return }
+    finally { categoryLoading.value = false }
+  } else stage = { id: crypto.randomUUID(), type: 'QUIZ', title: deck.title, deckId, quiz: { seconds: 30, points: 500, speedBonus: 200, wrongPenalty: 0 } }
   if (await save({ ...game.value, stages: [...game.value.stages, stage] })) adding.value = false
 }
 
@@ -404,7 +417,7 @@ async function saveStageSettings(close = true) {
   if (!game.value || !stageForm.value) return
   const form = stageForm.value
   const numeric = form.quiz ? [form.quiz.seconds, form.quiz.points, form.quiz.speedBonus, form.quiz.wrongPenalty] : form.market ? [form.market.seconds, form.market.minBet, form.market.maxBet, form.market.noWinnersAmount, form.market.noBetsAmount] : []
-  if (form.jeopardy && (!Number.isInteger(form.jeopardy.seconds) || form.jeopardy.seconds < 1 || form.jeopardy.seconds > 3600 || (form.jeopardy.wrongPenalty !== null && (!Number.isInteger(form.jeopardy.wrongPenalty) || form.jeopardy.wrongPenalty < 0 || form.jeopardy.wrongPenalty > 1000000)))) { if (close) error.value = 'Проверьте время готовности и штраф за ошибку.'; return }
+  if (form.jeopardy && (!Number.isInteger(form.jeopardy.seconds) || form.jeopardy.seconds < 1 || form.jeopardy.seconds > 3600 || (form.jeopardy.wrongPenalty !== null && (!Number.isInteger(form.jeopardy.wrongPenalty) || form.jeopardy.wrongPenalty < 0 || form.jeopardy.wrongPenalty > 1000000)) || !Number.isInteger(form.jeopardy.manualBonusPercent ?? 100) || (form.jeopardy.manualBonusPercent ?? 100) < 100 || (form.jeopardy.manualBonusPercent ?? 100) > 1000)) { if (close) error.value = 'Проверьте время, штраф и коэффициент ответа.'; return }
   if (numeric.some(value => !Number.isInteger(value) || value < 0 || value > 1000000) || (form.quiz && (form.quiz.seconds < 1 || form.quiz.seconds > 3600)) || (form.market && (form.market.seconds < 1 || form.market.seconds > 3600 || form.market.minBet > form.market.maxBet))) { if (close) error.value = 'Проверьте время и диапазон ставок или баллов.'; return }
   if (await save({ ...game.value, stages: game.value.stages.map(stage => stage.id === form.id ? form : stage) })) {
     const saved = serverGame.value?.stages.find(stage => stage.id === form.id)
@@ -543,14 +556,16 @@ function drop(id: string, event: DragEvent) {
                 <select class="editor-control ml-2" :value="stage.deckId ?? ''" :disabled="stageDirty || loadingCollections || !!collectionsError" @change="changeCollection(stage.id, $event)">
                   <option value="" disabled>Выберите коллекцию</option>
                   <option v-if="stage.deckId && !collectionsById.has(stage.deckId)" :value="stage.deckId">Текущая коллекция</option>
-                  <option v-for="deck in collections" :key="deck.id" :value="deck.id">{{ deck.title }}</option>
+                  <option v-for="deck in collections.filter(item => item.type === 'QUIZ')" :key="deck.id" :value="deck.id">{{ deck.title }}</option>
                 </select>
               </label>
               <form class="grid gap-3 sm:grid-cols-2" @submit.prevent="saveStageSettings()">
                 <template v-if="stageForm.jeopardy">
                   <div class="sm:col-span-2 space-y-3">
-                    <p class="text-sm text-muted">Добавьте категории из коллекций викторины и укажите стоимость каждой карточки. Ведущий выбирает вопрос, а право ответа получает первый нажавший «Готов».</p>
+                    <p class="text-sm text-muted">Добавьте категории из игровых коллекций и укажите стоимость каждой карточки. Ведущий выбирает вопрос, а право ответа получает первый нажавший «Готов».</p>
                     <label class="block">Время приёма готовности, сек.<input v-model.number="stageForm.jeopardy.seconds" type="number" min="1" max="3600" required class="settings-input"></label>
+                    <label class="block">Способ ответа<select v-model="stageForm.jeopardy.answerMode" class="settings-input"><option value="MANUAL">Устно, оценка ведущего</option><option value="CHOICE">Выбор варианта на устройстве</option></select></label>
+                    <label v-if="stageForm.jeopardy.answerMode !== 'CHOICE'" class="block">Начисление за устный ответ, % от стоимости<input v-model.number="stageForm.jeopardy.manualBonusPercent" type="number" min="100" max="1000" required class="settings-input"></label>
                     <label class="flex min-h-11 items-center gap-2"><input type="checkbox" :checked="stageForm.jeopardy.wrongPenalty === null" @change="stageForm.jeopardy.wrongPenalty = ($event.target as HTMLInputElement).checked ? null : 0"> Штраф равен стоимости вопроса</label>
                     <label v-if="stageForm.jeopardy.wrongPenalty !== null" class="block">Фиксированный штраф за неверный ответ<input v-model.number="stageForm.jeopardy.wrongPenalty" type="number" min="0" max="1000000" required class="settings-input"></label>
                     <p class="text-sm text-muted">Ноль отключает штраф.</p>
@@ -609,12 +624,12 @@ function drop(id: string, event: DragEvent) {
                 <p class="text-sm text-danger" role="alert">{{ collectionsError }}</p>
                 <button type="button" class="editor-control" @click="loadCollections">Повторить</button>
               </div>
-              <p v-else-if="!availableCollections.length" class="text-sm text-muted">{{ collections.length ? 'Все коллекции для викторины уже добавлены.' : 'У вас пока нет коллекций типа «Игра».' }}</p>
-              <ul v-else class="space-y-2" aria-label="Коллекции для викторины">
+              <p v-else-if="!availableCollections.length" class="text-sm text-muted">{{ collections.length ? 'Все доступные коллекции уже добавлены.' : 'У вас пока нет игровых коллекций.' }}</p>
+              <ul v-else class="space-y-2" aria-label="Игровые коллекции">
                 <li v-for="deck in availableCollections" :key="deck.id">
-                  <button type="button" class="editor-control w-full justify-start text-left" @click="addCollection(deck.id)">
+                  <button type="button" class="editor-control w-full justify-start text-left" :disabled="pending || categoryLoading" @click="addCollection(deck.id)">
                     <AppIcon name="plus" :size="14" class="shrink-0" />
-                    <span class="min-w-0 break-words">{{ deck.title }}</span>
+                    <span class="min-w-0 break-words">{{ deck.title }} · {{ deck.type === 'JEOPARDY' ? 'Своя игра' : 'Викторина' }}</span>
                   </button>
                 </li>
               </ul>
