@@ -102,6 +102,8 @@ class RegistrationPostgresTest {
                 .schemas("legacy")
                 .baselineOnMigrate(true)
                 .baselineVersion("1")
+                // This test checks the legacy V2–V4 transition; later migrations recreate game sessions.
+                .target("4")
                 .load();
 
             assertThat(flyway.migrate().migrationsExecuted).isEqualTo(3);

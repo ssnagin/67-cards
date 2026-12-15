@@ -59,6 +59,7 @@ class LobbyPostgresTest {
     private GameService games;
     private LobbyService lobbies;
     private PlayService play;
+    private JeopardyBuzzer buzzer;
     private long owner;
     private long other;
 
@@ -110,6 +111,7 @@ class LobbyPostgresTest {
         lobbies = transactional(new LobbyService(db, new SecretKeySpec(randomBytes(), "HmacSHA256"), games),
             LobbyService.class, transaction);
         play = transactional(new PlayService(db, new JsonMapper()), PlayService.class, transaction);
+        buzzer = transactional(new JeopardyBuzzer(db), JeopardyBuzzer.class, transaction);
     }
 
     @AfterEach
@@ -264,6 +266,250 @@ class LobbyPostgresTest {
         assertThat(replacement.id()).isNotEqualTo(old.id());
         assertThat(lobbies.host(old.id(), owner).status()).isEqualTo(LobbyModels.Status.CLOSED);
         assertThat(lobbies.active(owner)).hasSize(1);
+    }
+
+    @Test
+    void manualAdjustmentsAreAuditedAndIdempotent() {
+        var lobby = openPublishedRoom();
+        var guest = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        play.start(lobby.id(), owner);
+        UUID command = UUID.randomUUID();
+        play.adjust(lobby.id(), owner, command, guest.playerId(), 75, "  Исправление  ");
+        play.adjust(lobby.id(), owner, command, guest.playerId(), 75, "Исправление");
+        assertThat(play.guestView(lobby.id(), guest.token()).scores()).singleElement().satisfies(score -> assertThat(score.balance()).isEqualTo(75));
+        assertThat(play.adjustments(lobby.id(), owner)).singleElement().satisfies(entry -> {
+            assertThat(entry.authorId()).isEqualTo(owner);
+            assertThat(entry.reason()).isEqualTo("Исправление");
+        });
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.adjust(lobby.id(), owner, command, guest.playerId(), 76, "Исправление"));
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.adjust(lobby.id(), other, UUID.randomUUID(), guest.playerId(), 1, "Ошибка"));
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.adjust(lobby.id(), owner, UUID.randomUUID(), guest.playerId(), 0, "Ошибка"));
+        play.adjust(lobby.id(), owner, UUID.randomUUID(), guest.playerId(), -10, "Возврат");
+        assertThat(play.adjustments(lobby.id(), owner)).hasSize(2);
+    }
+
+    @Test
+    void concurrentRetriesOfAdjustmentApplyOnce() throws Exception {
+        var lobby = openPublishedRoom();
+        var guest = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        play.start(lobby.id(), owner);
+        UUID command = UUID.randomUUID();
+        var gate = new CyclicBarrier(2);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> { gate.await(10, TimeUnit.SECONDS); return play.adjust(lobby.id(), owner, command, guest.playerId(), 42, "Коррекция"); });
+            var second = executor.submit(() -> { gate.await(10, TimeUnit.SECONDS); return play.adjust(lobby.id(), owner, command, guest.playerId(), 42, "Коррекция"); });
+            first.get(10, TimeUnit.SECONDS);
+            second.get(10, TimeUnit.SECONDS);
+        }
+        assertThat(play.adjustments(lobby.id(), owner)).hasSize(1);
+        assertThat(play.guestView(lobby.id(), guest.token()).scores()).singleElement().satisfies(score -> assertThat(score.balance()).isEqualTo(42));
+    }
+
+    @Test
+    void jeopardyBoardEnforcesCategoryAndQuestionOwnership() {
+        var lobby = openPublishedRoom();
+        UUID version = db.queryForObject("SELECT event_version_id FROM game_sessions WHERE id=?", UUID.class, lobby.id());
+        UUID stage = db.queryForObject("SELECT id FROM event_version_stages WHERE version_id=?", UUID.class, version);
+        UUID question = db.queryForObject("SELECT id FROM event_version_questions WHERE stage_id=?", UUID.class, stage);
+        UUID category = UUID.randomUUID();
+        db.update("INSERT INTO event_version_jeopardy_categories(id, stage_id, position, title) VALUES (?, ?, 0, ?)", category, stage, "Астрономия");
+        db.update("INSERT INTO event_version_jeopardy_questions(stage_id, category_id, question_id, points) VALUES (?, ?, ?, 500)", stage, category, question);
+        assertThatExceptionOfType(org.springframework.dao.DataIntegrityViolationException.class).isThrownBy(() ->
+            db.update("INSERT INTO event_version_jeopardy_categories(id, stage_id, position, title) VALUES (?, ?, 0, ?)", UUID.randomUUID(), stage, "Другая категория"));
+        UUID otherStage = UUID.randomUUID();
+        UUID otherQuestion = UUID.randomUUID();
+        db.update("INSERT INTO event_version_stages(id, version_id, position, title, type, seconds, points) VALUES (?, ?, 1, 'Другой', 'JEOPARDY', 30, 0)", otherStage, version);
+        db.update("INSERT INTO event_version_questions(id, stage_id, position, question, answer) VALUES (?, ?, 0, '[]'::jsonb, '[]'::jsonb)", otherQuestion, otherStage);
+        assertThatExceptionOfType(org.springframework.dao.DataIntegrityViolationException.class).isThrownBy(() ->
+            db.update("INSERT INTO event_version_jeopardy_questions(stage_id, category_id, question_id, points) VALUES (?, ?, ?, 100)", otherStage, category, otherQuestion));
+    }
+
+    @Test
+    void jeopardyRoundChoosesBuzzesAndScoresOnce() {
+        var lobby = openPublishedRoom();
+        var guest = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        UUID version = db.queryForObject("SELECT event_version_id FROM game_sessions WHERE id=?", UUID.class, lobby.id());
+        UUID stage = db.queryForObject("SELECT id FROM event_version_stages WHERE version_id=?", UUID.class, version);
+        UUID question = db.queryForObject("SELECT id FROM event_version_questions WHERE stage_id=?", UUID.class, stage);
+        UUID category = UUID.randomUUID();
+        db.update("UPDATE event_version_stages SET type='JEOPARDY' WHERE id=?", stage);
+        db.update("INSERT INTO event_version_jeopardy_categories(id, stage_id, position, title) VALUES (?, ?, 0, 'Космос')", category, stage);
+        db.update("INSERT INTO event_version_jeopardy_questions(stage_id, category_id, question_id, points) VALUES (?, ?, ?, 500)", stage, category, question);
+        UUID secondQuestion = UUID.randomUUID();
+        db.update("INSERT INTO event_version_questions(id,stage_id,position,question,answer) SELECT ?, stage_id, 1, question, answer FROM event_version_questions WHERE id=?", secondQuestion, question);
+        db.update("INSERT INTO event_version_jeopardy_questions(stage_id, category_id, question_id, points) VALUES (?, ?, ?, 300)", stage, category, secondQuestion);
+        var board = play.start(lobby.id(), owner);
+        assertThat(board.phase()).isEqualTo("BOARD");
+        assertThat(play.jeopardyGuest(lobby.id(), guest.token()).answer()).isNull();
+        play.selectJeopardy(lobby.id(), owner, board.roundId(), question);
+        makeRoundReady(lobby.id(), board.roundId());
+        assertThat(play.jeopardyGuest(lobby.id(), guest.token()).answer()).isNull();
+        assertThat(play.jeopardyHost(lobby.id(), owner).answer()).isNotNull();
+        assertThat(play.jeopardyHost(lobby.id(), owner).correctOption()).isEqualTo(1);
+        assertThat(play.jeopardyGuest(lobby.id(), guest.token()).correctOption()).isNull();
+        assertThat(play.jeopardyGuest(lobby.id(), guest.token()).answer()).isNull();
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.answer(lobby.id(), guest.token(), board.roundId(), 1));
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.bet(lobby.id(), guest.token(), board.roundId(), 0, 1, 0));
+        assertThat(play.readyJeopardy(lobby.id(), guest.token(), board.roundId()).position()).isEqualTo(1);
+        var result = play.judgeJeopardy(lobby.id(), owner, board.roundId(), true);
+        assertThat(result.phase()).isEqualTo("RESULT");
+        assertThat(play.jeopardyGuest(lobby.id(), guest.token()).answer()).isNotNull();
+        play.judgeJeopardy(lobby.id(), owner, board.roundId(), true);
+        assertThat(result.scores()).singleElement().satisfies(score -> assertThat(score.balance()).isEqualTo(500));
+        var next = play.next(lobby.id(), owner, board.roundId());
+        assertThat(next.phase()).isEqualTo("BOARD");
+        play.selectJeopardy(lobby.id(), owner, next.roundId(), secondQuestion);
+        makeRoundReady(lobby.id(), next.roundId());
+        play.closeRound(lobby.id(), owner, next.roundId());
+        assertThat(play.judgeJeopardy(lobby.id(), owner, next.roundId(), false).scores()).singleElement().satisfies(score -> assertThat(score.balance()).isEqualTo(500));
+        assertThat(play.next(lobby.id(), owner, next.roundId()).status()).isEqualTo("FINISHED");
+    }
+
+    @Test
+    void closedJeopardyHostReadDoesNotAdvanceTheRound() {
+        var lobby = openPublishedRoom();
+        lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        var round = play.start(lobby.id(), owner);
+        db.update("UPDATE event_version_stages SET type='JEOPARDY' WHERE id=(SELECT stage_id FROM game_rounds WHERE id=?)", round.roundId());
+        lobbies.close(lobby.id(), owner);
+        db.update("UPDATE game_rounds SET opened_at=clock_timestamp()-interval '31 seconds', deadline=clock_timestamp()-interval '1 second' WHERE id=?", round.roundId());
+        assertThat(play.jeopardyHost(lobby.id(), owner).phase()).isEqualTo("PREPARING");
+        assertThat(db.queryForObject("SELECT phase FROM game_rounds WHERE id=?", String.class, round.roundId())).isEqualTo("PREPARING");
+    }
+
+    @Test
+    void jeopardyUsesPublishedTimeAndWrongAnswerPenalty() {
+        var lobby = openPublishedRoom();
+        var guest = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        UUID version = db.queryForObject("SELECT event_version_id FROM game_sessions WHERE id=?", UUID.class, lobby.id());
+        UUID stage = db.queryForObject("SELECT id FROM event_version_stages WHERE version_id=?", UUID.class, version);
+        UUID question = db.queryForObject("SELECT id FROM event_version_questions WHERE stage_id=?", UUID.class, stage);
+        UUID category = UUID.randomUUID();
+        db.update("UPDATE event_version_stages SET type='JEOPARDY', seconds=17 WHERE id=?", stage);
+        db.update("INSERT INTO event_version_jeopardy_settings(stage_id, wrong_penalty) VALUES (?, 35)", stage);
+        db.update("INSERT INTO event_version_jeopardy_categories(id, stage_id, position, title) VALUES (?, ?, 0, 'Космос')", category, stage);
+        db.update("INSERT INTO event_version_jeopardy_questions(stage_id, category_id, question_id, points) VALUES (?, ?, ?, 500)", stage, category, question);
+        UUID secondQuestion = UUID.randomUUID();
+        db.update("INSERT INTO event_version_questions(id,stage_id,position,question,answer) SELECT ?, stage_id, 1, question, answer FROM event_version_questions WHERE id=?", secondQuestion, question);
+        db.update("INSERT INTO event_version_jeopardy_questions(stage_id, category_id, question_id, points) VALUES (?, ?, ?, 300)", stage, category, secondQuestion);
+        var board = play.start(lobby.id(), owner);
+        var selected = play.selectJeopardy(lobby.id(), owner, board.roundId(), question);
+        assertThat(java.time.Duration.between(selected.opensAt(), selected.deadline()).toSeconds()).isEqualTo(17);
+        makeRoundReady(lobby.id(), board.roundId());
+        play.readyJeopardy(lobby.id(), guest.token(), board.roundId());
+        assertThat(play.judgeJeopardy(lobby.id(), owner, board.roundId(), false).scores()).singleElement().satisfies(score -> assertThat(score.balance()).isEqualTo(-35));
+        // Exercise compatibility for older snapshots without an explicit penalty.
+        db.update("UPDATE event_version_jeopardy_settings SET wrong_penalty=NULL WHERE stage_id=?", stage);
+        var next = play.next(lobby.id(), owner, board.roundId());
+        play.selectJeopardy(lobby.id(), owner, next.roundId(), secondQuestion);
+        makeRoundReady(lobby.id(), next.roundId());
+        play.readyJeopardy(lobby.id(), guest.token(), next.roundId());
+        assertThat(play.judgeJeopardy(lobby.id(), owner, next.roundId(), false).scores()).singleElement().satisfies(score -> assertThat(score.balance()).isEqualTo(-335));
+    }
+
+    @Test
+    void rankSnapshotAndLeaderDrawAreAtomicAndRepeatable() {
+        var lobby = openPublishedRoom();
+        var request = new LobbyModels.JoinRequest(lobby.code(), "Игрок", null);
+        var first = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        var second = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        UUID version = db.queryForObject("SELECT event_version_id FROM game_sessions WHERE id=?", UUID.class, lobby.id());
+        db.update("UPDATE event_version_dynamic_balance SET enabled=true,reduction_enabled=true,lead_threshold_percent=50,reduction_faces=6 WHERE version_id=?", version);
+        var round = play.start(lobby.id(), owner);
+        play.adjust(lobby.id(), owner, UUID.randomUUID(), first.playerId(), 100, "Коррекция во время раунда");
+        makeRoundReady(lobby.id(), round.roundId());
+        assertThat(play.answer(lobby.id(), first.token(), round.roundId(), 1).leaderDraw()).isNull();
+        var result = play.answer(lobby.id(), second.token(), round.roundId(), 1);
+        assertThat(result.leaderDraw()).isNotNull().satisfies(draw -> {
+            assertThat(draw.playerId()).isEqualTo(first.playerId());
+            assertThat(draw.applied()).isTrue();
+            assertThat(draw.balanceBefore()).isEqualTo(227);
+            assertThat(draw.balanceAfter()).isEqualTo(113);
+        });
+        assertThat(result.scores()).filteredOn(score -> score.id().equals(second.playerId())).singleElement().satisfies(score -> assertThat(score.balance()).isEqualTo(127));
+        assertThat(play.answer(lobby.id(), second.token(), round.roundId(), 1).leaderDraw()).isEqualTo(result.leaderDraw());
+        assertThat(db.queryForObject("SELECT count(*) FROM game_leader_draws WHERE round_id=?", Integer.class, round.roundId())).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT count(*) FROM game_score_entries WHERE round_id=? AND kind='LEADER_DRAW'", Integer.class, round.roundId())).isEqualTo(1);
+    }
+
+    @Test
+    void leaderDrawRequiresAUniqueLeaderAboveTheThreshold() {
+        var lobby = openPublishedRoom();
+        var request = new LobbyModels.JoinRequest(lobby.code(), "Игрок", null);
+        var first = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        var second = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        UUID version = db.queryForObject("SELECT event_version_id FROM game_sessions WHERE id=?", UUID.class, lobby.id());
+        db.update("UPDATE event_version_dynamic_balance SET enabled=true,reduction_enabled=true,lead_threshold_percent=100,reduction_faces=6 WHERE version_id=?", version);
+        var round = play.start(lobby.id(), owner);
+        play.adjust(lobby.id(), owner, UUID.randomUUID(), first.playerId(), 200, "Проверка порога");
+        play.adjust(lobby.id(), owner, UUID.randomUUID(), second.playerId(), 100, "Проверка порога");
+        makeRoundReady(lobby.id(), round.roundId());
+        play.answer(lobby.id(), first.token(), round.roundId(), 0);
+        var result = play.answer(lobby.id(), second.token(), round.roundId(), 0);
+        assertThat(result.leaderDraw()).isNull(); // Exactly 100% is not above the configured threshold.
+        assertThat(db.queryForObject("SELECT count(*) FROM game_leader_draws WHERE round_id=?", Integer.class, round.roundId())).isZero();
+    }
+
+    @Test
+    void leaderDrawSkipsTiesAndNonpositiveSecondPlace() {
+        var lobby = openPublishedRoom();
+        var request = new LobbyModels.JoinRequest(lobby.code(), "Игрок", null);
+        var first = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        var second = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        UUID version = db.queryForObject("SELECT event_version_id FROM game_sessions WHERE id=?", UUID.class, lobby.id());
+        db.update("UPDATE event_version_dynamic_balance SET enabled=true,reduction_enabled=true,lead_threshold_percent=0,reduction_faces=6 WHERE version_id=?", version);
+        var round = play.start(lobby.id(), owner);
+        play.adjust(lobby.id(), owner, UUID.randomUUID(), first.playerId(), 100, "Проверка второго места");
+        new DynamicBalance(db).draw(lobby.id(), round.roundId());
+        assertThat(db.queryForObject("SELECT count(*) FROM game_leader_draws WHERE round_id=?", Integer.class, round.roundId())).isZero();
+        play.adjust(lobby.id(), owner, UUID.randomUUID(), second.playerId(), 100, "Проверка ничьей");
+        new DynamicBalance(db).draw(lobby.id(), round.roundId());
+        assertThat(db.queryForObject("SELECT count(*) FROM game_leader_draws WHERE round_id=?", Integer.class, round.roundId())).isZero();
+        assertThat(db.queryForObject("SELECT count(*) FROM game_score_entries WHERE round_id=? AND kind='LEADER_DRAW'", Integer.class, round.roundId())).isZero();
+    }
+
+    @Test
+    void leaderDrawCanRunWithoutRankModifiers() {
+        var lobby = openPublishedRoom();
+        var request = new LobbyModels.JoinRequest(lobby.code(), "Игрок", null);
+        var first = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        var second = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        UUID version = db.queryForObject("SELECT event_version_id FROM game_sessions WHERE id=?", UUID.class, lobby.id());
+        db.update("UPDATE event_version_dynamic_balance SET enabled=false,reduction_enabled=true,lead_threshold_percent=50,reduction_faces=6 WHERE version_id=?", version);
+        var round = play.start(lobby.id(), owner);
+        play.adjust(lobby.id(), owner, UUID.randomUUID(), first.playerId(), 200, "Проверка кубика");
+        play.adjust(lobby.id(), owner, UUID.randomUUID(), second.playerId(), 100, "Проверка кубика");
+        makeRoundReady(lobby.id(), round.roundId());
+        play.answer(lobby.id(), first.token(), round.roundId(), 0);
+        var result = play.answer(lobby.id(), second.token(), round.roundId(), 0);
+        assertThat(result.leaderDraw()).isNotNull().satisfies(draw -> {
+            assertThat(draw.applied()).isTrue();
+            assertThat(draw.balanceBefore()).isEqualTo(200);
+            assertThat(draw.balanceAfter()).isEqualTo(100);
+        });
+    }
+
+    @Test
+    void readinessPressesAreOrderedAndRetriesReturnTheSameReceipt() throws Exception {
+        var lobby = openPublishedRoom();
+        var request = new LobbyModels.JoinRequest(lobby.code(), "Игрок", null);
+        var first = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        var second = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        var round = play.start(lobby.id(), owner);
+        makeRoundReady(lobby.id(), round.roundId());
+        db.update("UPDATE event_version_stages SET type='JEOPARDY' WHERE id=(SELECT stage_id FROM game_rounds WHERE id=?)", round.roundId());
+        var gate = new CyclicBarrier(2);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var a = executor.submit(() -> { gate.await(10, TimeUnit.SECONDS); return buzzer.press(lobby.id(), first.token(), round.roundId()); });
+            var b = executor.submit(() -> { gate.await(10, TimeUnit.SECONDS); return buzzer.press(lobby.id(), second.token(), round.roundId()); });
+            var receiptA = a.get(10, TimeUnit.SECONDS);
+            var receiptB = b.get(10, TimeUnit.SECONDS);
+            assertThat(List.of(receiptA.position(), receiptB.position())).containsExactlyInAnyOrder(1, 2);
+            db.update("UPDATE game_rounds SET phase='RESULT' WHERE id=?", round.roundId());
+            assertThat(buzzer.press(lobby.id(), first.token(), round.roundId())).isEqualTo(receiptA);
+            assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> buzzer.press(lobby.id(), "bad-token", round.roundId()));
+        }
+        assertThat(db.queryForObject("SELECT count(*) FROM game_jeopardy_presses WHERE round_id=?", Integer.class, round.roundId())).isEqualTo(2);
     }
 
     @Test
@@ -424,6 +670,9 @@ class LobbyPostgresTest {
         makeRoundReady(lobby.id(), round.roundId());
         assertThat(play.guestView(lobby.id(), a.token()).image()).isEqualTo(new PlayService.ImageRef("events/" + event, imageId));
         assertThat(play.bet(lobby.id(), a.token(), round.roundId(), 0, 40, 0).availableBalance()).isEqualTo(60L);
+        // A host correction cannot invalidate a previously accepted market reservation.
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.adjust(lobby.id(), owner, UUID.randomUUID(), a.playerId(), -61, "Коррекция"));
+        assertThat(play.adjustments(lobby.id(), owner)).isEmpty();
         assertThat(play.bet(lobby.id(), a.token(), round.roundId(), 0, 0, 1).availableBalance()).isEqualTo(100L);
         play.bet(lobby.id(), a.token(), round.roundId(), 0, 40, 2);
         assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.bet(lobby.id(), a.token(), round.roundId(), 0, 0, 1));

@@ -30,12 +30,17 @@ public class GameService {
     private static final String DRAFT_ROWS = """
         SELECT e.id, e.title, e.updated_at, e.revision, e.published_version_id, e.published_revision, coalesce(gs.initial_balance, 0) AS initial_balance,
                coalesce(gs.auto_advance_enabled, false) AS auto_advance_enabled, coalesce(gs.auto_advance_delay, 10) AS auto_advance_delay,
+               coalesce(dyn.enabled, false) AS dynamic_enabled, coalesce(dyn.reduction_enabled, false) AS reduction_enabled,
+               dyn.lead_threshold_percent AS lead_threshold_percent, coalesce(dyn.reduction_faces, 1) AS reduction_faces,
+               coalesce((SELECT array_agg(r.leader_penalty ORDER BY r.position) FROM event_rank_modifiers r WHERE r.event_id=e.id), ARRAY[15,10,5]) AS leader_penalties,
+               coalesce((SELECT array_agg(r.trailing_bonus ORDER BY r.position) FROM event_rank_modifiers r WHERE r.event_id=e.id), ARRAY[50,25,15]) AS trailing_bonuses,
                s.id AS stage_id, s.type, s.title AS stage_title, s.deck_id,
                q.seconds AS q_seconds, q.points AS q_points, q.speed_bonus, q.wrong_penalty,
                m.question AS market_question, m.outcome_a, m.outcome_b, m.seconds AS market_seconds,
                m.min_bet, m.max_bet, m.allow_change, m.show_pool, m.no_winners, m.no_winners_amount, m.no_bets, m.no_bets_amount, m.image_id AS market_image_id
         FROM events e LEFT JOIN event_draft_stages s ON s.event_id = e.id
         LEFT JOIN event_game_settings gs ON gs.event_id=e.id
+        LEFT JOIN event_dynamic_balance dyn ON dyn.event_id=e.id
         LEFT JOIN event_draft_quiz_settings q ON q.event_id=s.event_id AND q.stage_id=s.id
         LEFT JOIN event_draft_market_settings m ON m.event_id=s.event_id AND m.stage_id=s.id
         WHERE e.owner_id = ?
@@ -64,7 +69,8 @@ public class GameService {
                 current = new Draft(id, rows.getString("title"), rows.getTimestamp("updated_at").toInstant(),
                     rows.getLong("revision"), new ArrayList<>(), rows.getObject("published_version_id", UUID.class),
                     rows.getObject("published_revision", Long.class), rows.getInt("initial_balance"),
-                    new GameModels.TransitionSettings(rows.getBoolean("auto_advance_enabled"), rows.getInt("auto_advance_delay")));
+                    new GameModels.TransitionSettings(rows.getBoolean("auto_advance_enabled"), rows.getInt("auto_advance_delay")),
+                    new GameModels.DynamicBalance(rows.getBoolean("dynamic_enabled"), java.util.Arrays.asList((Integer[]) rows.getArray("leader_penalties").getArray()), java.util.Arrays.asList((Integer[]) rows.getArray("trailing_bonuses").getArray()), rows.getBoolean("reduction_enabled"), rows.getObject("lead_threshold_percent", Long.class), rows.getInt("reduction_faces")));
                 drafts.add(current);
             }
             UUID stageId = rows.getObject("stage_id", UUID.class);
@@ -72,7 +78,24 @@ public class GameService {
                 String type = rows.getString("type");
                 var quiz = rows.getObject("q_seconds") == null ? null : new GameModels.QuizSettings(rows.getInt("q_seconds"), rows.getInt("q_points"), rows.getInt("speed_bonus"), rows.getInt("wrong_penalty"));
                 var market = rows.getObject("market_seconds") == null ? null : new GameModels.MarketSettings(rows.getString("market_question"), rows.getString("outcome_a"), rows.getString("outcome_b"), rows.getInt("market_seconds"), rows.getInt("min_bet"), rows.getInt("max_bet"), rows.getBoolean("allow_change"), rows.getBoolean("show_pool"), rows.getString("no_winners"), rows.getInt("no_winners_amount"), rows.getString("no_bets"), rows.getInt("no_bets_amount"), rows.getObject("market_image_id", UUID.class));
-                current.stages().add(new Stage(stageId, type, rows.getString("stage_title"), rows.getString("deck_id"), quiz, market));
+                current.stages().add(new Stage(stageId, type, rows.getString("stage_title"), rows.getString("deck_id"), quiz, market, null));
+            }
+        }
+        var ids = drafts.stream().flatMap(d -> d.stages().stream()).filter(stage -> stage.type().equals("JEOPARDY")).map(Stage::id).toList();
+        if (!ids.isEmpty()) {
+            String placeholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
+            record CategoryRow(UUID event, UUID stage, UUID id, String title, String deck) {}
+            var rowsByCategory = db.query("SELECT event_id,stage_id,id,title,deck_id FROM event_draft_jeopardy_categories WHERE stage_id IN (" + placeholders + ") ORDER BY position", (rs, row) -> new CategoryRow(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5)), ids.toArray());
+            record SettingsRow(UUID event, UUID stage, int seconds, Integer penalty) {}
+            var settings = db.query("SELECT event_id,stage_id,seconds,wrong_penalty FROM event_draft_jeopardy_settings WHERE stage_id IN (" + placeholders + ")", (rs, row) -> new SettingsRow(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getInt(3), rs.getObject(4, Integer.class)), ids.toArray());
+            record PriceRow(UUID event, UUID stage, UUID category, GameModels.JeopardyPrice price) {}
+            var prices = db.query("SELECT event_id,stage_id,category_id,source_card_id,points FROM event_draft_jeopardy_prices WHERE stage_id IN (" + placeholders + ") ORDER BY source_card_id", (rs, row) -> new PriceRow(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), new GameModels.JeopardyPrice(rs.getString(4), rs.getInt(5))), ids.toArray());
+            for (Draft draft : drafts) for (int i = 0; i < draft.stages().size(); i++) {
+                Stage stage = draft.stages().get(i);
+                if (!stage.type().equals("JEOPARDY")) continue;
+                var categories = rowsByCategory.stream().filter(c -> c.event().equals(draft.id()) && c.stage().equals(stage.id())).map(c -> new GameModels.JeopardyCategory(c.id(), c.title(), c.deck(), prices.stream().filter(p -> p.event().equals(c.event()) && p.stage().equals(c.stage()) && p.category().equals(c.id())).map(PriceRow::price).toList())).toList();
+                var config = settings.stream().filter(c -> c.event().equals(draft.id()) && c.stage().equals(stage.id())).findFirst().orElse(new SettingsRow(draft.id(), stage.id(), 30, null));
+                draft.stages().set(i, new Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), stage.quiz(), stage.market(), new GameModels.JeopardySettings(categories, config.seconds(), config.penalty())));
             }
         }
         return drafts;
@@ -81,6 +104,7 @@ public class GameService {
     @Transactional
     public Draft save(UUID id, Long owner, SaveRequest request) {
         checkStages(request.stages());
+        if (request.dynamicBalance() != null && request.dynamicBalance().reductionEnabled() && request.dynamicBalance().leadThresholdPercent() == null) throw new IllegalArgumentException("Укажите порог отрыва лидера");
 
         if (request.revision() == 0) {
             int inserted = db.update("""
@@ -90,6 +114,7 @@ public class GameService {
             if (inserted == 1) {
                 var transition = request.transition() == null ? new GameModels.TransitionSettings(false, 10) : request.transition();
                 db.update("INSERT INTO event_game_settings (event_id, initial_balance, auto_advance_enabled, auto_advance_delay) VALUES (?, ?, ?, ?)", id, request.initialBalance() == null ? 0 : request.initialBalance(), transition.enabled(), transition.delay());
+                saveDynamicBalance(id, request.dynamicBalance() == null ? GameModels.DynamicBalance.defaults() : request.dynamicBalance());
                 saveStages(id, request.stages());
                 return get(id, owner);
             }
@@ -98,9 +123,10 @@ public class GameService {
             Draft existing = db.query(DRAFT_ROWS + " AND e.id = ? ORDER BY s.position", this::readDrafts, owner, id)
                 .stream().findFirst().orElse(null);
             if (existing != null && existing.revision() == 1 && existing.title().equals(request.title())
-                && existing.stages().equals(normalizeStages(request.stages()))
+                && normalizeStages(existing.stages()).equals(normalizeStages(request.stages()))
                 && existing.initialBalance() == (request.initialBalance() == null ? 0 : request.initialBalance())
-                && (request.transition() == null || existing.transition().equals(request.transition()))) {
+                && (request.transition() == null || existing.transition().equals(request.transition()))
+                && (request.dynamicBalance() == null || existing.dynamicBalance().equals(request.dynamicBalance()))) {
                 return existing;
             }
             throw new IllegalArgumentException("Идентификатор мероприятия уже занят");
@@ -119,21 +145,48 @@ public class GameService {
             request.title(), id);
         if (request.initialBalance() != null) db.update("UPDATE event_game_settings SET initial_balance=? WHERE event_id=?", request.initialBalance(), id);
         if (request.transition() != null) db.update("UPDATE event_game_settings SET auto_advance_enabled=?, auto_advance_delay=? WHERE event_id=?", request.transition().enabled(), request.transition().delay(), id);
+        if (request.dynamicBalance() != null) saveDynamicBalance(id, request.dynamicBalance());
         db.update("DELETE FROM event_draft_stages WHERE event_id = ?", id);
         saveStages(id, retained);
         return get(id, owner);
     }
 
+    private void saveDynamicBalance(UUID event, GameModels.DynamicBalance settings) {
+        db.update("""
+            INSERT INTO event_dynamic_balance(event_id,enabled,reduction_enabled,lead_threshold_percent,reduction_faces)
+            VALUES (?,?,?,?,?) ON CONFLICT(event_id) DO UPDATE SET enabled=excluded.enabled,
+            reduction_enabled=excluded.reduction_enabled, lead_threshold_percent=excluded.lead_threshold_percent, reduction_faces=excluded.reduction_faces
+            """, event, settings.enabled(), settings.reductionEnabled(), settings.leadThresholdPercent(), settings.reductionFaces());
+        for (int i = 0; i < 3; i++) db.update("""
+            INSERT INTO event_rank_modifiers(event_id,position,leader_penalty,trailing_bonus) VALUES (?,?,?,?)
+            ON CONFLICT(event_id,position) DO UPDATE SET leader_penalty=excluded.leader_penalty,trailing_bonus=excluded.trailing_bonus
+            """, event, i + 1, settings.leaderPenalties().get(i), settings.trailingBonuses().get(i));
+    }
+
     private List<Stage> normalizeStages(List<Stage> stages) {
-        return stages.stream().map(stage -> stage.type().equals("QUIZ") && stage.quiz() == null
-            ? new Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), new GameModels.QuizSettings(30, 100, 0, 0), null)
-            : stage).toList();
+        return stages.stream().map(stage -> {
+            if (stage.type().equals("QUIZ") && stage.quiz() == null) return new Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), new GameModels.QuizSettings(30, 100, 0, 0), null);
+            if (stage.type().equals("JEOPARDY") && stage.jeopardy() != null) {
+                var categories = stage.jeopardy().categories().stream().map(c -> new GameModels.JeopardyCategory(c.id(), c.title(), c.deckId(), c.prices().stream().sorted(java.util.Comparator.comparing(GameModels.JeopardyPrice::cardId)).toList())).toList();
+                return new Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), null, null, new GameModels.JeopardySettings(categories, stage.jeopardy().seconds(), stage.jeopardy().wrongPenalty()));
+            }
+            return stage;
+        }).toList();
     }
 
     private void checkStages(List<Stage> stages) {
         var ids = new HashSet<UUID>();
         for (Stage stage : stages) {
-            if (!List.of("QUIZ", "MARKET").contains(stage.type())) throw new IllegalArgumentException("Неизвестный тип этапа");
+            if (!List.of("QUIZ", "MARKET", "JEOPARDY").contains(stage.type())) throw new IllegalArgumentException("Неизвестный тип этапа");
+            if (stage.type().equals("JEOPARDY")) {
+                if (stage.jeopardy() == null || stage.jeopardy().categories() == null) throw new IllegalArgumentException("Проверьте категории");
+                var categoryIds = new HashSet<UUID>();
+                for (var category : stage.jeopardy().categories()) {
+                    if (!categoryIds.add(category.id())) throw new IllegalArgumentException("Категория повторяется");
+                    var cardIds = new HashSet<String>();
+                    for (var price : category.prices()) if (!cardIds.add(price.cardId())) throw new IllegalArgumentException("Карточка повторяется в категории");
+                }
+            }
             if (stage.type().equals("MARKET")) {
                 var m = stage.market();
                 if (m == null || m.question() == null || m.outcomeA() == null || m.outcomeB() == null || m.minBet() > m.maxBet()
@@ -156,6 +209,13 @@ public class GameService {
             if (stage.type().equals("QUIZ")) {
                 var q = stage.quiz() == null ? new GameModels.QuizSettings(30, 100, 0, 0) : stage.quiz();
                 db.update("INSERT INTO event_draft_quiz_settings VALUES (?, ?, ?, ?, ?, ?)", id, stage.id(), q.seconds(), q.points(), q.speedBonus(), q.wrongPenalty());
+            } else if (stage.type().equals("JEOPARDY")) {
+                db.update("INSERT INTO event_draft_jeopardy_settings(event_id,stage_id,seconds,wrong_penalty) VALUES (?,?,?,?)", id, stage.id(), stage.jeopardy().seconds(), stage.jeopardy().wrongPenalty());
+                int categoryPosition = 0;
+                for (var c : stage.jeopardy().categories()) {
+                    db.update("INSERT INTO event_draft_jeopardy_categories(event_id,stage_id,id,position,title,deck_id) VALUES (?,?,?,?,?,?)", id, stage.id(), c.id(), categoryPosition++, c.title(), c.deckId());
+                    for (var price : c.prices()) db.update("INSERT INTO event_draft_jeopardy_prices VALUES (?,?,?,?,?)", id, stage.id(), c.id(), price.cardId(), price.points());
+                }
             } else {
                 var m = stage.market();
                 db.update("INSERT INTO event_draft_market_settings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", id, stage.id(), m.question(), m.outcomeA(), m.outcomeB(), m.seconds(), m.minBet(), m.maxBet(), m.allowChange(), m.showPool(), m.noWinners(), m.noWinnersAmount(), m.noBets(), m.noBetsAmount(), m.imageId());
@@ -192,6 +252,9 @@ public class GameService {
         db.update("INSERT INTO event_versions (id, event_id, revision, title, created_at) VALUES (?, ?, ?, ?, now())",
             version, id, revision, draft.title());
         db.update("INSERT INTO event_version_game_settings (version_id, initial_balance, auto_advance_enabled, auto_advance_delay) VALUES (?, ?, ?, ?)", version, draft.initialBalance(), draft.transition().enabled(), draft.transition().delay());
+        var dynamic = draft.dynamicBalance();
+        db.update("INSERT INTO event_version_dynamic_balance(version_id,enabled,reduction_enabled,lead_threshold_percent,reduction_faces) VALUES (?,?,?,?,?)", version, dynamic.enabled(), dynamic.reductionEnabled(), dynamic.leadThresholdPercent(), dynamic.reductionFaces());
+        for (int i = 0; i < 3; i++) db.update("INSERT INTO event_version_rank_modifiers(version_id,position,leader_penalty,trailing_bonus) VALUES (?,?,?,?)", version, i + 1, dynamic.leaderPenalties().get(i), dynamic.trailingBonuses().get(i));
         for (int position = 0; position < draft.stages().size(); position++) {
             publishStage(version, position, draft.stages().get(position), owner);
         }
@@ -201,6 +264,7 @@ public class GameService {
 
     private void publishStage(UUID version, int position, Stage stage, Long owner) {
         String context = "Этап «" + stage.title() + "»";
+        if (stage.type().equals("JEOPARDY")) { publishJeopardy(version, position, stage, owner); return; }
         if (stage.type().equals("MARKET")) {
             var m = stage.market();
             if (m.question().isBlank() || m.outcomeA().isBlank() || m.outcomeB().isBlank() || m.outcomeA().strip().equalsIgnoreCase(m.outcomeB().strip())) throw new IllegalArgumentException(context + ". Заполните событие и два разных исхода");
@@ -237,7 +301,7 @@ public class GameService {
         }
     }
 
-    private void publishQuestion(UUID stage, int position, Card card, String deck) {
+    private UUID publishQuestion(UUID stage, int position, Card card, String deck) {
         String context = "Коллекция «" + deck + "», карточка " + (position + 1) + ". ";
         QuizQuestion snapshot = QuizQuestion.from(card, json, context);
         UUID questionId = UUID.randomUUID();
@@ -250,6 +314,35 @@ public class GameService {
             var option = snapshot.options().get(index);
             db.update("INSERT INTO event_version_options (question_id, position, text, correct) VALUES (?, ?, ?, ?)",
                 questionId, index, option.text(), option.correct());
+        }
+        return questionId;
+    }
+
+    private void publishJeopardy(UUID version, int position, Stage stage, Long owner) {
+        if (stage.jeopardy().categories().isEmpty()) throw new IllegalArgumentException("Добавьте категории для «Своей игры»");
+        UUID stageId = UUID.randomUUID();
+        db.update("INSERT INTO event_version_stages(id,version_id,position,title,type,seconds,points) VALUES (?,?,?,?, 'JEOPARDY',?,0)", stageId, version, position, stage.title(), stage.jeopardy().seconds());
+        db.update("INSERT INTO event_version_jeopardy_settings(stage_id,wrong_penalty) VALUES (?,?)", stageId, stage.jeopardy().wrongPenalty());
+        int categoryPosition = 0;
+        int questionPosition = 0;
+        for (var category : stage.jeopardy().categories()) {
+            Deck deck;
+            List<Card> source;
+            try {
+                deck = access.getDeckForRead(category.deckId(), owner);
+                if (deck.getType() != DeckType.QUIZ) throw new IllegalArgumentException("Выберите коллекцию викторины");
+                source = cards.list(category.deckId(), owner);
+            } catch (NotFoundException | AccessDeniedException ex) { throw new IllegalArgumentException("Коллекция категории недоступна"); }
+            if (source.isEmpty() || source.size() != category.prices().size()) throw new IllegalArgumentException("Укажите стоимость каждой карточки категории");
+            UUID categoryId = UUID.randomUUID();
+            db.update("INSERT INTO event_version_jeopardy_categories(id,stage_id,position,title) VALUES (?,?,?,?)", categoryId, stageId, categoryPosition++, category.title());
+            var prices = category.prices().stream().collect(java.util.stream.Collectors.toMap(GameModels.JeopardyPrice::cardId, java.util.function.Function.identity()));
+            for (Card card : source) {
+                var price = prices.get(card.getId());
+                if (price == null) throw new IllegalArgumentException("Укажите стоимость каждой карточки категории");
+                UUID question = publishQuestion(stageId, questionPosition++, card, deck.getTitle());
+                db.update("INSERT INTO event_version_jeopardy_questions(stage_id,category_id,question_id,points) VALUES (?,?,?,?)", stageId, categoryId, question, price.points());
+            }
         }
     }
 }

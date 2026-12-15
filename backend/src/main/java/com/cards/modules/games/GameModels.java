@@ -29,21 +29,40 @@ public final class GameModels {
             this(question, outcomeA, outcomeB, seconds, minBet, maxBet, allowChange, showPool, noWinners, noWinnersAmount, noBets, noBetsAmount, null);
         }
     }
+    public record JeopardyPrice(@NotBlank String cardId, @Min(1) @Max(1000000) int points) {}
+    public record JeopardyCategory(@NotNull UUID id, @NotBlank @Size(max=200) String title, @NotBlank String deckId, @NotNull List<@NotNull @Valid JeopardyPrice> prices) {}
+    public record JeopardySettings(@NotNull List<@NotNull @Valid JeopardyCategory> categories,
+                                   @Min(1) @Max(3600) Integer seconds,
+                                   @Min(0) @Max(1000000) Integer wrongPenalty) {
+        public JeopardySettings { if (seconds == null) seconds = 30; }
+        public JeopardySettings(List<JeopardyCategory> categories) { this(categories, 30, null); }
+    }
     public record Stage(@NotNull UUID id, @NotBlank String type, @NotBlank @Size(max = 200) String title, String deckId,
-                        @Valid QuizSettings quiz, @Valid MarketSettings market) {
+                        @Valid QuizSettings quiz, @Valid MarketSettings market, @Valid JeopardySettings jeopardy) {
+        public Stage(UUID id, String type, String title, String deckId, QuizSettings quiz, MarketSettings market) { this(id, type, title, deckId, quiz, market, null); }
         public Stage(UUID id, String type, String title, String deckId) { this(id, type, title, deckId, null, null); }
+    }
+
+    /** Percentages are ordered by rank: best first and worst first respectively. */
+    public record DynamicBalance(boolean enabled,
+                                 @NotNull @Size(min=3,max=3) List<@NotNull @Min(0) @Max(100) Integer> leaderPenalties,
+                                 @NotNull @Size(min=3,max=3) List<@NotNull @Min(0) @Max(100) Integer> trailingBonuses,
+                                 boolean reductionEnabled, @Min(0) @Max(1000000000) Long leadThresholdPercent,
+                                 @Min(1) @Max(6) int reductionFaces) {
+        public static DynamicBalance defaults() { return new DynamicBalance(false, List.of(15,10,5), List.of(50,25,15), false, null, 1); }
     }
 
     public record TransitionSettings(boolean enabled, @Min(3) @Max(120) int delay) {}
     public record SaveRequest(@NotBlank @Size(max = 200) String title, @NotNull @PositiveOrZero Long revision,
                               @NotNull List<@NotNull @Valid Stage> stages, @Min(0) @Max(1000000) Integer initialBalance,
-                              @Valid TransitionSettings transition) {
-        public SaveRequest(String title, Long revision, List<Stage> stages) { this(title, revision, stages, null, null); }
-        public SaveRequest(String title, Long revision, List<Stage> stages, Integer initialBalance) { this(title, revision, stages, initialBalance, null); }
+                              @Valid TransitionSettings transition, @Valid DynamicBalance dynamicBalance) {
+        public SaveRequest(String title, Long revision, List<Stage> stages) { this(title, revision, stages, null, null, null); }
+        public SaveRequest(String title, Long revision, List<Stage> stages, Integer initialBalance) { this(title, revision, stages, initialBalance, null, null); }
+        public SaveRequest(String title, Long revision, List<Stage> stages, Integer initialBalance, TransitionSettings transition) { this(title, revision, stages, initialBalance, transition, null); }
     }
 
     public record PublishRequest(@Positive long revision) {}
 
     public record Draft(UUID id, String title, Instant updatedAt, long revision, List<Stage> stages,
-                        UUID publishedVersionId, Long publishedRevision, int initialBalance, TransitionSettings transition) {}
+                        UUID publishedVersionId, Long publishedRevision, int initialBalance, TransitionSettings transition, DynamicBalance dynamicBalance) {}
 }

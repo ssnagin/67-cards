@@ -213,6 +213,62 @@ class GameConstructorPostgresTest {
     }
 
     @Test
+    void dynamicBalanceSettingsPersistAndPublishedVersionDoesNotChange() throws Exception {
+        provideCards("astronomy", List.of(quizCard()));
+        UUID event = UUID.randomUUID();
+        var missingThreshold = new GameModels.DynamicBalance(true, List.of(15, 10, 5), List.of(50, 25, 15), true, null, 2);
+        assertThat(save(UUID.randomUUID(), new GameModels.SaveRequest("Ошибка", 0L, List.of(), 0, null, missingThreshold)).getResponse().getStatus()).isBetween(400, 499);
+        var dynamic = new GameModels.DynamicBalance(true, List.of(15, 10, 5), List.of(50, 25, 15), true, 80L, 2);
+        var stages = List.of(stage("Астрономия", "astronomy"));
+        assertThat(save(event, new GameModels.SaveRequest("Игра", 0L, stages, 0, null, dynamic)).getResponse().getStatus()).isEqualTo(200);
+        mvc.perform(get("/api/events/{id}", event)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.dynamicBalance.enabled").value(true)).andExpect(jsonPath("$.dynamicBalance.leadThresholdPercent").value(80))
+            .andExpect(jsonPath("$.dynamicBalance.leaderPenalties[0]").value(15));
+        publishedVersion(event, 1);
+        assertThat(db.queryForObject("SELECT lead_threshold_percent FROM event_version_dynamic_balance", Long.class)).isEqualTo(80);
+        assertThat(db.queryForObject("SELECT trailing_bonus FROM event_version_rank_modifiers WHERE position=1", Integer.class)).isEqualTo(50);
+        // An older client omitting dynamicBalance must preserve existing settings.
+        assertThat(save(event, new GameModels.SaveRequest("Игра", 1L, stages)).getResponse().getStatus()).isEqualTo(200);
+        mvc.perform(get("/api/events/{id}", event)).andExpect(jsonPath("$.dynamicBalance.enabled").value(true));
+        var changed = new GameModels.DynamicBalance(false, List.of(1,2,3), List.of(4,5,6), false, 1L, 1);
+        assertThat(save(event, new GameModels.SaveRequest("Игра", 2L, stages, null, null, changed)).getResponse().getStatus()).isEqualTo(200);
+        assertThat(db.queryForObject("SELECT lead_threshold_percent FROM event_version_dynamic_balance", Long.class)).isEqualTo(80);
+        assertThat(db.queryForObject("SELECT enabled FROM event_version_dynamic_balance", Boolean.class)).isTrue();
+    }
+
+    @Test
+    void jeopardyConstructorCopiesCategoriesAndRollsBackInvalidPublication() throws Exception {
+        var card = quizCard(); card.setId("card-a");
+        provideCards("astronomy", List.of(card));
+        UUID event = UUID.randomUUID();
+        var category = new GameModels.JeopardyCategory(UUID.randomUUID(), "Космос", "astronomy", List.of(new GameModels.JeopardyPrice("card-a", 500)));
+        var stage = new GameModels.Stage(UUID.randomUUID(), "JEOPARDY", "Своя игра", null, null, null, new GameModels.JeopardySettings(List.of(category), 45, 0));
+        var request = new GameModels.SaveRequest("Игра", 0L, List.of(stage));
+        assertThat(save(event, request).getResponse().getStatus()).isEqualTo(200);
+        assertThat(save(event, request).getResponse().getStatus()).isEqualTo(200);
+        var duplicate = new GameModels.JeopardyCategory(category.id(), category.title(), category.deckId(), List.of(category.prices().getFirst(), category.prices().getFirst()));
+        var invalidStage = new GameModels.Stage(stage.id(), stage.type(), stage.title(), null, null, null, new GameModels.JeopardySettings(List.of(duplicate)));
+        assertThat(save(UUID.randomUUID(), new GameModels.SaveRequest("Ошибка", 0L, List.of(invalidStage))).getResponse().getStatus()).isBetween(400, 499);
+        var duplicateStage = new GameModels.Stage(stage.id(), stage.type(), stage.title(), null, null, null, new GameModels.JeopardySettings(List.of(category, category)));
+        assertThat(save(UUID.randomUUID(), new GameModels.SaveRequest("Ошибка", 0L, List.of(duplicateStage))).getResponse().getStatus()).isBetween(400, 499);
+        mvc.perform(get("/api/events/{id}", event)).andExpect(status().isOk()).andExpect(jsonPath("$.stages[0].jeopardy.categories[0].prices[0].points").value(500))
+            .andExpect(jsonPath("$.stages[0].jeopardy.seconds").value(45)).andExpect(jsonPath("$.stages[0].jeopardy.wrongPenalty").value(0));
+        publishedVersion(event, 1);
+        assertThat(db.queryForObject("SELECT points FROM event_version_jeopardy_questions", Integer.class)).isEqualTo(500);
+        assertThat(db.queryForObject("SELECT seconds FROM event_version_stages WHERE type='JEOPARDY'", Integer.class)).isEqualTo(45);
+        assertThat(db.queryForObject("SELECT wrong_penalty FROM event_version_jeopardy_settings", Integer.class)).isZero();
+        assertThat(new GameModels.JeopardySettings(List.of()).seconds()).isEqualTo(30);
+        assertThat(new GameModels.JeopardySettings(List.of()).wrongPenalty()).isNull();
+        card.setQuizOptions(List.of("Изменено", "Марс"));
+        assertThat(db.queryForList("SELECT text FROM event_version_options ORDER BY position", String.class)).containsExactly("Венера", "Марс");
+        var invalid = new GameModels.JeopardyCategory(category.id(), "Космос", "astronomy", List.of());
+        var changed = new GameModels.Stage(stage.id(), stage.type(), stage.title(), null, null, null, new GameModels.JeopardySettings(List.of(invalid)));
+        assertThat(save(event, new GameModels.SaveRequest("Игра", 1L, List.of(changed))).getResponse().getStatus()).isEqualTo(200);
+        mvc.perform(post("/api/events/{id}/publish", event).contentType(MediaType.APPLICATION_JSON).content("{\"revision\":2}")).andExpect(status().is4xxClientError());
+        assertThat(db.queryForObject("SELECT count(*) FROM event_versions", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
     void publishesIndependentQuestionAndProtectsTheAnswer() throws Exception {
         var card = quizCard();
         UUID imageId = UUID.randomUUID();

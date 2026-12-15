@@ -18,17 +18,27 @@ import org.springframework.web.bind.annotation.*;
 public class PlayController {
     private final PlayService play;
     private final CurrentUserId currentUser;
+    public record JeopardySelection(@NotNull UUID roundId, @NotNull UUID questionId) {}
+    public record JeopardyJudgement(@NotNull UUID roundId, @NotNull Boolean correct) {}
     public record Next(@NotNull UUID roundId) {}
     public record Choice(@NotNull UUID roundId, @NotNull @Min(0) Integer option) {}
     public record Bet(@NotNull UUID roundId, @NotNull @Min(0) @Max(1) Integer outcome, @NotNull @Min(0) Long amount, @NotNull @Min(0) Long expectedRevision) {}
+    public record AdjustmentRequest(@NotNull UUID commandId, @NotNull UUID playerId, @NotNull Long amount, @NotNull String reason) {}
     public record AutoAdvanceRequest(@Min(3) @Max(120) Integer seconds, @Min(3) @Max(120) Integer delay) {}
     @GetMapping("/sessions/{id}/auto-advance") public ResponseEntity<PlayService.AutoAdvance> autoAdvance(@PathVariable UUID id) { return noStore(play.autoAdvance(id, currentUser.getCurrentUserId(), null, false)); }
     @PutMapping("/sessions/{id}/auto-advance") public ResponseEntity<PlayService.AutoAdvance> autoAdvance(@PathVariable UUID id, @Valid @RequestBody AutoAdvanceRequest request) { return noStore(play.autoAdvance(id, currentUser.getCurrentUserId(), request.seconds(), request.delay(), true)); }
+    @GetMapping("/sessions/{id}/game/adjustments") public ResponseEntity<java.util.List<PlayService.Adjustment>> adjustments(@PathVariable UUID id) { return noStore(play.adjustments(id, currentUser.getCurrentUserId())); }
+    @PostMapping("/sessions/{id}/game/adjustments") public ResponseEntity<PlayService.View> adjust(@PathVariable UUID id, @Valid @RequestBody AdjustmentRequest request) { return noStore(play.adjust(id, currentUser.getCurrentUserId(), request.commandId(), request.playerId(), request.amount(), request.reason())); }
     @PostMapping("/sessions/{id}/game/start") public ResponseEntity<PlayService.View> start(@PathVariable UUID id) { return noStore(play.start(id, currentUser.getCurrentUserId())); }
     @GetMapping("/sessions/{id}/game") public ResponseEntity<PlayService.View> host(@PathVariable UUID id) { return noStore(play.hostView(id, currentUser.getCurrentUserId())); }
     @PostMapping("/sessions/{id}/game/next") public ResponseEntity<PlayService.View> next(@PathVariable UUID id, @Valid @RequestBody Next request) { return noStore(play.next(id, currentUser.getCurrentUserId(), request.roundId())); }
     @PostMapping("/sessions/{id}/game/close-round") public ResponseEntity<PlayService.View> closeRound(@PathVariable UUID id, @Valid @RequestBody Next request) { return noStore(play.closeRound(id, currentUser.getCurrentUserId(), request.roundId())); }
     @PostMapping("/sessions/{id}/game/resolve") public ResponseEntity<PlayService.View> resolve(@PathVariable UUID id, @Valid @RequestBody Choice request) { return noStore(play.resolve(id, currentUser.getCurrentUserId(), request.roundId(), request.option())); }
+    @GetMapping("/sessions/{id}/game/jeopardy") public ResponseEntity<PlayService.JeopardyState> jeopardyHost(@PathVariable UUID id) { return noStore(play.jeopardyHost(id, currentUser.getCurrentUserId())); }
+    @GetMapping("/lobby/{id}/game/jeopardy") public ResponseEntity<PlayService.JeopardyState> jeopardyGuest(@PathVariable UUID id, @RequestHeader(value="X-Player-Token", required=false) String token) { return noStore(play.jeopardyGuest(id, token)); }
+    @PostMapping("/sessions/{id}/game/jeopardy/select") public ResponseEntity<PlayService.View> jeopardySelect(@PathVariable UUID id, @Valid @RequestBody JeopardySelection request) { return noStore(play.selectJeopardy(id, currentUser.getCurrentUserId(), request.roundId(), request.questionId())); }
+    @PostMapping("/sessions/{id}/game/jeopardy/judge") public ResponseEntity<PlayService.View> jeopardyJudge(@PathVariable UUID id, @Valid @RequestBody JeopardyJudgement request) { return noStore(play.judgeJeopardy(id, currentUser.getCurrentUserId(), request.roundId(), request.correct())); }
+    @PostMapping("/lobby/{id}/game/jeopardy/ready") public ResponseEntity<JeopardyBuzzer.Receipt> jeopardyReady(@PathVariable UUID id, @RequestHeader(value="X-Player-Token", required=false) String token, @Valid @RequestBody Next request) { return noStore(play.readyJeopardy(id, token, request.roundId())); }
     @GetMapping("/lobby/{id}/game") public ResponseEntity<PlayService.View> guest(@PathVariable UUID id, @RequestHeader(value="X-Player-Token", required=false) String token) { return noStore(play.guestView(id, token)); }
     @PostMapping("/lobby/{id}/game/answer") public ResponseEntity<PlayService.View> answer(@PathVariable UUID id, @RequestHeader(value="X-Player-Token", required=false) String token, @Valid @RequestBody Choice request) { return noStore(play.answer(id, token, request.roundId(), request.option())); }
     @PostMapping("/lobby/{id}/game/bet") public ResponseEntity<PlayService.View> bet(@PathVariable UUID id, @RequestHeader(value="X-Player-Token", required=false) String token, @Valid @RequestBody Bet request) { return noStore(play.bet(id, token, request.roundId(), request.outcome(), request.amount(), request.expectedRevision())); }

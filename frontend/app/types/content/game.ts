@@ -3,9 +3,12 @@ export type GameStage = {
   type: string
   title: string
   deckId?: string | null
+  jeopardy?: { seconds: number; wrongPenalty: number | null; categories: { id: string; title: string; deckId: string; prices: { cardId: string; points: number }[] }[] } | null
   quiz?: { seconds: number; points: number; speedBonus: number; wrongPenalty: number } | null
   market?: { question: string; outcomeA: string; outcomeB: string; seconds: number; minBet: number; maxBet: number; allowChange: boolean; showPool: boolean; noWinners: 'NONE' | 'RETURN' | 'REWARD' | 'PENALTY'; noWinnersAmount: number; noBets: 'NONE' | 'REWARD' | 'PENALTY'; noBetsAmount: number; imageId?: string | null } | null
 }
+
+export type DynamicBalance = { enabled: boolean; leaderPenalties: number[]; trailingBonuses: number[]; reductionEnabled: boolean; leadThresholdPercent: number | null; reductionFaces: number }
 
 export type GameDraft = {
   id: string
@@ -13,11 +16,12 @@ export type GameDraft = {
   updatedAt: string
   revision: number
   initialBalance: number
+  dynamicBalance: DynamicBalance
   transition: { enabled: boolean; delay: number }
   stages: GameStage[]
   publishedVersionId: string | null
   publishedRevision: number | null
 }
 
-export type SaveGame = Pick<GameDraft, 'title' | 'revision' | 'stages'> & { initialBalance?: number; transition?: GameDraft['transition'] }
+export type SaveGame = Pick<GameDraft, 'title' | 'revision' | 'stages'> & { initialBalance?: number; transition?: GameDraft['transition']; dynamicBalance?: DynamicBalance }
 export type LegacyGame = Pick<GameDraft, 'id' | 'title' | 'updatedAt' | 'stages'>

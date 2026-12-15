@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import AppIcon from '~/components/base/AppIcon.vue'
+import BlocksView from '~/components/content/BlocksView.vue'
+import { cardToDoc, splitDoc } from '~/utils/content/richText'
+import type { Card, ContentBlock } from '~/types/content/card'
 import MediaUpload from '~/components/content/MediaUpload.vue'
 import AppHeader from '~/components/workspace/AppHeader.vue'
 import { useApi } from '~/composables/api/useApi'
@@ -60,14 +63,14 @@ function discardAndReload() {
   gameSettingsOpen.value = false
   void loadGame()
 }
-async function save(draft: LegacyGame & { initialBalance?: number; transition?: GameDraft['transition'] }) {
+async function save(draft: LegacyGame & { initialBalance?: number; transition?: GameDraft['transition']; dynamicBalance?: GameDraft['dynamicBalance'] }) {
   if (!serverGame.value || pending.value || localMode.value) return false
   const generation = requestGeneration
   const key = storageKey.value
   pending.value = true
   error.value = ''
   try {
-    const result = await api.request(apiEndpoints.events.save(draft.id), { body: { title: draft.title, revision: serverGame.value.revision, stages: draft.stages, initialBalance: draft.initialBalance ?? serverGame.value.initialBalance, transition: draft.transition ?? serverGame.value.transition } })
+    const result = await api.request(apiEndpoints.events.save(draft.id), { body: { title: draft.title, revision: serverGame.value.revision, stages: draft.stages, initialBalance: draft.initialBalance ?? serverGame.value.initialBalance, transition: draft.transition ?? serverGame.value.transition, dynamicBalance: draft.dynamicBalance ?? serverGame.value.dynamicBalance } })
     if (generation !== requestGeneration || key !== storageKey.value) return false
     serverGame.value = result
     return true
@@ -136,8 +139,10 @@ const gameSettingsOpen = ref(false)
 const initialBalance = ref(0)
 const transitionEnabled = ref(false)
 const transitionDelay = ref(10)
+const defaultDynamicBalance = () => ({ enabled: false, leaderPenalties: [15, 10, 5], trailingBonuses: [50, 25, 15], reductionEnabled: false, leadThresholdPercent: null as number | null, reductionFaces: 1 })
+const dynamicBalance = ref(defaultDynamicBalance())
 let settingsTimer: ReturnType<typeof setTimeout> | undefined
-const gameSettingsDirty = computed(() => gameSettingsOpen.value && !!serverGame.value && (initialBalance.value !== serverGame.value.initialBalance || transitionEnabled.value !== (serverGame.value.transition?.enabled ?? false) || transitionDelay.value !== (serverGame.value.transition?.delay ?? 10)))
+const gameSettingsDirty = computed(() => gameSettingsOpen.value && !!serverGame.value && (initialBalance.value !== serverGame.value.initialBalance || transitionEnabled.value !== (serverGame.value.transition?.enabled ?? false) || transitionDelay.value !== (serverGame.value.transition?.delay ?? 10) || JSON.stringify(dynamicBalance.value) !== JSON.stringify(serverGame.value.dynamicBalance ?? defaultDynamicBalance())))
 function showGameSettings() {
   if (!serverGame.value) return
   if (gameSettingsDirty.value) { error.value = 'Сначала сохраните общие настройки.'; return }
@@ -145,11 +150,14 @@ function showGameSettings() {
   initialBalance.value = serverGame.value.initialBalance
   transitionEnabled.value = serverGame.value.transition?.enabled ?? false
   transitionDelay.value = serverGame.value.transition?.delay ?? 10
+  dynamicBalance.value = JSON.parse(JSON.stringify(serverGame.value.dynamicBalance ?? defaultDynamicBalance()))
   gameSettingsOpen.value = !gameSettingsOpen.value
 }
 async function saveGameSettings(close = true) {
   if (!serverGame.value || pending.value || !Number.isInteger(initialBalance.value) || initialBalance.value < 0 || initialBalance.value > 1000000 || !Number.isInteger(transitionDelay.value) || transitionDelay.value < 3 || transitionDelay.value > 120) { error.value = 'Проверьте баланс и задержку от 3 до 120 секунд.'; return }
-  if (await save({ ...serverGame.value, initialBalance: initialBalance.value, transition: { enabled: transitionEnabled.value, delay: transitionDelay.value } }) && close) gameSettingsOpen.value = false
+  const d = dynamicBalance.value
+  if ([...d.leaderPenalties, ...d.trailingBonuses].some(value => !Number.isInteger(value) || value < 0 || value > 100) || (d.reductionEnabled && (d.leadThresholdPercent === null || !Number.isInteger(d.leadThresholdPercent) || d.leadThresholdPercent < 0 || d.leadThresholdPercent > 1000000000)) || !Number.isInteger(d.reductionFaces) || d.reductionFaces < 1 || d.reductionFaces > 6) { error.value = 'Проверьте проценты, порог отрыва и число граней.'; return }
+  if (await save({ ...serverGame.value, dynamicBalance: JSON.parse(JSON.stringify(d)), initialBalance: initialBalance.value, transition: { enabled: transitionEnabled.value, delay: transitionDelay.value } }) && close) gameSettingsOpen.value = false
 }
 const stageDirty = computed(() => {
   if (!stageForm.value) return false
@@ -281,6 +289,7 @@ function scheduleSettingsSave() {
 watch(stageForm, scheduleSettingsSave, { deep: true })
 watch(initialBalance, scheduleSettingsSave)
 watch([transitionEnabled, transitionDelay], scheduleSettingsSave)
+watch(dynamicBalance, scheduleSettingsSave, { deep: true })
 function warnUnsaved(event: BeforeUnloadEvent) {
   if (pending.value || stageDirty.value || gameSettingsDirty.value || (renaming.value && serverGame.value && title.value.trim() !== serverGame.value.title)) {
     event.preventDefault()
@@ -321,6 +330,61 @@ async function addCollection(deckId: string) {
   if (await save({ ...game.value, stages: [...game.value.stages, stage] })) adding.value = false
 }
 
+async function addJeopardy() {
+  if (!game.value) return
+  const stage: GameStage = { id: crypto.randomUUID(), type: 'JEOPARDY', title: 'Своя игра', jeopardy: { seconds: 30, wrongPenalty: null, categories: [] } }
+  if (await save({ ...game.value, stages: [...game.value.stages, stage] })) {
+    const saved = serverGame.value?.stages.find(item => item.id === stage.id)
+    if (saved) { editingStage.value = stage.id; stageForm.value = JSON.parse(JSON.stringify(saved)) as GameStage; void loadCollections() }
+  }
+}
+const categoryDeck = ref('')
+const categoryCards = ref<Record<string, Card[]>>({})
+const categoryCardErrors = ref<Record<string, boolean>>({})
+let categoryCardsGeneration = 0
+watch(() => stageForm.value?.jeopardy?.categories.map(category => category.deckId).join('|'), async () => {
+  const generation = ++categoryCardsGeneration
+  const ids = [...new Set(stageForm.value?.jeopardy?.categories.map(category => category.deckId) ?? [])]
+  categoryCards.value = {}
+  categoryCardErrors.value = {}
+  await Promise.all(ids.map(async deckId => {
+    try {
+      const cards = await api.request(apiEndpoints.cards(deckId).list)
+      if (generation === categoryCardsGeneration) categoryCards.value = { ...categoryCards.value, [deckId]: cards }
+    } catch { if (generation === categoryCardsGeneration) categoryCardErrors.value = { ...categoryCardErrors.value, [deckId]: true } }
+  }))
+}, { immediate: true })
+function categoryQuestion(deckId: string, cardId: string): ContentBlock[] | null {
+  const card = categoryCards.value[deckId]?.find(item => item.id === cardId)
+  if (!card) return null
+  // Ambiguous legacy dividers can contain the answer in front; do not render them as a question.
+  const front = card.front?.blocks ?? []
+  if (front.some(block => block.type === 'text' && /->|→|\u2063/.test(block.content ?? ''))) return null
+  try { return [{ type: 'richText', data: { doc: splitDoc(cardToDoc(card)).question } }] }
+  catch { return null }
+}
+
+const categoryLoading = ref(false)
+function moveCategory(index: number, direction: number) {
+  const list = stageForm.value?.jeopardy?.categories
+  if (!list || index + direction < 0 || index + direction >= list.length) return
+  const item = list.splice(index, 1)[0]
+  if (item) list.splice(index + direction, 0, item)
+}
+async function addCategory() {
+  if (!stageForm.value?.jeopardy || !categoryDeck.value || categoryLoading.value) return
+  const deckId = categoryDeck.value
+  const stageId = stageForm.value.id
+  categoryLoading.value = true
+  try {
+    const cards = await api.request(apiEndpoints.cards(deckId).list)
+    if (stageForm.value?.id !== stageId || !stageForm.value.jeopardy) return
+    if (!cards.length) { error.value = 'В коллекции нет карточек.'; return }
+    stageForm.value.jeopardy.categories.push({ id: crypto.randomUUID(), title: collectionsById.value.get(deckId)?.title ?? 'Категория', deckId, prices: cards.map((card, index) => ({ cardId: card.id, points: Math.min((index + 1) * 100, 1000000) })) })
+    categoryDeck.value = ''
+  } catch { error.value = 'Не удалось загрузить карточки категории. Проверьте доступ и повторите.' }
+  finally { categoryLoading.value = false }
+}
 async function addMarket() {
   if (!game.value) return
   const stage: GameStage = { id: crypto.randomUUID(), type: 'MARKET', title: 'Рынок прогнозов', market: { question: '', outcomeA: 'Да', outcomeB: 'Нет', seconds: 60, minBet: 0, maxBet: 1000, allowChange: false, showPool: true, noWinners: 'NONE', noWinnersAmount: 0, noBets: 'NONE', noBetsAmount: 0 } }
@@ -333,12 +397,14 @@ function editStage(stage: GameStage) {
   if (stageDirty.value) { error.value = 'Сначала сохраните настройки этапа.'; return }
   if (editingStage.value === stage.id) { editingStage.value = undefined; stageForm.value = undefined; return }
   editingStage.value = stage.id
+  if (stage.type === 'JEOPARDY') void loadCollections()
   stageForm.value = JSON.parse(JSON.stringify(stage)) as GameStage
 }
 async function saveStageSettings(close = true) {
   if (!game.value || !stageForm.value) return
   const form = stageForm.value
   const numeric = form.quiz ? [form.quiz.seconds, form.quiz.points, form.quiz.speedBonus, form.quiz.wrongPenalty] : form.market ? [form.market.seconds, form.market.minBet, form.market.maxBet, form.market.noWinnersAmount, form.market.noBetsAmount] : []
+  if (form.jeopardy && (!Number.isInteger(form.jeopardy.seconds) || form.jeopardy.seconds < 1 || form.jeopardy.seconds > 3600 || (form.jeopardy.wrongPenalty !== null && (!Number.isInteger(form.jeopardy.wrongPenalty) || form.jeopardy.wrongPenalty < 0 || form.jeopardy.wrongPenalty > 1000000)))) { if (close) error.value = 'Проверьте время готовности и штраф за ошибку.'; return }
   if (numeric.some(value => !Number.isInteger(value) || value < 0 || value > 1000000) || (form.quiz && (form.quiz.seconds < 1 || form.quiz.seconds > 3600)) || (form.market && (form.market.seconds < 1 || form.market.seconds > 3600 || form.market.minBet > form.market.maxBet))) { if (close) error.value = 'Проверьте время и диапазон ставок или баллов.'; return }
   if (await save({ ...game.value, stages: game.value.stages.map(stage => stage.id === form.id ? form : stage) })) {
     const saved = serverGame.value?.stages.find(stage => stage.id === form.id)
@@ -428,8 +494,19 @@ function drop(id: string, event: DragEvent) {
             <label class="flex min-h-11 items-center gap-2"><input v-model="transitionEnabled" type="checkbox" :disabled="pending"> Автоматически переходить после результата</label>
             <label class="block">Время показа результата, сек.<input v-model.number="transitionDelay" class="settings-input" type="number" min="3" max="120" :disabled="pending" required></label>
             <p class="text-sm text-muted">Ведущий сможет изменить настройку в лобби и во время игры.</p>
+            <fieldset class="space-y-3 rounded-control border border-divider p-3" :disabled="pending">
+              <legend class="px-1 font-semibold">Динамический баланс</legend>
+              <label class="flex min-h-11 items-center gap-2"><input v-model="dynamicBalance.enabled" type="checkbox"> Включить модификаторы награды по месту</label>
+              <template v-if="dynamicBalance.enabled">
+                <p class="text-sm text-muted">Проценты применяются к положительной награде; позиции определяются до раунда.</p>
+                <label v-for="(_, index) in dynamicBalance.leaderPenalties" :key="`leader-${index}`" class="block">Снижение награды за место {{ index + 1 }}, %<input v-model.number="dynamicBalance.leaderPenalties[index]" type="number" min="0" max="100" required class="settings-input"></label>
+                <label v-for="(_, index) in dynamicBalance.trailingBonuses" :key="`trailing-${index}`" class="block">Бонус за место {{ index + 1 }} с конца, %<input v-model.number="dynamicBalance.trailingBonuses[index]" type="number" min="0" max="100" required class="settings-input"></label>
+              </template>
+              <label class="flex min-h-11 items-center gap-2"><input v-model="dynamicBalance.reductionEnabled" type="checkbox"> Бросать кубик для лидера при большом отрыве</label>
+              <template v-if="dynamicBalance.reductionEnabled"><label class="block">Порог отрыва от второго места, %<input v-model.number="dynamicBalance.leadThresholdPercent" type="number" min="0" max="1000000000" required class="settings-input"></label><p class="text-sm text-muted">Отрыв считается относительно положительного баланса второго игрока; при ничьей или неположительном балансе второго места броска нет.</p><label class="block">Число граней из шести, при которых баланс уменьшается вдвое<input v-model.number="dynamicBalance.reductionFaces" type="number" min="1" max="6" required class="settings-input"></label></template>
+            </fieldset>
             <button type="submit" :disabled="pending" class="editor-control">Сохранить сейчас</button>
-            <button v-if="gameSettingsDirty" type="button" :disabled="pending" class="editor-control ml-2" @click="initialBalance = serverGame?.initialBalance ?? 0; transitionEnabled = serverGame?.transition?.enabled ?? false; transitionDelay = serverGame?.transition?.delay ?? 10">Отменить изменения</button>
+            <button v-if="gameSettingsDirty" type="button" :disabled="pending" class="editor-control ml-2" @click="initialBalance = serverGame?.initialBalance ?? 0; transitionEnabled = serverGame?.transition?.enabled ?? false; transitionDelay = serverGame?.transition?.delay ?? 10; dynamicBalance = JSON.parse(JSON.stringify(serverGame?.dynamicBalance ?? defaultDynamicBalance()))">Отменить изменения</button>
           </form>
         </div>
         <details v-if="localMode" class="mb-4"><summary>Показать исходные данные черновика</summary><pre class="whitespace-pre-wrap break-all">{{ JSON.stringify(localGame, null, 2) }}</pre></details>
@@ -454,7 +531,7 @@ function drop(id: string, event: DragEvent) {
                 <AppIcon name="grip" :size="16" />
               </span>
               <AppIcon name="help" :size="18" class="shrink-0 text-link" />
-              <span class="min-w-0 flex-1 break-words">{{ stage.type === 'MARKET' ? stage.market?.question || stage.title : collectionsById.get(stage.deckId ?? '')?.title ?? stage.title }} <span v-if="stage.type === 'MARKET'"> · Рынок прогнозов</span><span v-else-if="stage.type !== 'QUIZ'">(неподдерживаемый тип: {{ stage.type }})</span><span v-else-if="!stage.deckId"> (коллекция не выбрана)</span><span v-else-if="deckStatuses[stage.deckId] === 'unavailable'"> (коллекция недоступна)</span><span v-else-if="deckStatuses[stage.deckId] === 'unknown'"> (не удалось проверить доступ к коллекции)</span><span v-else-if="deckStatuses[stage.deckId] === 'checking'"> (проверяем доступ)</span></span>
+              <span class="min-w-0 flex-1 break-words">{{ stage.type === 'MARKET' ? stage.market?.question || stage.title : collectionsById.get(stage.deckId ?? '')?.title ?? stage.title }} <span v-if="stage.type === 'MARKET'"> · Рынок прогнозов</span><span v-else-if="stage.type === 'JEOPARDY'"> · Своя игра</span><span v-else-if="stage.type !== 'QUIZ'">(неподдерживаемый тип: {{ stage.type }})</span><span v-else-if="!stage.deckId"> (коллекция не выбрана)</span><span v-else-if="deckStatuses[stage.deckId] === 'unavailable'"> (коллекция недоступна)</span><span v-else-if="deckStatuses[stage.deckId] === 'unknown'"> (не удалось проверить доступ к коллекции)</span><span v-else-if="deckStatuses[stage.deckId] === 'checking'"> (проверяем доступ)</span></span>
               <button type="button" class="editor-control disabled:opacity-40" :disabled="index === 0 || stageDirty" :aria-label="`Переместить выше: ${stage.title}`" @click="moveStage(stage.id, stages[index - 1]?.id)"><AppIcon name="chevron-up" :size="14" /></button>
               <button type="button" class="editor-control disabled:opacity-40" :disabled="index === stages.length - 1 || stageDirty" :aria-label="`Переместить ниже: ${stage.title}`" @click="moveStage(stage.id, stages[index + 1]?.id)"><AppIcon name="chevron-down" :size="14" /></button>
               <button type="button" class="editor-control" :aria-label="`Настройки этапа «${stage.title}»`" :aria-expanded="editingStage === stage.id" @click="editStage(stage)"><AppIcon name="settings" :size="16" /></button>
@@ -470,12 +547,36 @@ function drop(id: string, event: DragEvent) {
                 </select>
               </label>
               <form class="grid gap-3 sm:grid-cols-2" @submit.prevent="saveStageSettings()">
+                <template v-if="stageForm.jeopardy">
+                  <div class="sm:col-span-2 space-y-3">
+                    <p class="text-sm text-muted">Добавьте категории из коллекций викторины и укажите стоимость каждой карточки. Ведущий выбирает вопрос, а право ответа получает первый нажавший «Готов».</p>
+                    <label class="block">Время приёма готовности, сек.<input v-model.number="stageForm.jeopardy.seconds" type="number" min="1" max="3600" required class="settings-input"></label>
+                    <label class="flex min-h-11 items-center gap-2"><input type="checkbox" :checked="stageForm.jeopardy.wrongPenalty === null" @change="stageForm.jeopardy.wrongPenalty = ($event.target as HTMLInputElement).checked ? null : 0"> Штраф равен стоимости вопроса</label>
+                    <label v-if="stageForm.jeopardy.wrongPenalty !== null" class="block">Фиксированный штраф за неверный ответ<input v-model.number="stageForm.jeopardy.wrongPenalty" type="number" min="0" max="1000000" required class="settings-input"></label>
+                    <p class="text-sm text-muted">Ноль отключает штраф.</p>
+                    <p v-if="collectionsError" class="text-danger" role="alert">{{ collectionsError }} <button type="button" class="underline" @click="loadCollections">Повторить</button></p>
+                    <div v-for="(category, categoryIndex) in stageForm.jeopardy.categories" :key="category.id" class="rounded-control border border-divider p-3">
+                      <label class="block">Название категории<input v-model="category.title" maxlength="200" required class="settings-input"></label>
+                      <p class="mt-2 text-sm text-muted">Коллекция: {{ collectionsById.get(category.deckId)?.title ?? category.deckId }}</p>
+                      <div v-for="price in category.prices" :key="price.cardId" class="mt-3 rounded-control border border-divider p-3">
+                        <BlocksView v-if="categoryQuestion(category.deckId, price.cardId)" :blocks="categoryQuestion(category.deckId, price.cardId)!" />
+                        <p v-else class="text-sm text-muted">{{ categoryCardErrors[category.deckId] ? 'Коллекция недоступна.' : categoryCards[category.deckId] ? 'Вопрос недоступен для предпросмотра.' : 'Загружаем вопрос…' }} Идентификатор: {{ price.cardId }}</p>
+                        <label class="block">Стоимость вопроса<input v-model.number="price.points" type="number" min="1" max="1000000" required class="settings-input"></label>
+                      </div>
+                      <button type="button" class="editor-control" :disabled="categoryIndex === 0" @click="moveCategory(categoryIndex, -1)">Переместить выше</button>
+                      <button type="button" class="editor-control" :disabled="categoryIndex === stageForm.jeopardy.categories.length - 1" @click="moveCategory(categoryIndex, 1)">Переместить ниже</button>
+                      <button type="button" class="editor-control text-danger" @click="stageForm.jeopardy.categories.splice(categoryIndex, 1)">Убрать категорию</button>
+                    </div>
+                    <label class="block">Коллекция для новой категории<select v-model="categoryDeck" class="settings-input" :disabled="loadingCollections || categoryLoading"><option value="">Выберите коллекцию</option><option v-for="deck in collections" :key="deck.id" :value="deck.id">{{ deck.title }}</option></select></label>
+                    <button type="button" class="editor-control" :disabled="!categoryDeck || categoryLoading || !!collectionsError" @click="addCategory">{{ categoryLoading ? 'Загружаем карточки…' : 'Добавить категорию' }}</button>
+                  </div>
+                </template>
                 <template v-if="stageForm.quiz">
                   <label>Время ответа, сек.<input v-model.number="stageForm.quiz.seconds" class="settings-input" type="number" min="1" max="3600" required></label>
                   <label>Баллы за верный ответ<input v-model.number="stageForm.quiz.points" class="settings-input" type="number" min="0" max="1000000" required></label>
                   <label>Максимальный бонус за скорость<input v-model.number="stageForm.quiz.speedBonus" class="settings-input" type="number" min="0" max="1000000" required></label>
                   <label>Штраф за неверный ответ<input v-model.number="stageForm.quiz.wrongPenalty" class="settings-input" type="number" min="0" max="1000000" required></label>
-                  <p class="text-sm text-muted sm:col-span-2">Предусмотрено линейное уменьшение бонуса от максимума до нуля за отведённое время. Игровые раунды ещё разрабатываются.</p>
+                  <p class="text-sm text-muted sm:col-span-2">Предусмотрено линейное уменьшение бонуса от максимума до нуля за отведённое время. Время и начисления рассчитывает сервер.</p>
                 </template>
                 <template v-if="stageForm.market">
                   <label class="sm:col-span-2">Событие<textarea v-model="stageForm.market.question" class="settings-input" maxlength="500" rows="2" placeholder="Утонет ли Губка Боб?" /></label>
@@ -499,6 +600,7 @@ function drop(id: string, event: DragEvent) {
             </div>
           </li>
           <li>
+            <button type="button" :disabled="stageDirty" class="editor-control mb-2 w-full justify-start" @click="addJeopardy"><AppIcon name="plus" :size="16" /> Добавить «Свою игру»</button>
             <button type="button" :disabled="stageDirty" class="editor-control mb-2 w-full justify-start" @click="addMarket"><AppIcon name="plus" :size="16" /> Добавить рынок прогнозов</button>
             <button type="button" :disabled="stageDirty" class="editor-control w-full justify-start" :aria-expanded="adding" @click="toggleCollections"><AppIcon name="plus" :size="16" /> Добавить коллекцию</button>
             <div v-if="adding" class="mt-2 rounded-control bg-surface p-3">
