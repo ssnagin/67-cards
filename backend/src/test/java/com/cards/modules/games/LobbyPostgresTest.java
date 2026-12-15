@@ -250,6 +250,43 @@ class LobbyPostgresTest {
     }
 
     @Test
+    void replacesOldRoomOnlyWhenExplicitlyConfirmed() {
+        UUID firstEvent = saveDraft();
+        var old = lobbies.open(firstEvent, owner);
+        UUID empty = UUID.randomUUID();
+        games.save(empty, owner, new GameModels.SaveRequest("Пустая игра", 0L, List.of()));
+        assertThatExceptionOfType(IllegalArgumentException.class).isThrownBy(() -> lobbies.open(empty, owner, true));
+        assertThat(lobbies.host(old.id(), owner).status()).isEqualTo(LobbyModels.Status.LOBBY);
+        UUID secondEvent = saveDraft();
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> lobbies.open(secondEvent, owner));
+        assertThat(lobbies.host(old.id(), owner).status()).isEqualTo(LobbyModels.Status.LOBBY);
+        var replacement = lobbies.open(secondEvent, owner, true);
+        assertThat(replacement.id()).isNotEqualTo(old.id());
+        assertThat(lobbies.host(old.id(), owner).status()).isEqualTo(LobbyModels.Status.CLOSED);
+        assertThat(lobbies.active(owner)).hasSize(1);
+    }
+
+    @Test
+    void automaticAdvanceCanBeInterruptedAndResumesAfterDelay() {
+        var lobby = openPublishedRoom();
+        var guest = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        play.autoAdvance(lobby.id(), owner, 5, true);
+        var round = play.start(lobby.id(), owner);
+        makeRoundReady(lobby.id(), round.roundId());
+        assertThat(play.answer(lobby.id(), guest.token(), round.roundId(), 1).phase()).isEqualTo("RESULT");
+        db.update("UPDATE game_rounds SET result_at=clock_timestamp()-interval '10 seconds' WHERE id=?", round.roundId());
+        play.autoAdvance(lobby.id(), owner, null, true);
+        play.settleTimed(lobby.id());
+        assertThat(play.hostView(lobby.id(), owner).status()).isEqualTo("RUNNING");
+        play.autoAdvance(lobby.id(), owner, 5, true);
+        play.settleTimed(lobby.id());
+        assertThat(play.hostView(lobby.id(), owner).status()).isEqualTo("RUNNING");
+        db.update("UPDATE game_rounds SET result_at=clock_timestamp()-interval '10 seconds' WHERE id=?", round.roundId());
+        new PlayDeadlineScheduler(db, play).processDueRounds();
+        assertThat(play.hostView(lobby.id(), owner).status()).isEqualTo("FINISHED");
+    }
+
+    @Test
     void explicitDepartureRemovesOnlyThatPlayerAndAllowsSeatReuse() {
         var lobby = openPublishedRoom();
         var request = new LobbyModels.JoinRequest(lobby.code(), "Игрок", null);

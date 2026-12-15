@@ -39,6 +39,18 @@ class CardHttpTest extends AuthenticatedApiTest {
     private String readerToken;
 
     @Test
+    void batchCreatesCardsOnlyInAnOwnedDeck() throws Exception {
+        Deck deck = saveDeck(ownerId, "Шаблон", false);
+        String batch = "{\"cards\":[" + CARD_BODY + "," + CARD_BODY + "]}";
+        mvc.perform(post(CARDS + "/batch", deck.getId()).header("Authorization", readerToken)
+            .contentType(MediaType.APPLICATION_JSON).content(batch)).andExpect(status().isForbidden());
+        mvc.perform(post(CARDS + "/batch", deck.getId()).header("Authorization", ownerToken)
+            .contentType(MediaType.APPLICATION_JSON).content(batch)).andExpect(status().isCreated())
+            .andExpect(jsonPath("$.length()").value(2));
+        assertThat(cards.findByDeckId(deck.getId())).hasSize(2);
+    }
+
+    @Test
     void imageIsPreservedForOlderClientsAndCanBeExplicitlyRemoved() throws Exception {
         Deck deck = saveDeck(ownerId, "География", false);
         Card card = saveCard(deck.getId());

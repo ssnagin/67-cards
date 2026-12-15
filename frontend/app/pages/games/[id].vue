@@ -3,6 +3,7 @@ import AppIcon from '~/components/base/AppIcon.vue'
 import MediaUpload from '~/components/content/MediaUpload.vue'
 import AppHeader from '~/components/workspace/AppHeader.vue'
 import { useApi } from '~/composables/api/useApi'
+import { useOpenLobby } from '~/composables/content/useOpenLobby'
 import { gameError, useGameDrafts } from '~/composables/content/useGameDrafts'
 import { apiEndpoints } from '~/utils/apiEndpoints'
 import type { Deck } from '~/types/content/deck'
@@ -13,6 +14,7 @@ definePageMeta({ middleware: auth })
 useHead({ title: '67 Cards — Редактор игры' })
 
 const route = useRoute()
+const openLobbyWithConfirmation = useOpenLobby()
 const { legacy, legacyLoaded, error: listError, removeTransferred, storageKey } = useGameDrafts({ list: false })
 let requestGeneration = 0
 const serverGame = ref<GameDraft>()
@@ -112,8 +114,8 @@ async function openLobby() {
   const generation = requestGeneration
   const key = storageKey.value
   try {
-    const session = await api.request(apiEndpoints.sessions.open(serverGame.value.id))
-    if (generation === requestGeneration && key === storageKey.value) { leavingForLobby = true; await navigateTo(`/sessions/${session.id}`) }
+    const session = await openLobbyWithConfirmation(serverGame.value.id)
+    if (session && generation === requestGeneration && key === storageKey.value) { leavingForLobby = true; await navigateTo(`/sessions/${session.id}`) }
   } catch (failure) {
     if (generation === requestGeneration && key === storageKey.value) error.value = `Не удалось открыть лобби. ${gameError(failure)} Повторное открытие того же мероприятия возвращает уже созданное лобби с прежней опубликованной версией.`
   } finally { leavingForLobby = false; if (generation === requestGeneration && key === storageKey.value) pending.value = false }

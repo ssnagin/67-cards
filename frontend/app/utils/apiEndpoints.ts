@@ -26,6 +26,8 @@ export const apiEndpoints = {
         open: (eventId: string) => ({ path: `/api/events/${eventId}/sessions`, method: 'POST' } as EndpointConfig<undefined, HostLobbySession>),
         get: (id: string) => ({ path: `/api/sessions/${id}`, method: 'GET' } as EndpointConfig<undefined, HostLobbySession>),
         active: { path: '/api/sessions/active', method: 'GET' } as EndpointConfig<undefined, ActiveLobby[]>,
+        autoAdvance: (id: string) => ({ path: `/api/sessions/${id}/auto-advance`, method: 'GET' } as EndpointConfig<undefined, { seconds: number | null }>),
+        setAutoAdvance: (id: string) => ({ path: `/api/sessions/${id}/auto-advance`, method: 'PUT' } as EndpointConfig<{ seconds: number | null }, { seconds: number | null }>),
         close: (id: string) => ({ path: `/api/sessions/${id}/close`, method: 'POST' } as EndpointConfig<undefined, HostLobbySession>),
         kick: (id: string, playerId: string) => ({ path: `/api/sessions/${id}/players/${playerId}/kick`, method: 'POST' } as EndpointConfig<undefined, HostLobbySession>),
         game: (id: string) => ({ path: `/api/sessions/${id}/game`, method: 'GET' } as EndpointConfig<undefined, GameView>),
@@ -88,6 +90,7 @@ export const apiEndpoints = {
             path: `/api/decks/${deckId}/cards`,
             method: 'POST'
         } as EndpointConfig<Card,Card>,
+        createBatch: { path: `/api/decks/${deckId}/cards/batch`, method: 'POST' } as EndpointConfig<{ cards: Partial<Card>[] }, Card[]>,
         get: (cardId:string) =>({
             path: `/api/decks/${deckId}/cards/${cardId}`,
             method: 'GET'

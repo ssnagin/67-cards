@@ -58,7 +58,7 @@ export default defineNuxtConfig({
 
   css: [
     '~/assets/css/main.css',
-    // Иконки — Font Awesome (webfont), без ручных SVG-путей.
+    // Font Awesome подключается вместе с файлами шрифта из пакета.
     '@fortawesome/fontawesome-free/css/all.css',
   ],
 

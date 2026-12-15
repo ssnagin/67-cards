@@ -28,6 +28,15 @@ public class CardService {
         return saved;
     }
 
+    public List<Card> createBatch(String deckId, Long userId, List<Card> cards) {
+        accessService.getDeckForWrite(deckId, userId);
+        // Client identifiers never determine MongoDB document identities.
+        cards.forEach(card -> { card.setId(null); card.setDeckId(deckId); });
+        List<Card> saved = cardRepository.saveAll(cards);
+        deckService.recordCardEdit(deckId, userId);
+        return saved;
+    }
+
     public List<Card> list(String deckId, Long userId) {
         accessService.getDeckForRead(deckId, userId);
         // Стабильная сортировка сохраняет исходный порядок карточек без позиции.

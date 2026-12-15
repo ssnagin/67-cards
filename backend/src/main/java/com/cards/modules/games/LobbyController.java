@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import com.cards.commons.security.CurrentUserId;
 import com.cards.commons.web.GlobalExceptionHandler.ErrorResponse;
@@ -29,8 +30,8 @@ public class LobbyController {
     private final CurrentUserId currentUser;
 
     @PostMapping("/events/{eventId}/sessions")
-    public ResponseEntity<LobbyModels.HostSession> open(@PathVariable UUID eventId) {
-        return noStore(lobbies.open(eventId, currentUser.getCurrentUserId()));
+    public ResponseEntity<LobbyModels.HostSession> open(@PathVariable UUID eventId, @RequestParam(defaultValue = "false") boolean replaceExisting) {
+        return noStore(lobbies.open(eventId, currentUser.getCurrentUserId(), replaceExisting));
     }
 
     @GetMapping("/sessions/{id}")

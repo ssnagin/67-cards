@@ -47,6 +47,11 @@ public class LobbyService {
 
     @Transactional
     public LobbyModels.HostSession open(UUID eventId, Long hostId) {
+        return open(eventId, hostId, false);
+    }
+
+    @Transactional
+    public LobbyModels.HostSession open(UUID eventId, Long hostId, boolean replaceExisting) {
         // Serialize opens across all events owned by the same host, including other application instances.
         db.query("SELECT id FROM users WHERE id=? FOR UPDATE", (rs, row) -> rs.getLong(1), hostId);
         // The event lock serializes opening rooms and pins the same version as concurrent publication.
@@ -64,7 +69,9 @@ public class LobbyService {
                 Room existing = room("FROM game_sessions s WHERE s.id=?", active.getFirst()[0]).orElseThrow();
                 return hostSnapshot(existing, now);
             }
-            throw new LobbyException(HttpStatus.CONFLICT, "У вас уже есть активное лобби. Закройте его перед созданием нового.");
+            if (!replaceExisting) throw new LobbyException(HttpStatus.CONFLICT, "У вас уже есть активное лобби. Закройте его перед созданием нового.");
+            // Replacement and creation are one transaction, so an invalid new game leaves the old session intact.
+            for (var existing : active) db.update("UPDATE game_sessions SET status='CLOSED' WHERE id=?", existing[0]);
         }
 
         // Validate and snapshot current cards atomically with room creation.

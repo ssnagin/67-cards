@@ -6,6 +6,8 @@ import useAppAuth from '~/composables/auth/useAppAuth'
 import { useGameDrafts } from '~/composables/content/useGameDrafts'
 import { formatEditedAt } from '~/utils/format'
 import { useWorkspace } from '~/composables/content/useWorkspace'
+import { useOpenLobby } from '~/composables/content/useOpenLobby'
+import { collectionTemplates } from '~/utils/content/templates'
 import auth from '~/middleware/auth/auth'
 import type { Deck } from '~/types/content/deck'
 import { useApi } from '~/composables/api/useApi'
@@ -23,6 +25,7 @@ const { drafts, legacy, legacyRaw, error: gamesError, pending: gamesPending, cre
 const gamesLimit = ref(10)
 const api = useApi()
 const activeLobbies = ref<ActiveLobby[]>([])
+const openLobbyWithConfirmation = useOpenLobby()
 const lobbyError = ref('')
 const lobbyLoading = ref(true)
 const openingGame = ref('')
@@ -36,7 +39,7 @@ async function playGame(id: string) {
   if (openingGame.value) return
   openingGame.value = id
   lobbyError.value = ''
-  try { const lobby = await api.request(apiEndpoints.sessions.open(id)); await navigateTo(`/sessions/${lobby.id}`) }
+  try { const lobby = await openLobbyWithConfirmation(id); if (lobby) await navigateTo(`/sessions/${lobby.id}`) }
   catch (failure) {
     lobbyError.value = (failure as { data?: { message?: string } }).data?.message || 'Не удалось открыть лобби. Повторите попытку.'
     await refreshLobbiesAfterFailure()
@@ -96,14 +99,17 @@ const titleInput = ref<HTMLInputElement | null>(null)
 const newTitle = ref('')
 const newMode = ref<'normal' | 'game'>('normal')
 const newDescription = ref('')
+const newTemplate = ref('')
 const savingDeck = ref(false)
 const deckError = ref('')
+watch(newMode, () => { newTemplate.value = '' })
 
 async function openCreate() {
   creating.value = true
   newTitle.value = ''
   newMode.value = 'normal'
   newDescription.value = ''
+  newTemplate.value = ''
   deckError.value = ''
   await nextTick()
   titleInput.value?.focus()
@@ -114,7 +120,12 @@ function cancelCreate() {
   newTitle.value = ''
   newMode.value = 'normal'
   newDescription.value = ''
+  newTemplate.value = ''
   deckError.value = ''
+}
+
+function selectTemplateTitle(title: string) {
+  if (!newTitle.value.trim() || collectionTemplates.some(template => template.title === newTitle.value)) newTitle.value = title
 }
 
 async function submitDeck() {
@@ -126,12 +137,21 @@ async function submitDeck() {
   savingDeck.value = true
   deckError.value = ''
   try {
-    await createDeck({
+    const deck = await createDeck({
       title,
       description: newDescription.value.trim(),
       isPublic: false,
       type: newMode.value === 'game' ? 'QUIZ' : 'NORMAL',
     })
+    const template = collectionTemplates.find(item => item.id === newTemplate.value && item.mode === newMode.value)
+    if (template) {
+      try { await api.request(apiEndpoints.cards(deck.id).createBatch, { body: { cards: template.cards } }) }
+      catch {
+        creating.value = false
+        collectionNotice.value = 'Коллекция создана, но заполнить её не удалось. Откройте её и проверьте карточки.'
+        return
+      }
+    }
     creating.value = false
     newTitle.value = ''
     newDescription.value = ''
@@ -238,6 +258,16 @@ onMounted(() => { void refresh(); void refreshLobbies() })
             <option value="normal">Обычный</option>
             <option value="game">Игра</option>
           </select>
+          <fieldset class="mb-5">
+            <legend class="mb-2 text-sm font-medium">Шаблон карточек</legend>
+            <div class="grid gap-2 sm:grid-cols-2">
+              <label v-for="template in collectionTemplates.filter(item => item.mode === newMode)" :key="template.id" class="flex min-h-11 cursor-pointer items-center gap-2 rounded-control border border-divider bg-raised p-3">
+                <input v-model="newTemplate" type="radio" :value="template.id" :disabled="savingDeck" @change="selectTemplateTitle(template.title)">
+                <span class="min-w-0"><span class="block font-medium">{{ template.title }}</span><span class="mt-1 block text-sm text-muted">{{ template.cards[0]?.front?.blocks[0]?.content }}</span><span class="block text-sm text-muted">Ответ — {{ template.cards[0]?.back?.blocks[0]?.content }}</span></span>
+              </label>
+            </div>
+            <label class="mt-2 flex min-h-11 items-center gap-2 text-sm text-muted"><input v-model="newTemplate" type="radio" value="" :disabled="savingDeck"> Пустая коллекция</label>
+          </fieldset>
           <p v-if="deckError" class="mb-4 text-[14px] text-danger" role="alert"><span aria-hidden="true">⚠ </span>{{ deckError }}</p>
           <div class="flex items-center gap-3">
             <button

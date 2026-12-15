@@ -22,6 +22,7 @@ public class PlayService {
     public record Option(int position, String text) {}
     public record PlayerScore(UUID id, String name, long balance) {}
     public record ImageRef(String scope, UUID id) {}
+    public record AutoAdvance(Integer seconds) {}
     public record View(String status, UUID roundId, String phase, String type, String stageTitle,
                        Object question, List<Option> options, Instant opensAt, Instant deadline, Integer correctOption,
                        Integer chosenOption, long betA, long betB, long betRevisionA, long betRevisionB, Long pool, boolean allowChange,
@@ -51,6 +52,19 @@ public class PlayService {
         Session session = hostLock(id, owner);
         if (session.status().equals("RUNNING")) settleDue(id);
         return view(id, null);
+    }
+
+    @Transactional
+    public AutoAdvance autoAdvance(UUID id, long owner, Integer seconds, boolean update) {
+        Session session = hostLock(id, owner);
+        if (update) {
+            if (session.status().equals("CLOSED") || session.status().equals("FINISHED") || session.status().equals("EXPIRED")) throw conflict("Сессия уже завершена");
+            if (seconds != null && (seconds < 3 || seconds > 120)) throw conflict("Выберите задержку от 3 до 120 секунд");
+            db.update("UPDATE game_sessions SET auto_advance_seconds=? WHERE id=?", seconds, id);
+            // Turning automatic advance on grants the host a full interval to interrupt it.
+            if (seconds != null) db.update("UPDATE game_rounds SET result_at=clock_timestamp() WHERE id=(SELECT id FROM game_rounds WHERE session_id=? ORDER BY sequence_no DESC LIMIT 1) AND phase='RESULT'", id);
+        }
+        return new AutoAdvance(db.queryForObject("SELECT auto_advance_seconds FROM game_sessions WHERE id=?", Integer.class, id));
     }
 
     @Transactional
@@ -92,7 +106,7 @@ public class PlayService {
         List<EconomyRules.Bet> bets = db.query("SELECT player_id, outcome, amount FROM game_market_bets WHERE round_id=? AND amount > 0", (rs, row) -> new EconomyRules.Bet(rs.getObject(1, UUID.class), rs.getInt(2), rs.getLong(3)), round.id());
         Map<UUID, Long> changes = EconomyRules.market(playerIds(id), bets, outcome, market.noWinners(), market.noWinnersAmount(), market.noBets(), market.noBetsAmount());
         changes.forEach((player, amount) -> score(id, player, round.id(), "MARKET", amount));
-        db.update("UPDATE game_rounds SET phase='RESULT', result=? WHERE id=?", outcome, round.id());
+        db.update("UPDATE game_rounds SET phase='RESULT', result=?, result_at=clock_timestamp() WHERE id=?", outcome, round.id());
         return view(id, null);
     }
 
@@ -111,7 +125,14 @@ public class PlayService {
         // A busy room must not stall processing of other overdue sessions.
         db.execute("SET LOCAL lock_timeout = '250ms'");
         Session session = lock(id);
-        if (session.status().equals("RUNNING")) settleDue(id);
+        if (session.status().equals("RUNNING")) {
+            settleDue(id);
+            Round round = current(id);
+            if (round != null && round.questionId() != null && round.phase().equals("RESULT")) {
+                Boolean due = db.queryForObject("SELECT s.auto_advance_seconds IS NOT NULL AND r.result_at IS NOT NULL AND r.result_at + s.auto_advance_seconds * interval '1 second' <= clock_timestamp() FROM game_sessions s JOIN game_rounds r ON r.session_id=s.id WHERE s.id=? AND r.id=?", Boolean.class, id, round.id());
+                if (Boolean.TRUE.equals(due)) openNext(id, session.version(), round);
+            }
+        }
     }
 
     @Transactional
@@ -184,7 +205,7 @@ public class PlayService {
             long elapsed = Math.max(0, java.time.Duration.between(round.opened(), answer.received()).toMillis());
             score(session, answer.player(), round.id(), "QUIZ", EconomyRules.quiz(answer.correct(), values[0], values[1], values[2], elapsed, duration));
         }
-        db.update("UPDATE game_rounds SET phase='RESULT' WHERE id=?", round.id());
+        db.update("UPDATE game_rounds SET phase='RESULT', result_at=clock_timestamp() WHERE id=?", round.id());
     }
 
     private void openNext(UUID sessionId, UUID version, Round previous) {
@@ -204,7 +225,7 @@ public class PlayService {
         if (item.type().equals("QUIZ") && item.questionId() == null) throw conflict("В викторине нет вопросов");
         // The shared preparation period gives polling clients time to receive the question before the clock begins.
         Instant opens = dbNow().plusSeconds(6);
-        db.update("INSERT INTO game_rounds VALUES (?, ?, ?, ?, ?, 'PREPARING', ?, ?, NULL)", UUID.randomUUID(), sessionId, item.stageId(), item.questionId(), previous == null ? 0 : previous.sequence() + 1, Timestamp.from(opens), Timestamp.from(opens.plusSeconds(item.seconds())));
+        db.update("INSERT INTO game_rounds (id, session_id, stage_id, question_id, sequence_no, phase, opened_at, deadline, result) VALUES (?, ?, ?, ?, ?, 'PREPARING', ?, ?, NULL)", UUID.randomUUID(), sessionId, item.stageId(), item.questionId(), previous == null ? 0 : previous.sequence() + 1, Timestamp.from(opens), Timestamp.from(opens.plusSeconds(item.seconds())));
     }
 
     private View view(UUID sessionId, UUID player) {

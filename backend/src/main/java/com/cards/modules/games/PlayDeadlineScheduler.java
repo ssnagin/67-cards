@@ -19,7 +19,7 @@ public class PlayDeadlineScheduler {
     public PlayDeadlineScheduler(JdbcTemplate db, PlayService play) { this.db = db; this.play = play; }
     @Scheduled(fixedDelay = 1000)
     public void processDueRounds() {
-        var sessions = db.query("SELECT r.session_id FROM game_rounds r JOIN game_sessions s ON s.id=r.session_id WHERE ((r.phase='OPEN' AND r.deadline <= clock_timestamp()) OR (r.phase='PREPARING' AND r.opened_at <= clock_timestamp())) AND s.status='RUNNING' GROUP BY r.session_id ORDER BY min(CASE WHEN r.phase='PREPARING' THEN r.opened_at ELSE r.deadline END), r.session_id LIMIT 200 OFFSET ?", (rs, row) -> rs.getObject(1, UUID.class), offset);
+        var sessions = db.query("SELECT r.session_id FROM game_rounds r JOIN game_sessions s ON s.id=r.session_id WHERE ((r.phase='OPEN' AND r.deadline <= clock_timestamp()) OR (r.phase='PREPARING' AND r.opened_at <= clock_timestamp()) OR (r.phase='RESULT' AND r.question_id IS NOT NULL AND s.auto_advance_seconds IS NOT NULL AND r.result_at + s.auto_advance_seconds * interval '1 second' <= clock_timestamp())) AND s.status='RUNNING' AND NOT EXISTS (SELECT 1 FROM game_rounds newer WHERE newer.session_id=r.session_id AND newer.sequence_no>r.sequence_no) GROUP BY r.session_id ORDER BY min(CASE WHEN r.phase='PREPARING' THEN r.opened_at WHEN r.phase='RESULT' THEN r.result_at ELSE r.deadline END), r.session_id LIMIT 200 OFFSET ?", (rs, row) -> rs.getObject(1, UUID.class), offset);
         offset = sessions.size() == 200 ? offset + 200 : 0;
         long now = System.currentTimeMillis();
         retryAfter.entrySet().removeIf(entry -> entry.getValue() <= now);
