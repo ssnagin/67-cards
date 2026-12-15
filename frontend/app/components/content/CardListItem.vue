@@ -4,6 +4,7 @@ import BlocksView from '~/components/content/BlocksView.vue'
 import MediaImage from '~/components/content/MediaImage.vue'
 import AppIcon from '~/components/base/AppIcon.vue'
 import type { Card } from '~/types/content/card'
+import type { DeckCategory } from '~/utils/apiEndpoints'
 
 // Одна карточка в списке: либо редактор (активная), либо read-only.
 // Функциональный ref на CardEditor вынесен сюда, а не в keyed v-for родителя,
@@ -14,6 +15,7 @@ const props = defineProps<{
   card: Card
   quiz: boolean
   jeopardy?: boolean
+  categories?: DeckCategory[]
   isActive: boolean
   isReadOnly: boolean
   persist: (card: Card) => Promise<Card>
@@ -46,7 +48,7 @@ onBeforeUnmount(() => props.register?.(props.card.id, null))
 </script>
 
 <template>
-  <CardEditor v-if="isActive && !isReadOnly" :ref="setEditorRef" :card="card" :persist="persist" :quiz="quiz" :jeopardy="jeopardy" @sync-status="emit('sync-status', $event)" />
+  <CardEditor v-if="isActive && !isReadOnly" :ref="setEditorRef" :card="card" :persist="persist" :quiz="quiz" :jeopardy="jeopardy" :categories="categories" @sync-status="emit('sync-status', $event)" />
   <!-- Read-only карточка: «сплошняк» как блок заметки в Notion — без рамки и фона,
        подсветка появляется только при наведении. Клик — перейти в редактирование. -->
   <article
@@ -61,6 +63,7 @@ onBeforeUnmount(() => props.register?.(props.card.id, null))
   >
     <span v-if="isReadOnly" class="absolute right-2 top-3 text-xs text-muted" title="Эта карточка содержит данные, которые нельзя редактировать">Только просмотр</span>
 
+    <p v-if="jeopardy" class="mb-2 text-sm text-muted">{{ categories?.find(category => category.id === card.categoryId)?.title ?? 'Без категории' }} · {{ card.points ?? 100 }} баллов</p>
     <div>
       <BlocksView :blocks="card.front?.blocks ?? []" />
       <MediaImage v-if="card.imageId" :path="`/api/decks/${card.deckId}/images/${card.imageId}`" alt="Изображение карточки" />
@@ -71,7 +74,7 @@ onBeforeUnmount(() => props.register?.(props.card.id, null))
       </template>
     </div>
     <ul v-if="quiz && card.quizOptions?.length" class="mt-3 space-y-1 text-sm text-muted">
-      <li v-for="(option, index) in card.quizOptions" :key="index">{{ index === card.correctOption ? '✓ ' : '○ ' }}{{ option || 'Пустой вариант' }}</li>
+      <li v-for="(option, index) in card.quizOptions" :key="index">{{ (card.correctOptions ?? (card.correctOption == null ? [] : [card.correctOption])).includes(index) ? '✓ ' : '○ ' }}{{ option || 'Пустой вариант' }}</li>
     </ul>
     <button
       v-if="!isReadOnly"

@@ -27,9 +27,13 @@ export type Card = {
   deckId: string
   position?: number | null
   depth?: number | null
+  categoryId?: string | null
+  points?: number | null
   front: CardSide
   back: CardSide
   quizOptions?: string[] | null
   correctOption?: number | null
+  correctOptions?: number[] | null
+  answerRule?: 'ANY' | 'ALL' | null
   imageId?: string | null
 }

@@ -6,7 +6,7 @@ import CardListItem from '~/components/content/CardListItem.vue'
 import AppIcon from '~/components/base/AppIcon.vue'
 import { useApi } from '~/composables/api/useApi'
 import { useCards } from '~/composables/content/useCards'
-import { apiEndpoints } from '~/utils/apiEndpoints'
+import { apiEndpoints, type DeckCategory } from '~/utils/apiEndpoints'
 import { normalizeCard, isSupportedCard } from '~/utils/content/legacy'
 import { docFromText, cardContentFromDoc } from '~/utils/content/richText'
 import type { Card } from '~/types/content/card'
@@ -18,6 +18,68 @@ const api = useApi()
 const { cards, list, create, update, remove } = useCards(deckId)
 
 const deck = ref<Deck | null>(null)
+const categories = ref<DeckCategory[]>([])
+const categoryTitle = ref('')
+const categorySearch = ref('')
+const categoryBusy = ref(false)
+const categoryTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const categoryRequests = new Map<string, Promise<unknown>>()
+const categoryDirtyIds = ref<Set<string>>(new Set())
+const visibleCategories = computed(() => categories.value.filter(category => category.title.toLocaleLowerCase('ru').includes(categorySearch.value.trim().toLocaleLowerCase('ru'))))
+async function createCategory() {
+  const title = categoryTitle.value.trim()
+  if (!title || categoryBusy.value) return
+  categoryBusy.value = true
+  try { const category = await api.request(apiEndpoints.categories(deckId).create, { body: { title } }); categories.value = [...categories.value, category]; categoryTitle.value = '' }
+  catch { showToast('Не удалось создать категорию.') }
+  finally { categoryBusy.value = false }
+}
+function renameCategory(category: DeckCategory, title: string) {
+  categories.value = categories.value.map(item => item.id === category.id ? { ...item, title } : item)
+  categoryDirtyIds.value = new Set([...categoryDirtyIds.value, category.id])
+  clearTimeout(categoryTimers.get(category.id))
+  const timer = setTimeout(async () => {
+    if (!title.trim()) { showToast('Название категории не может быть пустым.'); return }
+    const request = (categoryRequests.get(category.id) ?? Promise.resolve()).catch(() => undefined).then(() => api.request(apiEndpoints.categories(deckId).rename(category.id), { body: { title: title.trim() } }))
+    categoryRequests.set(category.id, request)
+    try { await request; if (categoryTimers.get(category.id) === timer) { categoryTimers.delete(category.id); categoryDirtyIds.value = new Set([...categoryDirtyIds.value].filter(value => value !== category.id)) } }
+    catch { showToast('Не удалось сохранить название категории.') }
+    finally { if (categoryRequests.get(category.id) === request) categoryRequests.delete(category.id) }
+  }, 800)
+  categoryTimers.set(category.id, timer)
+}
+async function flushCategoryTitles() {
+  for (const [id, timer] of categoryTimers) {
+    clearTimeout(timer)
+    const category = categories.value.find(item => item.id === id)
+    if (!category || !category.title.trim()) { showToast('Введите название категории.'); return false }
+    try {
+      await categoryRequests.get(id)?.catch(() => undefined)
+      await api.request(apiEndpoints.categories(deckId).rename(id), { body: { title: category.title.trim() } })
+      if (categoryTimers.get(id) === timer) { categoryTimers.delete(id); categoryDirtyIds.value = new Set([...categoryDirtyIds.value].filter(value => value !== id)) }
+    } catch { showToast('Не удалось сохранить название категории.'); return false }
+  }
+  return categoryTimers.size === 0
+}
+async function moveCategory(category: DeckCategory, offset: number) {
+  if (categoryBusy.value || !(await flushCategoryTitles())) return
+  const items = [...categories.value]; const from = items.findIndex(item => item.id === category.id); const to = from + offset
+  if (from < 0 || to < 0 || to >= items.length) return
+  const [item] = items.splice(from, 1); if (!item) return; items.splice(to, 0, item)
+  categoryBusy.value = true
+  try { categories.value = await api.request(apiEndpoints.categories(deckId).reorder, { body: { ids: items.map(value => value.id) } }) }
+  catch { showToast('Не удалось изменить порядок категорий.') }
+  finally { categoryBusy.value = false }
+}
+async function deleteCategory(category: DeckCategory) {
+  if (categoryBusy.value || !window.confirm(`Удалить категорию «${category.title}»? Сначала переместите из неё карточки.`) || !(await flushCategoryTitles())) return
+  const handle = activeHandle()
+  if (handle && !(await handle.flush())) { showToast('Не удалось сохранить карточку.'); return }
+  categoryBusy.value = true
+  try { await api.request(apiEndpoints.categories(deckId).delete(category.id)); categories.value = categories.value.filter(item => item.id !== category.id) }
+  catch (failure) { showToast((failure as { data?: { message?: string } }).data?.message || 'Не удалось удалить категорию.') }
+  finally { categoryBusy.value = false }
+}
 const settingsOpen = ref(false)
 const settingsTitle = ref('')
 const settingsMode = ref<'QUIZ' | 'JEOPARDY'>('QUIZ')
@@ -71,7 +133,7 @@ function showToast(message: string) {
 
 const status = computed(() =>
   titleStatus.value === 'error' || cardStatus.value === 'error' ? 'Не удалось сохранить'
-    : titleStatus.value === 'saving' || cardStatus.value === 'saving' || titleStatus.value === 'dirty' || cardStatus.value === 'dirty' ? 'Сохраняем…'
+    : titleStatus.value === 'saving' || cardStatus.value === 'saving' || titleStatus.value === 'dirty' || cardStatus.value === 'dirty' || categoryDirtyIds.value.size > 0 ? 'Сохраняем…'
       : 'Сохранено',
 )
 
@@ -118,7 +180,11 @@ async function saveSettings(close = true) {
     const handle = activeHandle()
     if (handle && !(await handle.flush())) throw new Error('card')
     if (deck.value.type === 'QUIZ' || deck.value.type === 'JEOPARDY') {
-      if (title !== deck.value.title || settingsMode.value !== deck.value.type) deck.value = await api.request(apiEndpoints.decks.gameMode(deckId), { body: { title, type: settingsMode.value } })
+      if (title !== deck.value.title || settingsMode.value !== deck.value.type) {
+        const wasJeopardy = deck.value.type === 'JEOPARDY'
+        deck.value = await api.request(apiEndpoints.decks.gameMode(deckId), { body: { title, type: settingsMode.value } })
+        if (!wasJeopardy && deck.value.type === 'JEOPARDY') categories.value = await api.request(apiEndpoints.categories(deckId).list)
+      }
     } else if (title !== deck.value.title) {
       deck.value = await api.request(apiEndpoints.decks.update(deckId), { body: { title } })
     }
@@ -261,7 +327,7 @@ function retry() {
 }
 
 function warnUnsaved(event: BeforeUnloadEvent) {
-  if (titleStatus.value !== 'saved' || activeHandle()?.isDirty() || settingsBusy.value || settingsDirty.value && settingsOpen.value) {
+  if (titleStatus.value !== 'saved' || activeHandle()?.isDirty() || settingsBusy.value || settingsDirty.value && settingsOpen.value || categoryTimers.size > 0) {
     event.preventDefault()
     event.returnValue = ''
   }
@@ -273,6 +339,7 @@ function onKeydown(event: KeyboardEvent) {
 
 onBeforeRouteLeave(async () => {
   clearTimeout(settingsSaveTimer)
+  if (!(await flushCategoryTitles())) return false
   if (settingsBusy.value) return false
   if (settingsOpen.value && settingsDirty.value) { await saveSettings(false); if (settingsDirty.value) return false }
   const handle = activeHandle()
@@ -289,6 +356,7 @@ onMounted(async () => {
       list(),
     ])
     deck.value = result
+    if (result.type === 'JEOPARDY') categories.value = await api.request(apiEndpoints.categories(deckId).list)
     canEdit.value = result.ownerId === user.id
     // Ленивая нормализация legacy-карточек (стрелки `->` в front при пустом back).
     const normalized = cards.value.map(card => normalizeCard(card))
@@ -311,6 +379,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   clearTimeout(toastTimer)
   clearTimeout(settingsSaveTimer)
+  for (const timer of categoryTimers.values()) clearTimeout(timer)
   window.removeEventListener('beforeunload', warnUnsaved)
   window.removeEventListener('keydown', onKeydown)
 })
@@ -348,14 +417,11 @@ onBeforeUnmount(() => {
         <form role="dialog" aria-modal="true" aria-labelledby="deck-settings-title" class="w-full max-w-md border border-divider bg-surface p-6 shadow-lg" @submit.prevent="saveSettings()">
           <h2 id="deck-settings-title" class="mb-4 text-xl font-semibold">Настройки коллекции</h2>
           <label for="settings-title" class="mb-2 block">Название коллекции</label>
-          <input id="settings-title" v-model="settingsTitle" maxlength="200" :disabled="settingsBusy" class="min-h-11 w-full border border-divider bg-canvas px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
+          <UInput id="settings-title" v-model="settingsTitle" maxlength="200" :disabled="settingsBusy" />
           <template v-if="deck?.type === 'QUIZ' || deck?.type === 'JEOPARDY'">
             <label for="settings-game" class="mb-2 mt-4 block">Игровой режим</label>
-            <select id="settings-game" v-model="settingsMode" :disabled="settingsBusy" class="min-h-11 w-full rounded-control border border-divider bg-canvas px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
-              <option value="QUIZ">Викторина</option>
-              <option value="JEOPARDY">Своя игра</option>
-            </select>
-            <p class="mt-2 text-sm text-muted">Карточки сохраняются. Для «Своей игры» категории и стоимость задаются в редакторе игры.</p>
+            <USelect id="settings-game" v-model="settingsMode" :disabled="settingsBusy" :options="[{ label: 'Викторина', value: 'QUIZ' }, { label: 'Своя игра', value: 'JEOPARDY' }]" />
+            <p class="mt-2 text-sm text-muted">Карточки сохраняются. Для «Своей игры» категории и стоимость задаются в этой коллекции.</p>
             <p v-if="settingsMode !== deck.type" class="mt-2 text-sm text-warning">Тип уже добавленных этапов игры не изменится. Для викторины понадобится коллекция режима «Викторина».</p>
           </template>
           <p v-if="!settingsTitle.trim()" class="mt-3 text-danger" role="alert">Введите название коллекции.</p>
@@ -372,6 +438,13 @@ onBeforeUnmount(() => {
 
       <p v-if="failure" class="col-start-2 my-4 text-danger" role="alert"><span aria-hidden="true">⚠ </span>{{ failure }}</p>
 
+      <section v-if="deck?.type === 'JEOPARDY'" class="col-start-2 mt-6 rounded-control bg-surface p-4" aria-label="Категории коллекции">
+        <h2 class="text-xl font-semibold">Категории</h2>
+        <p class="mt-2 text-sm text-muted">Создайте категории и выберите категорию у каждой карточки.</p>
+        <form v-if="canEdit" class="mt-3 flex gap-2" @submit.prevent="createCategory"><UInput v-model="categoryTitle" class="flex-1" maxlength="200" placeholder="Название категории" aria-label="Название новой категории" /><UButton type="submit" :disabled="categoryBusy || !categoryTitle.trim()">Добавить</UButton></form>
+        <UInput v-if="categories.length > 10" v-model="categorySearch" class="mt-3" placeholder="Поиск категории" aria-label="Поиск категории" />
+        <ul class="mt-3 max-h-80 space-y-2 overflow-auto"><li v-for="category in visibleCategories" :key="category.id" class="flex items-center gap-2"><UInput :model-value="category.title" :disabled="!canEdit" :aria-label="`Название категории ${category.title}`" class="min-w-0 flex-1" @update:model-value="renameCategory(category, $event)" /><UButton v-if="canEdit" type="button" variant="ghost" :disabled="categoryBusy || categories.indexOf(category) === 0" aria-label="Переместить выше" @click="moveCategory(category, -1)">↑</UButton><UButton v-if="canEdit" type="button" variant="ghost" :disabled="categoryBusy || categories.indexOf(category) === categories.length - 1" aria-label="Переместить ниже" @click="moveCategory(category, 1)">↓</UButton><UButton v-if="canEdit" type="button" color="red" variant="ghost" :disabled="categoryBusy" :aria-label="`Удалить категорию ${category.title}`" @click="deleteCategory(category)">Удалить</UButton></li></ul>
+      </section>
       <div v-if="loaded" class="col-span-full mt-6 grid grid-cols-subgrid gap-y-3">
         <p v-if="cards.length === 0" class="col-start-2 text-muted">Пока нет карточек.</p>
 
@@ -405,6 +478,7 @@ onBeforeUnmount(() => {
               :card="card"
               :quiz="deck?.type === 'QUIZ' || deck?.type === 'JEOPARDY'"
               :jeopardy="deck?.type === 'JEOPARDY'"
+              :categories="categories"
               :is-active="activeCardId === card.id"
               :is-read-only="isReadOnly(card)"
               :persist="persistCard"
@@ -419,7 +493,7 @@ onBeforeUnmount(() => {
         <div v-if="canEdit" class="group relative col-start-2 -mx-2 flex items-start gap-1 rounded-control px-2 py-3 transition-colors hover:bg-surface/50">
           <label for="new-card-composer" class="sr-only">Новая карточка</label>
           <span class="mt-0.5 shrink-0 text-muted"><AppIcon name="plus" :size="16" /></span>
-          <textarea
+          <UTextarea
             id="new-card-composer"
             v-model="newCardDraft"
             rows="1"

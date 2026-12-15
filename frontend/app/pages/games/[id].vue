@@ -193,16 +193,12 @@ watch([() => game.value?.stages, storageKey], async () => {
   }))
 }, { immediate: true })
 
-async function changeCollection(stageId: string, event: Event) {
+async function changeCollection(stageId: string, deckId: string) {
   if (!game.value) return
-  const select = event.target as HTMLSelectElement
-  const deckId = select.value
   if (!deckId) return
   await save({ ...game.value, stages: game.value.stages.map(stage => stage.id === stageId ? { ...stage, deckId } : stage) })
   const updated = serverGame.value?.stages.find(stage => stage.id === stageId)
   if (updated && editingStage.value === stageId) stageForm.value = JSON.parse(JSON.stringify(updated)) as GameStage
-  // Возвращаем значение в соответствие с сервером и при ошибке сохранения.
-  select.value = game.value?.stages.find(stage => stage.id === stageId)?.deckId ?? ''
 }
 
 onMounted(() => {
@@ -326,31 +322,13 @@ onBeforeRouteUpdate(guardUnsaved)
 async function addCollection(deckId: string) {
   const deck = availableCollections.value.find(item => item.id === deckId)
   if (!game.value || !deck || pending.value || categoryLoading.value || loadingCollections.value || collectionsError.value) return
-  const gameId = game.value.id
-  const generation = requestGeneration
-  const key = storageKey.value
   let stage: GameStage
   if (deck.type === 'JEOPARDY') {
-    categoryLoading.value = true
-    try {
-      const source = await api.request(apiEndpoints.cards(deckId).list)
-      if (generation !== requestGeneration || key !== storageKey.value || game.value?.id !== gameId) return
-      if (!source.length) { error.value = 'Добавьте карточки в коллекцию перед созданием поля.'; return }
-      stage = { id: crypto.randomUUID(), type: 'JEOPARDY', title: deck.title, jeopardy: { seconds: 30, wrongPenalty: null, categories: [{ id: crypto.randomUUID(), title: deck.title, deckId, prices: source.map((card, index) => ({ cardId: card.id, points: Math.min((index + 1) * 100, 1000000) })) }] } }
-    } catch { error.value = 'Не удалось загрузить карточки коллекции.'; return }
-    finally { categoryLoading.value = false }
+    stage = { id: crypto.randomUUID(), type: 'JEOPARDY', title: deck.title, deckId, jeopardy: { seconds: 30, wrongPenalty: null, categories: [] } }
   } else stage = { id: crypto.randomUUID(), type: 'QUIZ', title: deck.title, deckId, quiz: { seconds: 30, points: 500, speedBonus: 200, wrongPenalty: 0 } }
   if (await save({ ...game.value, stages: [...game.value.stages, stage] })) adding.value = false
 }
 
-async function addJeopardy() {
-  if (!game.value) return
-  const stage: GameStage = { id: crypto.randomUUID(), type: 'JEOPARDY', title: 'Своя игра', jeopardy: { seconds: 30, wrongPenalty: null, categories: [] } }
-  if (await save({ ...game.value, stages: [...game.value.stages, stage] })) {
-    const saved = serverGame.value?.stages.find(item => item.id === stage.id)
-    if (saved) { editingStage.value = stage.id; stageForm.value = JSON.parse(JSON.stringify(saved)) as GameStage; void loadCollections() }
-  }
-}
 const categoryDeck = ref('')
 const categoryPickerOpen = ref(false)
 const categorySearch = ref('')
@@ -498,7 +476,7 @@ function drop(id: string, event: DragEvent) {
       <p v-if="ready && !game && !pending && !error" class="mt-8 text-center text-muted">Черновик игры не найден.</p>
       <section v-if="game" class="mx-auto mt-6 max-w-3xl" aria-labelledby="game-title">
         <h1 id="game-title" class="break-words text-center text-3xl font-semibold">
-          <input v-if="renaming" v-model="title" autofocus maxlength="200" aria-label="Название игры" class="w-full rounded-control border border-divider bg-canvas px-3 py-2 text-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @input="scheduleRename" @blur="renameGame" @keydown.enter.prevent="renameGame" @keydown.esc="renaming = false">
+          <UInput v-if="renaming" v-model="title" autofocus maxlength="200" aria-label="Название игры" class="w-full rounded-control border border-divider bg-canvas px-3 py-2 text-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @update:model-value="scheduleRename" @blur="renameGame" @keydown.enter.prevent="renameGame" @keydown.esc="renaming = false" />
           <button v-else-if="!localMode" type="button" class="min-h-11 rounded-control px-2 hover:text-link focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" aria-label="Изменить название игры" @click="toggleRename">{{ game.title }}</button>
           <span v-else>{{ game.title }}</span>
         </h1>
@@ -510,24 +488,24 @@ function drop(id: string, event: DragEvent) {
           <button type="button" :disabled="pending" class="editor-control" :aria-expanded="gameSettingsOpen" @click="showGameSettings"><AppIcon name="settings" :size="16" /> Общие настройки</button>
           <form v-if="gameSettingsOpen" class="mt-2 space-y-3 rounded-control bg-surface p-4" @submit.prevent="saveGameSettings()">
             <fieldset class="space-y-3 rounded-control border border-divider p-3"><legend class="px-1 font-semibold">Баллы</legend>
-            <label class="block">Начальный баланс игрока<input v-model.number="initialBalance" class="settings-input" type="number" min="0" max="1000000" :disabled="pending" required></label>
+            <label class="block">Начальный баланс игрока<UInput v-model.number="initialBalance" class="settings-input" type="number" min="0" max="1000000" :disabled="pending" required /></label>
             <p class="text-sm text-muted">Начальное количество баллов каждого игрока.</p>
             </fieldset>
             <fieldset class="space-y-3 rounded-control border border-divider p-3"><legend class="px-1 font-semibold">Переход между вопросами</legend>
-            <label class="flex min-h-11 items-center gap-2"><input v-model="transitionEnabled" type="checkbox" :disabled="pending"> Автоматически переходить после результата</label>
-            <label class="block">Время показа результата, сек.<input v-model.number="transitionDelay" class="settings-input" type="number" min="3" max="120" :disabled="pending" required></label>
+            <label class="flex min-h-11 items-center gap-2"><UCheckbox v-model="transitionEnabled" :disabled="pending" /> Автоматически переходить после результата</label>
+            <label class="block">Время показа результата, сек.<UInput v-model.number="transitionDelay" class="settings-input" type="number" min="3" max="120" :disabled="pending" required /></label>
             <p class="text-sm text-muted">Ведущий сможет изменить настройку в лобби и во время игры.</p>
             </fieldset>
             <fieldset class="space-y-3 rounded-control border border-divider p-3" :disabled="pending">
               <legend class="px-1 font-semibold">Динамический баланс</legend>
-              <label class="flex min-h-11 items-center gap-2"><input v-model="dynamicBalance.enabled" type="checkbox"> Включить модификаторы награды по месту</label>
+              <label class="flex min-h-11 items-center gap-2"><UCheckbox v-model="dynamicBalance.enabled" /> Включить модификаторы награды по месту</label>
               <template v-if="dynamicBalance.enabled">
                 <p class="text-sm text-muted">Проценты применяются к положительной награде; позиции определяются до раунда.</p>
-                <label v-for="(_, index) in dynamicBalance.leaderPenalties" :key="`leader-${index}`" class="block">Снижение награды за место {{ index + 1 }}, %<input v-model.number="dynamicBalance.leaderPenalties[index]" type="number" min="0" max="100" required class="settings-input"></label>
-                <label v-for="(_, index) in dynamicBalance.trailingBonuses" :key="`trailing-${index}`" class="block">Бонус за место {{ index + 1 }} с конца, %<input v-model.number="dynamicBalance.trailingBonuses[index]" type="number" min="0" max="100" required class="settings-input"></label>
+                <label v-for="(_, index) in dynamicBalance.leaderPenalties" :key="`leader-${index}`" class="block">Снижение награды за место {{ index + 1 }}, %<UInput v-model.number="dynamicBalance.leaderPenalties[index]" type="number" min="0" max="100" required class="settings-input" /></label>
+                <label v-for="(_, index) in dynamicBalance.trailingBonuses" :key="`trailing-${index}`" class="block">Бонус за место {{ index + 1 }} с конца, %<UInput v-model.number="dynamicBalance.trailingBonuses[index]" type="number" min="0" max="100" required class="settings-input" /></label>
               </template>
-              <label class="flex min-h-11 items-center gap-2"><input v-model="dynamicBalance.reductionEnabled" type="checkbox"> Бросать кубик для лидера при большом отрыве</label>
-              <template v-if="dynamicBalance.reductionEnabled"><label class="block">Порог отрыва от второго места, %<input v-model.number="dynamicBalance.leadThresholdPercent" type="number" min="0" max="1000000000" required class="settings-input"></label><p class="text-sm text-muted">Отрыв считается относительно положительного баланса второго игрока; при ничьей или неположительном балансе второго места броска нет.</p><label class="block">Число граней из шести, при которых баланс уменьшается вдвое<input v-model.number="dynamicBalance.reductionFaces" type="number" min="1" max="6" required class="settings-input"></label></template>
+              <label class="flex min-h-11 items-center gap-2"><UCheckbox v-model="dynamicBalance.reductionEnabled" /> Бросать кубик для лидера при большом отрыве</label>
+              <template v-if="dynamicBalance.reductionEnabled"><label class="block">Порог отрыва от второго места, %<UInput v-model.number="dynamicBalance.leadThresholdPercent" type="number" min="0" max="1000000000" required class="settings-input" /></label><p class="text-sm text-muted">Отрыв считается относительно положительного баланса второго игрока; при ничьей или неположительном балансе второго места броска нет.</p><label class="block">Число граней из шести, при которых баланс уменьшается вдвое<UInput v-model.number="dynamicBalance.reductionFaces" type="number" min="1" max="6" required class="settings-input" /></label></template>
             </fieldset>
             <p class="text-sm text-muted" role="status">{{ gameSettingsDirty ? 'Ожидаем сохранения изменений…' : 'Настройки сохранены.' }}</p>
             <button v-if="gameSettingsDirty" type="button" :disabled="pending" class="editor-control ml-2" @click="initialBalance = serverGame?.initialBalance ?? 0; transitionEnabled = serverGame?.transition?.enabled ?? false; transitionDelay = serverGame?.transition?.delay ?? 10; dynamicBalance = JSON.parse(JSON.stringify(serverGame?.dynamicBalance ?? defaultDynamicBalance()))">Отменить изменения</button>
@@ -557,30 +535,29 @@ function drop(id: string, event: DragEvent) {
               <NuxtLink v-if="stage.type === 'QUIZ' && collectionsById.has(stage.deckId ?? '')" :to="`/decks/${stage.deckId}`" class="editor-control text-link">Открыть карточки</NuxtLink>
               <p v-else-if="stage.type === 'QUIZ' && stage.deckId" class="text-sm text-warning">{{ deckStatuses[stage.deckId] === 'unavailable' ? 'Коллекция недоступна. Выберите другую или уберите этап.' : 'Коллекции нет в списке ваших коллекций или доступ не проверен.' }}</p>
               <label v-if="!localMode && stage.type === 'QUIZ'" class="block text-sm">Прикрепить или заменить коллекцию
-                <select class="editor-control ml-2" :value="stage.deckId ?? ''" :disabled="stageDirty || loadingCollections || !!collectionsError" @change="changeCollection(stage.id, $event)">
-                  <option value="" disabled>Выберите коллекцию</option>
-                  <option v-if="stage.deckId && !collectionsById.has(stage.deckId)" :value="stage.deckId">Текущая коллекция</option>
-                  <option v-for="deck in collections.filter(item => item.type === 'QUIZ')" :key="deck.id" :value="deck.id">{{ deck.title }}</option>
-                </select>
+                <USelectMenu class="ml-2" :model-value="stage.deckId ?? ''" :options="collections.filter(item => item.type === 'QUIZ').map(item => ({ label: item.title, value: item.id }))" value-attribute="value" searchable searchable-placeholder="Поиск коллекции" placeholder="Выберите коллекцию" :disabled="stageDirty || loadingCollections || !!collectionsError" @update:model-value="changeCollection(stage.id, $event)" />
               </label>
               <form class="grid gap-3 sm:grid-cols-2" @submit.prevent="saveStageSettings()">
                 <template v-if="stageForm.jeopardy">
                   <div class="sm:col-span-2 space-y-3">
-                    <p class="text-sm text-muted">Добавьте категории из игровых коллекций и укажите стоимость каждой карточки. Ведущий выбирает вопрос, а право ответа получает первый нажавший «Готов».</p>
-                    <label class="block">Время приёма готовности, сек.<input v-model.number="stageForm.jeopardy.seconds" type="number" min="1" max="3600" required class="settings-input"></label>
+                    <p class="text-sm text-muted">Категории и стоимость вопросов задаются в коллекции. Ведущий выбирает вопрос, а право ответа получает первый нажавший «Готов».</p>
+                    <NuxtLink v-if="stageForm.deckId" :to="`/decks/${stageForm.deckId}`" class="text-link underline">Редактировать категории и карточки</NuxtLink>
+                    <label class="block">Время приёма готовности, сек.<UInput v-model.number="stageForm.jeopardy.seconds" type="number" min="1" max="3600" required class="settings-input" /></label>
                     <p class="text-muted">Карточки с вариантами проверяются автоматически, карточки без вариантов оценивает ведущий.</p>
-                    <label class="block">Начисление за устный ответ, % от стоимости<input v-model.number="stageForm.jeopardy.manualBonusPercent" type="number" min="100" max="1000" required class="settings-input"></label>
-                    <label class="flex min-h-11 items-center gap-2"><input type="checkbox" :checked="stageForm.jeopardy.wrongPenalty === null" @change="stageForm.jeopardy.wrongPenalty = ($event.target as HTMLInputElement).checked ? null : 0"> Штраф равен стоимости вопроса</label>
-                    <label v-if="stageForm.jeopardy.wrongPenalty !== null" class="block">Фиксированный штраф за неверный ответ<input v-model.number="stageForm.jeopardy.wrongPenalty" type="number" min="0" max="1000000" required class="settings-input"></label>
+                    <label class="block">Начисление за устный ответ, % от стоимости<UInput v-model.number="stageForm.jeopardy.manualBonusPercent" type="number" min="100" max="1000" required class="settings-input" /></label>
+                    <label class="flex min-h-11 items-center gap-2"><UCheckbox :model-value="stageForm.jeopardy.wrongPenalty === null" @update:model-value="stageForm.jeopardy.wrongPenalty = $event ? null : 0" /> Штраф равен стоимости вопроса</label>
+                    <label v-if="stageForm.jeopardy.wrongPenalty !== null" class="block">Фиксированный штраф за неверный ответ<UInput v-model.number="stageForm.jeopardy.wrongPenalty" type="number" min="0" max="1000000" required class="settings-input" /></label>
                     <p class="text-sm text-muted">Ноль отключает штраф.</p>
+                    <template v-if="!stageForm.deckId">
+                    <p class="text-warning">Это прежний формат поля. Добавьте коллекцию «Своя игра», чтобы управлять категориями в редакторе карточек.</p>
                     <p v-if="collectionsError" class="text-danger" role="alert">{{ collectionsError }} <button type="button" class="underline" @click="loadCollections">Повторить</button></p>
                     <div v-for="(category, categoryIndex) in stageForm.jeopardy.categories" :key="category.id" class="rounded-control border border-divider p-3">
-                      <label class="block">Название категории<input v-model="category.title" maxlength="200" required class="settings-input"></label>
+                      <label class="block">Название категории<UInput v-model="category.title" maxlength="200" required class="settings-input" /></label>
                       <p class="mt-2 text-sm text-muted">Коллекция: {{ collectionsById.get(category.deckId)?.title ?? category.deckId }}</p>
                       <div v-for="price in category.prices" :key="price.cardId" class="mt-3 rounded-control border border-divider p-3">
                         <BlocksView v-if="categoryQuestion(category.deckId, price.cardId)" :blocks="categoryQuestion(category.deckId, price.cardId)!" />
                         <p v-else class="text-sm text-muted">{{ categoryCardErrors[category.deckId] ? 'Коллекция недоступна.' : categoryCards[category.deckId] ? 'Вопрос недоступен для предпросмотра.' : 'Загружаем вопрос…' }} Идентификатор: {{ price.cardId }}</p>
-                        <label class="block">Стоимость вопроса<input v-model.number="price.points" type="number" min="1" max="1000000" required class="settings-input"></label>
+                        <label class="block">Стоимость вопроса<UInput v-model.number="price.points" type="number" min="1" max="1000000" required class="settings-input" /></label>
                       </div>
                       <button type="button" class="editor-control" :disabled="categoryIndex === 0" @click="moveCategory(categoryIndex, -1)">Переместить выше</button>
                       <button type="button" class="editor-control" :disabled="categoryIndex === stageForm.jeopardy.categories.length - 1" @click="moveCategory(categoryIndex, 1)">Переместить ниже</button>
@@ -589,29 +566,30 @@ function drop(id: string, event: DragEvent) {
                     <div><p>Коллекция для новой категории</p><UButton type="button" variant="outline" :disabled="loadingCollections || categoryLoading" @click="categoryPickerOpen = true">{{ collectionsById.get(categoryDeck)?.title ?? 'Найти коллекцию' }}</UButton></div>
                     <UModal v-model="categoryPickerOpen"><div class="bg-surface p-5 text-content"><h2 class="text-xl font-semibold">Выберите коллекцию</h2><UInput v-model="categorySearch" autofocus class="mt-4" aria-label="Поиск коллекции" placeholder="Поиск по названию" /><p v-if="!matchedCategoryDecks.length" class="mt-4 text-muted">Коллекции не найдены.</p><ul v-else class="mt-3 max-h-80 space-y-1 overflow-y-auto"><li v-for="deck in matchedCategoryDecks" :key="deck.id"><UButton type="button" variant="ghost" block class="justify-start text-left" @click="categoryDeck = deck.id; categoryPickerOpen = false">{{ deck.title }}</UButton></li></ul><p v-if="matchedCategoryDecks.length === 50" class="mt-3 text-sm text-muted">Показаны первые 50 результатов. Уточните поиск.</p></div></UModal>
                     <button type="button" class="editor-control" :disabled="!categoryDeck || categoryLoading || !!collectionsError" @click="addCategory">{{ categoryLoading ? 'Загружаем карточки…' : 'Добавить категорию' }}</button>
+                    </template>
                   </div>
                 </template>
                 <template v-if="stageForm.quiz">
-                  <label>Время ответа, сек.<input v-model.number="stageForm.quiz.seconds" class="settings-input" type="number" min="1" max="3600" required></label>
-                  <label>Баллы за верный ответ<input v-model.number="stageForm.quiz.points" class="settings-input" type="number" min="0" max="1000000" required></label>
-                  <label>Максимальный бонус за скорость<input v-model.number="stageForm.quiz.speedBonus" class="settings-input" type="number" min="0" max="1000000" required></label>
-                  <label>Штраф за неверный ответ<input v-model.number="stageForm.quiz.wrongPenalty" class="settings-input" type="number" min="0" max="1000000" required></label>
+                  <label>Время ответа, сек.<UInput v-model.number="stageForm.quiz.seconds" class="settings-input" type="number" min="1" max="3600" required /></label>
+                  <label>Баллы за верный ответ<UInput v-model.number="stageForm.quiz.points" class="settings-input" type="number" min="0" max="1000000" required /></label>
+                  <label>Максимальный бонус за скорость<UInput v-model.number="stageForm.quiz.speedBonus" class="settings-input" type="number" min="0" max="1000000" required /></label>
+                  <label>Штраф за неверный ответ<UInput v-model.number="stageForm.quiz.wrongPenalty" class="settings-input" type="number" min="0" max="1000000" required /></label>
                   <p class="text-sm text-muted sm:col-span-2">Предусмотрено линейное уменьшение бонуса от максимума до нуля за отведённое время. Время и начисления рассчитывает сервер.</p>
                 </template>
                 <template v-if="stageForm.market">
-                  <label class="sm:col-span-2">Событие<textarea v-model="stageForm.market.question" class="settings-input" maxlength="500" rows="2" placeholder="Утонет ли Губка Боб?" /></label>
+                  <label class="sm:col-span-2">Событие<UTextarea v-model="stageForm.market.question" class="settings-input" maxlength="500" rows="2" placeholder="Утонет ли Губка Боб?" /></label>
                   <MediaUpload class="sm:col-span-2" :path="`/api/events/${route.params.id}/images`" :image-id="stageForm.market.imageId" @update:image-id="stageForm.market.imageId = $event" />
-                  <label>Первый исход<input v-model="stageForm.market.outcomeA" class="settings-input" maxlength="200"></label>
-                  <label>Второй исход<input v-model="stageForm.market.outcomeB" class="settings-input" maxlength="200"></label>
-                  <label>Время ставок, сек.<input v-model.number="stageForm.market.seconds" class="settings-input" type="number" min="1" max="3600" required></label>
-                  <label>Минимальная ставка<input v-model.number="stageForm.market.minBet" class="settings-input" type="number" min="0" max="1000000" required></label>
-                  <label>Максимальная ставка<input v-model.number="stageForm.market.maxBet" class="settings-input" type="number" min="0" max="1000000" required></label>
-                  <label class="flex min-h-11 items-center gap-2"><input v-model="stageForm.market.allowChange" type="checkbox"> Разрешить изменение ставки до закрытия</label>
-                  <label class="flex min-h-11 items-center gap-2"><input v-model="stageForm.market.showPool" type="checkbox"> Показывать банк ставок</label>
-                  <label>Если никто не угадал<select v-model="stageForm.market.noWinners" class="settings-input"><option value="NONE">Ничего не начислять</option><option value="RETURN">Вернуть ставки</option><option value="REWARD">Начислить всем</option><option value="PENALTY">Оштрафовать всех</option></select></label>
-                  <label v-if="['REWARD', 'PENALTY'].includes(stageForm.market.noWinners)">Сумма на игрока<input v-model.number="stageForm.market.noWinnersAmount" class="settings-input" type="number" min="0" max="1000000" required></label>
-                  <label>Если ставок нет<select v-model="stageForm.market.noBets" class="settings-input"><option value="NONE">Ничего не делать</option><option value="REWARD">Начислить всем</option><option value="PENALTY">Оштрафовать всех</option></select></label>
-                  <label v-if="stageForm.market.noBets !== 'NONE'">Сумма на игрока<input v-model.number="stageForm.market.noBetsAmount" class="settings-input" type="number" min="0" max="1000000" required></label>
+                  <label>Первый исход<UInput v-model="stageForm.market.outcomeA" class="settings-input" maxlength="200" /></label>
+                  <label>Второй исход<UInput v-model="stageForm.market.outcomeB" class="settings-input" maxlength="200" /></label>
+                  <label>Время ставок, сек.<UInput v-model.number="stageForm.market.seconds" class="settings-input" type="number" min="1" max="3600" required /></label>
+                  <label>Минимальная ставка<UInput v-model.number="stageForm.market.minBet" class="settings-input" type="number" min="0" max="1000000" required /></label>
+                  <label>Максимальная ставка<UInput v-model.number="stageForm.market.maxBet" class="settings-input" type="number" min="0" max="1000000" required /></label>
+                  <label class="flex min-h-11 items-center gap-2"><UCheckbox v-model="stageForm.market.allowChange" /> Разрешить изменение ставки до закрытия</label>
+                  <label class="flex min-h-11 items-center gap-2"><UCheckbox v-model="stageForm.market.showPool" /> Показывать банк ставок</label>
+                  <label>Если никто не угадал<USelect v-model="stageForm.market.noWinners" :options="[{ label: 'Ничего не начислять', value: 'NONE' }, { label: 'Вернуть ставки', value: 'RETURN' }, { label: 'Начислить всем', value: 'REWARD' }, { label: 'Оштрафовать всех', value: 'PENALTY' }]" /></label>
+                  <label v-if="['REWARD', 'PENALTY'].includes(stageForm.market.noWinners)">Сумма на игрока<UInput v-model.number="stageForm.market.noWinnersAmount" class="settings-input" type="number" min="0" max="1000000" required /></label>
+                  <label>Если ставок нет<USelect v-model="stageForm.market.noBets" :options="[{ label: 'Ничего не делать', value: 'NONE' }, { label: 'Начислить всем', value: 'REWARD' }, { label: 'Оштрафовать всех', value: 'PENALTY' }]" /></label>
+                  <label v-if="stageForm.market.noBets !== 'NONE'">Сумма на игрока<UInput v-model.number="stageForm.market.noBetsAmount" class="settings-input" type="number" min="0" max="1000000" required /></label>
                 </template>
                 <p class="text-sm text-muted sm:col-span-2" role="status">{{ stageDirty ? 'Ожидаем сохранения изменений…' : 'Настройки сохранены.' }}</p>
                 <button v-if="stageDirty" type="button" class="editor-control sm:col-span-2" @click="stageForm = JSON.parse(JSON.stringify(stage))">Отменить изменения настроек</button>
@@ -620,7 +598,7 @@ function drop(id: string, event: DragEvent) {
             </div>
           </li>
           <li>
-            <button type="button" :disabled="stageDirty" class="editor-control mb-2 w-full justify-start" @click="addJeopardy"><AppIcon name="plus" :size="16" /> Добавить «Свою игру»</button>
+            <button type="button" :disabled="stageDirty" class="editor-control mb-2 w-full justify-start" @click="toggleCollections"><AppIcon name="plus" :size="16" /> Добавить «Свою игру»</button>
             <button type="button" :disabled="stageDirty" class="editor-control mb-2 w-full justify-start" @click="addMarket"><AppIcon name="plus" :size="16" /> Добавить рынок прогнозов</button>
             <button type="button" :disabled="stageDirty" class="editor-control w-full justify-start" :aria-expanded="adding" @click="toggleCollections"><AppIcon name="plus" :size="16" /> Добавить коллекцию</button>
             <div v-if="adding" class="mt-2 rounded-control bg-surface p-3">

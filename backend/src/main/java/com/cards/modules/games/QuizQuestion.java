@@ -122,10 +122,11 @@ record QuizQuestion(List<?> question, List<?> answer, List<Option> options) {
 
     private static List<Option> choices(Card card, String context) {
         List<String> options = card.getQuizOptions();
-        Integer correct = card.getCorrectOption();
+        Set<Integer> correct = card.getCorrectOptions() == null
+            ? (card.getCorrectOption() == null ? Set.of() : Set.of(card.getCorrectOption()))
+            : new HashSet<>(card.getCorrectOptions());
         String missing = context + "Заполните два варианта и отметьте правильный";
-        if (options == null || correct == null || correct < 0 || correct >= options.size()
-            || options.get(correct) == null || options.get(correct).isBlank()) {
+        if (options == null || correct.isEmpty() || correct.stream().anyMatch(i -> i == null || i < 0 || i >= options.size() || options.get(i) == null || options.get(i).isBlank())) {
             throw new IllegalArgumentException(missing);
         }
 
@@ -137,7 +138,7 @@ record QuizQuestion(List<?> question, List<?> answer, List<Option> options) {
             if (!seen.add(text.strip().toLowerCase(Locale.ROOT))) {
                 throw new IllegalArgumentException(context + "Варианты ответа должны различаться");
             }
-            result.add(new Option(text.strip(), index == correct));
+            result.add(new Option(text.strip(), correct.contains(index)));
         }
         if (result.size() < 2) throw new IllegalArgumentException(missing);
         return result;

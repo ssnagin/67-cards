@@ -14,6 +14,8 @@ const error = ref('')
 const busy = ref(false)
 const readyPosition = ref<number | null>(null)
 const confirmation = ref<boolean | null>(null)
+const selectedAnswers = ref<number[]>([])
+function toggleAnswer(position: number, checked: boolean) { selectedAnswers.value = checked ? [...selectedAnswers.value, position] : selectedAnswers.value.filter(value => value !== position) }
 const confirmClose = ref(false)
 const now = ref(Date.now())
 const clockOffset = ref(0)
@@ -46,7 +48,7 @@ async function refresh() {
 }
 onMounted(() => { clock = setInterval(() => { now.value = Date.now() }, 250); void refresh() })
 onBeforeUnmount(() => { stopped = true; generation++; clearTimeout(timer); clearInterval(clock) })
-watch(() => props.game.roundId, () => { readyPosition.value = null; confirmation.value = null; confirmClose.value = false; state.value = undefined; void refresh() })
+watch(() => props.game.roundId, () => { readyPosition.value = null; selectedAnswers.value = []; confirmation.value = null; confirmClose.value = false; state.value = undefined; void refresh() })
 async function closeRound() {
   if (!state.value || busy.value || props.disconnected) return
   busy.value = true
@@ -73,7 +75,7 @@ async function answer(option: number) {
   if (!state.value || busy.value || props.disconnected || !state.value.canAnswer) return
   busy.value = true
   try {
-    emit('updated', await api.request(apiEndpoints.lobby.jeopardyAnswer(props.sessionId), { body: { roundId: state.value.roundId, option }, headers: { 'X-Player-Token': props.token ?? '' } }))
+    emit('updated', await api.request(apiEndpoints.lobby.jeopardyAnswer(props.sessionId), { body: props.game.answerRule === 'ALL' ? { roundId: state.value.roundId, options: selectedAnswers.value } : { roundId: state.value.roundId, option }, headers: { 'X-Player-Token': props.token ?? '' } }))
     await refresh()
   } catch (failure) { error.value = (failure as { data?: { message?: string } }).data?.message || 'Не удалось сохранить ответ.' }
   finally { busy.value = false }
@@ -118,7 +120,8 @@ async function judge() {
       </div>
       <template v-else>
         <BlocksView v-if="matchingGame && Array.isArray(game.question)" :blocks="game.question as ContentBlock[]" emphasis class="mt-3" />
-        <ul v-if="matchingGame && game.options.length" class="mt-3 space-y-2" aria-label="Варианты ответа"><li v-for="option in game.options" :key="option.position" class="rounded-control bg-raised p-3 break-words"><span>{{ option.text }} <span v-if="(host || state.phase === 'RESULT') && state.correctOption === option.position" class="text-link">✓ Правильный вариант</span></span><button v-if="!host && state.canAnswer" type="button" class="ml-3 min-h-11 rounded-control bg-brand-primary px-4 disabled:opacity-50" :disabled="busy || disconnected" @click="answer(option.position)">Ответить</button></li></ul>
+        <ul v-if="matchingGame && game.options.length" class="mt-3 space-y-2" aria-label="Варианты ответа"><li v-for="option in game.options" :key="option.position" class="rounded-control bg-raised p-3 break-words"><span>{{ option.text }} <span v-if="(host || state.phase === 'RESULT') && (state.correctOptions?.includes(option.position) || state.correctOption === option.position)" class="text-link">✓ Правильный вариант</span></span><UCheckbox v-if="!host && state.canAnswer && game.answerRule === 'ALL'" :model-value="selectedAnswers.includes(option.position)" :aria-label="`Выбрать ${option.text}`" @update:model-value="toggleAnswer(option.position, $event)" /><button v-if="!host && state.canAnswer && game.answerRule !== 'ALL'" type="button" class="ml-3 min-h-11 rounded-control bg-brand-primary px-4 disabled:opacity-50" :disabled="busy || disconnected" @click="answer(option.position)">Ответить</button></li></ul>
+        <UButton v-if="!host && state.canAnswer && game.answerRule === 'ALL'" class="mt-3" :disabled="busy || disconnected || !selectedAnswers.length" @click="answer(0)">Ответить</UButton>
         <p v-if="!matchingGame" class="mt-3 text-muted" role="status">Обновляем вопрос…</p>
         <div v-if="host && state.phase === 'OPEN'" class="mt-3">
           <button v-if="!confirmClose" type="button" class="min-h-11 text-link underline" :disabled="busy || disconnected" @click="confirmClose = true">Закрыть приём готовности</button>

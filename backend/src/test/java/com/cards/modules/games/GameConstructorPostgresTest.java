@@ -251,6 +251,23 @@ class GameConstructorPostgresTest {
     }
 
     @Test
+    void jeopardyStagePublishesCurrentCollectionCategories() throws Exception {
+        var first = quizCard(); first.setId("first"); first.setPoints(300);
+        var second = quizCard(); second.setId("second"); second.setPoints(500);
+        String categoryA = UUID.randomUUID().toString(); String categoryB = UUID.randomUUID().toString();
+        first.setCategoryId(categoryA); second.setCategoryId(categoryB);
+        provideCards("my-deck", List.of(first, second));
+        access.getDeckForRead("my-deck", owner).setType(DeckType.JEOPARDY);
+        when(cards.categories("my-deck", owner)).thenReturn(List.of(new com.cards.modules.content.deck.DeckCategory(categoryB, "my-deck", "Вторая", 0), new com.cards.modules.content.deck.DeckCategory(categoryA, "my-deck", "Первая", 1)));
+        UUID event = UUID.randomUUID();
+        var stage = new GameModels.Stage(UUID.randomUUID(), "JEOPARDY", "Своя игра", "my-deck", null, null, new GameModels.JeopardySettings(List.of()));
+        assertThat(save(event, new GameModels.SaveRequest("Игра", 0L, List.of(stage))).getResponse().getStatus()).isEqualTo(200);
+        publishedVersion(event, 1);
+        assertThat(db.queryForList("SELECT title FROM event_version_jeopardy_categories ORDER BY position", String.class)).containsExactly("Вторая", "Первая");
+        assertThat(db.queryForList("SELECT points FROM event_version_jeopardy_questions ORDER BY points", Integer.class)).containsExactly(300, 500);
+    }
+
+    @Test
     void jeopardyCollectionPublishesOpenAnswerWithoutQuizOptions() throws Exception {
         var card = quizCard();
         card.setId("card-a");

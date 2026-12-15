@@ -5,11 +5,12 @@ import MediaImage from '~/components/content/MediaImage.vue'
 import { useCardDraft } from '~/composables/content/useCardDraft'
 import { cardToDoc, cardContentFromDoc } from '~/utils/content/richText'
 import type { Card } from '~/types/content/card'
+import type { DeckCategory } from '~/utils/apiEndpoints'
 import type { JSONContent } from '@tiptap/core'
 
 // Одна карточка = один Tiptap-документ (вопрос + разделитель + ответ).
 // Автосохранение — через useCardDraft (debounce + очередь без гонки).
-const props = defineProps<{ card: Card; persist: (card: Card) => Promise<Card>; quiz: boolean; jeopardy?: boolean }>()
+const props = defineProps<{ card: Card; persist: (card: Card) => Promise<Card>; quiz: boolean; jeopardy?: boolean; categories?: DeckCategory[] }>()
 
 const emit = defineEmits<{ 'sync-status': [status: 'saved' | 'saving' | 'dirty' | 'error'] }>()
 const imageDialog = ref<HTMLDialogElement | null>(null)
@@ -38,21 +39,28 @@ function updateOption(index: number, value: string) {
   draft.value = { ...draft.value, quizOptions: options }
   edit()
 }
-function chooseOption(index: number) {
-  draft.value = { ...draft.value, quizOptions: draft.value.quizOptions ?? ['', ''], correctOption: index }
+function toggleCorrect(index: number, checked: boolean) {
+  const selected = new Set(draft.value.correctOptions ?? (draft.value.correctOption == null ? [] : [draft.value.correctOption]))
+  if (checked) selected.add(index); else selected.delete(index)
+  const correctOptions = [...selected].sort((a, b) => a - b)
+  draft.value = { ...draft.value, quizOptions: draft.value.quizOptions ?? ['', ''], correctOptions, correctOption: correctOptions[0] ?? null, answerRule: draft.value.answerRule ?? 'ANY' }
   edit()
 }
+function changeRule(rule: 'ANY' | 'ALL') { draft.value = { ...draft.value, answerRule: rule }; edit() }
 function removeOption(index: number) {
   const options = [...(draft.value.quizOptions ?? ['', ''])]
   options.splice(index, 1)
-  const correct = draft.value.correctOption
-  draft.value = { ...draft.value, quizOptions: options, correctOption: correct == null || correct === index ? null : correct > index ? correct - 1 : correct }
+  const selected = draft.value.correctOptions ?? (draft.value.correctOption == null ? [] : [draft.value.correctOption])
+  const correctOptions = selected.filter(i => i !== index).map(i => i > index ? i - 1 : i)
+  draft.value = { ...draft.value, quizOptions: options, correctOptions, correctOption: correctOptions[0] ?? null }
   edit()
 }
 function addOption() {
   draft.value = { ...draft.value, quizOptions: [...(draft.value.quizOptions ?? ['', '']), ''] }
   edit()
 }
+function changeCategory(id: string | null) { draft.value = { ...draft.value, categoryId: id || null }; edit() }
+function changePoints(value: string | number) { const points = Number(value); draft.value = { ...draft.value, points }; edit() }
 function updateImage(id: string | null) {
   draft.value = { ...draft.value, imageId: id }
   edit()
@@ -79,15 +87,17 @@ defineExpose({ flush, isDirty: () => dirty.value })
         <MediaUpload :path="`/api/decks/${card.deckId}/images`" :image-id="draft.imageId" @update:image-id="updateImage" />
       </dialog>
     </Teleport>
+    <div v-if="jeopardy" class="mt-4 grid gap-3 sm:grid-cols-2"><label>Категория <USelectMenu :model-value="draft.categoryId ?? ''" :options="(categories ?? []).map(category => ({ label: category.title, value: category.id }))" value-attribute="value" searchable searchable-placeholder="Поиск категории" placeholder="Выберите категорию" @update:model-value="changeCategory" /></label><label>Стоимость вопроса <UInput :model-value="draft.points ?? 100" type="number" min="1" max="1000000" @update:model-value="changePoints" /></label></div>
     <fieldset v-if="quiz" class="mt-4 border-t border-divider pt-4">
       <legend class="text-sm font-semibold text-content">Варианты ответа</legend>
-      <p class="mb-2 text-sm text-muted">{{ jeopardy ? 'Необязательно. Если используете варианты, отметьте правильный.' : 'Отметьте правильный вариант' }}</p>
+      <p class="mb-2 text-sm text-muted">{{ jeopardy ? 'Необязательно. Отметьте все правильные варианты.' : 'Отметьте все правильные варианты.' }}</p>
       <div v-for="(option, index) in draft.quizOptions ?? ['', '']" :key="index" class="flex items-center gap-2">
-        <input :id="`correct-${card.id}-${index}`" type="radio" :name="`correct-${card.id}`" :checked="draft.correctOption === index" :aria-label="`Правильный вариант ${index + 1}`" @change="chooseOption(index)">
+        <UCheckbox :id="`correct-${card.id}-${index}`" :model-value="(draft.correctOptions ?? (draft.correctOption == null ? [] : [draft.correctOption])).includes(index)" :aria-label="`Правильный вариант ${index + 1}`" @update:model-value="toggleCorrect(index, $event)" />
         <UInput :model-value="option" :aria-label="`Вариант ответа ${index + 1}`" class="w-full" size="lg" @update:model-value="updateOption(index, $event)" />
         <UButton type="button" color="red" variant="ghost" :aria-label="`Удалить вариант ${index + 1}`" @click="removeOption(index)">Удалить</UButton>
       </div>
       <UButton type="button" variant="ghost" @click="addOption">Добавить вариант</UButton>
+      <label class="mt-3 block text-sm">Правило проверки <USelect :model-value="draft.answerRule ?? 'ANY'" :options="[{ label: 'Достаточно одного правильного', value: 'ANY' }, { label: 'Нужно выбрать все правильные', value: 'ALL' }]" @update:model-value="changeRule" /></label>
     </fieldset>
 
   </article>

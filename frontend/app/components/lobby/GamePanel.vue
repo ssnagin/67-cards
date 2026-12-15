@@ -15,6 +15,8 @@ const error = ref('')
 const betA = ref(0)
 const betB = ref(0)
 const confirmation = ref<number | null>(null)
+const selectedAnswers = ref<number[]>([])
+function toggleAnswer(position: number, checked: boolean) { selectedAnswers.value = checked ? [...selectedAnswers.value, position] : selectedAnswers.value.filter(value => value !== position) }
 const confirmRoundEnd = ref(false)
 const adjustments = ref<ScoreAdjustment[]>([])
 const adjustmentError = ref('')
@@ -72,7 +74,7 @@ const countdown = computed(() => props.game.opensAt ? Math.max(0, Math.ceil((Dat
 const accepting = computed(() => props.game.phase === 'OPEN' || (props.game.phase === 'PREPARING' && countdown.value === 0))
 watch(() => props.game.serverNow, value => { clockOffset.value = Date.parse(value) - Date.now() }, { immediate: true })
 const blocks = computed(() => Array.isArray(props.game.question) ? props.game.question as ContentBlock[] : [])
-watch(() => props.game.roundId, () => { generation++; error.value = ''; confirmation.value = null; confirmRoundEnd.value = false; betA.value = props.game.betA; betB.value = props.game.betB }, { immediate: true })
+watch(() => props.game.roundId, () => { selectedAnswers.value = []; generation++; error.value = ''; confirmation.value = null; confirmRoundEnd.value = false; betA.value = props.game.betA; betB.value = props.game.betB }, { immediate: true })
 async function fetchAtStart() {
   if (fetchingOpen || props.game.phase !== 'PREPARING' || countdown.value > 0 || props.disconnected) return
   const current = generation
@@ -112,7 +114,7 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve', opt
   try {
     const headers = { 'X-Player-Token': props.token ?? '' }
     let result: GameView
-    if (kind === 'answer') result = await api.request(apiEndpoints.lobby.answer(props.sessionId), { body: { roundId, option }, headers })
+    if (kind === 'answer') result = await api.request(apiEndpoints.lobby.answer(props.sessionId), { body: props.game.answerRule === 'ALL' ? { roundId, options: selectedAnswers.value } : { roundId, option }, headers })
     else if (kind === 'bet') result = await api.request(apiEndpoints.lobby.bet(props.sessionId), { body: { roundId, outcome: option, amount, expectedRevision: option === 0 ? props.game.betRevisionA : props.game.betRevisionB }, headers })
     else if (kind === 'next') result = await api.request(apiEndpoints.sessions.next(props.sessionId), { body: { roundId } })
     else if (kind === 'close') result = await api.request(apiEndpoints.sessions.closeRound(props.sessionId), { body: { roundId } })
@@ -144,8 +146,8 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve', opt
       <section class="rounded-control bg-surface p-5" aria-label="Результат раунда" role="status">
         <p class="text-sm text-muted">{{ game.stageTitle }} · Результат</p>
         <h2 class="mt-3 text-xl font-semibold">{{ game.type === 'QUIZ' ? 'Ответ раскрыт' : 'Исход определён' }}</h2>
-        <p class="mt-2 break-words">✓ Правильный {{ game.type === 'QUIZ' ? 'ответ' : 'исход' }} — {{ game.options.find(option => option.position === game.correctOption)?.text }}</p>
-        <p v-if="!host && game.type === 'QUIZ'" class="mt-2">{{ game.chosenOption === null ? 'Вы не ответили' : game.chosenOption === game.correctOption ? '✓ Вы ответили верно' : '✕ Вы ответили неверно' }}</p>
+        <p class="mt-2 break-words">✓ Правильный {{ game.type === 'QUIZ' ? 'ответ' : 'исход' }} — {{ game.options.filter(option => game.correctOptions?.includes(option.position) || option.position === game.correctOption).map(option => option.text).join(', ') }}</p>
+        <p v-if="!host && game.type === 'QUIZ'" class="mt-2">{{ game.chosenOption === null ? 'Вы не ответили' : (game.answerRule === 'ALL' ? JSON.stringify(game.chosenOptions?.slice().sort()) === JSON.stringify(game.correctOptions?.slice().sort()) : game.correctOptions?.includes(game.chosenOption)) ? '✓ Вы ответили верно' : '✕ Вы ответили неверно' }}</p>
         <MediaImage v-if="game.image" :path="host ? `/api/sessions/${sessionId}/game/images/${game.image.id}` : `/api/lobby/${sessionId}/game/images/${game.image.id}`" :player-token="host ? undefined : token" :alt="game.type === 'QUIZ' ? 'Изображение ответа' : 'Изображение события'" />
         <button v-if="host" type="button" class="mt-4 min-h-11 rounded-control bg-brand-primary px-4 font-semibold disabled:opacity-50" :disabled="busy || disconnected" @click="action('next')">Далее</button>
       </section>
@@ -166,8 +168,9 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve', opt
         <ul class="mt-4 space-y-2">
           <li v-for="option in game.options" :key="option.position" class="rounded-control bg-raised p-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="min-w-0 break-words">{{ option.text }} <span v-if="game.phase === 'RESULT' && game.correctOption === option.position" class="text-link">✓ Верный исход</span><span v-else-if="game.phase === 'RESULT' && game.chosenOption === option.position" class="text-danger">✕ Ваш ответ</span></span>
-              <button v-if="!host && game.type === 'QUIZ' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" type="button" class="min-h-11 rounded-control bg-brand-primary px-4 font-semibold disabled:opacity-50" :disabled="busy || disconnected || !accepting || game.chosenOption !== null" @click="action('answer', option.position)">{{ game.chosenOption === option.position ? 'Ответ принят' : 'Ответить' }}</button>
+              <span class="min-w-0 break-words">{{ option.text }} <span v-if="game.phase === 'RESULT' && (game.correctOptions?.includes(option.position) || game.correctOption === option.position)" class="text-link">✓ Верный исход</span><span v-else-if="game.phase === 'RESULT' && game.chosenOption === option.position" class="text-danger">✕ Ваш ответ</span></span>
+              <UCheckbox v-if="!host && game.type === 'QUIZ' && game.answerRule === 'ALL' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" :model-value="selectedAnswers.includes(option.position)" :disabled="busy || disconnected || !accepting || game.chosenOption !== null" :aria-label="`Выбрать ${option.text}`" @update:model-value="toggleAnswer(option.position, $event)" />
+              <button v-if="!host && game.type === 'QUIZ' && game.answerRule !== 'ALL' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" type="button" class="min-h-11 rounded-control bg-brand-primary px-4 font-semibold disabled:opacity-50" :disabled="busy || disconnected || !accepting || game.chosenOption !== null" @click="action('answer', option.position)">{{ game.chosenOption === option.position ? 'Ответ принят' : 'Ответить' }}</button>
               <button v-if="host && game.type === 'MARKET' && game.phase === 'AWAIT_RESULT'" type="button" class="min-h-11 text-link underline disabled:opacity-50" :disabled="busy || disconnected" @click="confirmation = option.position">Выбрать исход</button>
             </div>
             <form v-if="!host && game.type === 'MARKET' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" class="mt-3 flex flex-wrap items-end gap-2" @submit.prevent="action('bet', option.position, option.position === 0 ? betA : betB)">
@@ -177,6 +180,7 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve', opt
             </form>
           </li>
         </ul>
+        <UButton v-if="!host && game.type === 'QUIZ' && game.answerRule === 'ALL' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" class="mt-4" :disabled="busy || disconnected || !accepting || !selectedAnswers.length || game.chosenOption !== null" @click="action('answer')">Ответить</UButton>
         <div v-if="confirmation !== null" class="mt-4 rounded-control border border-divider p-3" role="group" aria-label="Подтвердить результат рынка">
           <p>Зафиксировать исход «{{ game.options.find(item => item.position === confirmation)?.text }}»? Расчёт изменить нельзя.</p>
           <button type="button" class="mr-4 min-h-11 text-link underline" :disabled="busy || disconnected" @click="action('resolve', confirmation)">Подтвердить</button>

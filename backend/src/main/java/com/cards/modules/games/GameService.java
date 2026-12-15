@@ -320,6 +320,7 @@ public class GameService {
             VALUES (?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?)
             """, questionId, stage, position, json.writeValueAsString(snapshot.question()),
             json.writeValueAsString(snapshot.answer()), card.getImageId() == null ? null : UUID.fromString(card.getImageId()), card.getDeckId());
+        db.update("UPDATE event_version_questions SET answer_rule=? WHERE id=?", "ALL".equals(card.getAnswerRule()) ? "ALL" : "ANY", questionId);
         for (int index = 0; index < snapshot.options().size(); index++) {
             var option = snapshot.options().get(index);
             db.update("INSERT INTO event_version_options (question_id, position, text, correct) VALUES (?, ?, ?, ?)",
@@ -329,6 +330,19 @@ public class GameService {
     }
 
     private void publishJeopardy(UUID version, int position, Stage stage, Long owner) {
+        // New stages reference one collection; resolve its current categories at publication.
+        if (stage.deckId() != null && !stage.deckId().isBlank()) {
+            var deck = access.getDeckForRead(stage.deckId(), owner);
+            if (deck.getType() != DeckType.JEOPARDY) throw new IllegalArgumentException("Выберите коллекцию «Своя игра»");
+            var source = cards.list(stage.deckId(), owner);
+            var collectionCategories = cards.categories(stage.deckId(), owner);
+            if (collectionCategories.isEmpty()) throw new IllegalArgumentException("Добавьте категории в редакторе коллекции");
+            if (source.stream().anyMatch(card -> card.getCategoryId() == null || collectionCategories.stream().noneMatch(category -> category.id().equals(card.getCategoryId())))) throw new IllegalArgumentException("Распределите все карточки по категориям в коллекции");
+            String categoryDeckId = stage.deckId();
+            var sections = collectionCategories.stream().map(category -> new GameModels.JeopardyCategory(UUID.fromString(category.id()), category.title(), categoryDeckId, source.stream().filter(card -> category.id().equals(card.getCategoryId())).map(card -> new GameModels.JeopardyPrice(card.getId(), card.getPoints() == null ? 100 : card.getPoints())).toList())).filter(category -> !category.prices().isEmpty()).toList();
+            if (sections.isEmpty()) throw new IllegalArgumentException("Добавьте карточки в категории коллекции");
+            stage = new Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), stage.quiz(), stage.market(), new GameModels.JeopardySettings(sections, stage.jeopardy().seconds(), stage.jeopardy().wrongPenalty(), stage.jeopardy().answerMode(), stage.jeopardy().manualBonusPercent()));
+        }
         if (stage.jeopardy().categories().isEmpty()) throw new IllegalArgumentException("Добавьте категории для «Своей игры»");
         UUID stageId = UUID.randomUUID();
         db.update("INSERT INTO event_version_stages(id,version_id,position,title,type,seconds,points) VALUES (?,?,?,?, 'JEOPARDY',?,0)", stageId, version, position, stage.title(), stage.jeopardy().seconds());
@@ -343,6 +357,7 @@ public class GameService {
                 if (deck.getType() != DeckType.QUIZ && deck.getType() != DeckType.JEOPARDY) throw new IllegalArgumentException("Выберите игровую коллекцию");
                 source = cards.list(category.deckId(), owner);
             } catch (NotFoundException | AccessDeniedException ex) { throw new IllegalArgumentException("Коллекция категории недоступна"); }
+            if (stage.deckId() != null && !stage.deckId().isBlank()) source = source.stream().filter(card -> category.id().toString().equals(card.getCategoryId())).toList();
             if (source.isEmpty() || source.size() != category.prices().size()) throw new IllegalArgumentException("Укажите стоимость каждой карточки категории");
             UUID categoryId = UUID.randomUUID();
             db.update("INSERT INTO event_version_jeopardy_categories(id,stage_id,position,title) VALUES (?,?,?,?)", categoryId, stageId, categoryPosition++, category.title());

@@ -26,6 +26,7 @@ import lombok.extern.slf4j.Slf4j;
 public class DeckService {
     private final DeckRepository deckRepository;
     private final CardRepository cardRepository;
+    private final DeckCategoryRepository categories;
     private final AccessService accessService;
     private final MongoOperations mongo;
     private final RecentDecksCache recentDecks;
@@ -103,6 +104,7 @@ public class DeckService {
     public void delete(String deckId, Long userId) {
         accessService.getDeckForWrite(deckId, userId);
         cardRepository.deleteByDeckId(deckId);
+        categories.deleteByDeckId(deckId);
         deckRepository.deleteById(deckId);
         recentDecks.invalidate(userId);
     }
@@ -113,6 +115,7 @@ public class DeckService {
             .toList();
         if (!deckIds.isEmpty()) {
             cardRepository.deleteByDeckIdIn(deckIds);
+            categories.deleteByDeckIdIn(deckIds);
             deckRepository.deleteAllById(deckIds);
         }
         recentDecks.invalidate(ownerId);

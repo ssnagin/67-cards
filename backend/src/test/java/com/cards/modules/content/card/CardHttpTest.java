@@ -39,6 +39,17 @@ class CardHttpTest extends AuthenticatedApiTest {
     private String readerToken;
 
     @Test
+    void preservesMultipleCorrectAnswersAndRule() throws Exception {
+        Deck deck = saveDeck(ownerId, "Ответы", false);
+        Card card = saveCard(deck.getId());
+        String body = CARD_BODY.replaceFirst("\\{", "{\"quizOptions\":[\"А\",\"Б\",\"В\"],\"correctOption\":0,\"correctOptions\":[0,2],\"answerRule\":\"ALL\",");
+        mvc.perform(put(CARD, deck.getId(), card.getId()).header("Authorization", ownerToken).contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.correctOptions[1]").value(2)).andExpect(jsonPath("$.answerRule").value("ALL"));
+        mvc.perform(put(CARD, deck.getId(), card.getId()).header("Authorization", ownerToken).contentType(MediaType.APPLICATION_JSON).content(CARD_BODY))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.correctOptions[1]").value(2)).andExpect(jsonPath("$.answerRule").value("ALL"));
+    }
+
+    @Test
     void batchCreatesCardsOnlyInAnOwnedDeck() throws Exception {
         Deck deck = saveDeck(ownerId, "Шаблон", false);
         String batch = "{\"cards\":[" + CARD_BODY + "," + CARD_BODY + "]}";

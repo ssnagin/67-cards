@@ -14,17 +14,18 @@ export interface EndpointConfig<Req = undefined, Res = undefined> {
   _res?: Res
 }
 
+export type DeckCategory = { id: string; deckId: string; title: string; position: number }
 export type LobbyPlayer = { id: string; name: string }
 export type LobbySession = { id: string; players: LobbyPlayer[]; status: string }
 export type HostLobbySession = LobbySession & { code: string; inviteId: string }
 export type ActiveLobby = { id: string; title: string; code: string; playerCount: number }
 export type JoinLobbyResponse = { session: LobbySession; playerId: string; token: string }
 export type LeaderDraw = { playerId: string; playerName: string; face: number; sides: number; applied: boolean; balanceBefore: number; balanceAfter: number }
-export type GameView = { leaderDraw?: LeaderDraw | null; status: string; roundId: string | null; phase: string | null; type: string | null; stageTitle: string | null; question: unknown; options: { position: number; text: string }[]; opensAt: string | null; deadline: string | null; serverNow: string; correctOption: number | null; chosenOption: number | null; betA: number; betB: number; betRevisionA: number; betRevisionB: number; availableBalance: number | null; pool: number | null; allowChange: boolean; minBet: number; maxBet: number; scores: { id: string; name: string; balance: number; change: number }[]; image?: { id: string; scope: string } | null }
+export type GameView = { answerRule?: 'ANY' | 'ALL' | null; correctOptions?: number[]; chosenOptions?: number[]; leaderDraw?: LeaderDraw | null; status: string; roundId: string | null; phase: string | null; type: string | null; stageTitle: string | null; question: unknown; options: { position: number; text: string }[]; opensAt: string | null; deadline: string | null; serverNow: string; correctOption: number | null; chosenOption: number | null; betA: number; betB: number; betRevisionA: number; betRevisionB: number; availableBalance: number | null; pool: number | null; allowChange: boolean; minBet: number; maxBet: number; scores: { id: string; name: string; balance: number; change: number }[]; image?: { id: string; scope: string } | null }
 
 export type ScoreAdjustment = { id: string; playerId: string; playerName: string; authorId: number; amount: number; reason: string; createdAt: string }
 
-export type JeopardyView = { roundId: string; phase: string; categories: { id: string; title: string; questions: { id: string; points: number; played: boolean }[] }[]; correctOption?: number | null; respondentId: string | null; respondentName: string | null; answer: unknown; correct: boolean | null; answerMode: 'MANUAL' | 'CHOICE'; canAnswer: boolean }
+export type JeopardyView = { roundId: string; phase: string; categories: { id: string; title: string; questions: { id: string; points: number; played: boolean }[] }[]; correctOption?: number | null; correctOptions?: number[]; respondentId: string | null; respondentName: string | null; answer: unknown; correct: boolean | null; answerMode: 'MANUAL' | 'CHOICE'; canAnswer: boolean }
 
 export const apiEndpoints = {
     sessions: {
@@ -54,8 +55,8 @@ export const apiEndpoints = {
         game: (id: string) => ({ path: `/api/lobby/${id}/game`, method: 'GET' } as EndpointConfig<undefined, GameView>),
         jeopardy: (id: string) => ({ path: `/api/lobby/${id}/game/jeopardy`, method: 'GET' } as EndpointConfig<undefined, JeopardyView>),
         jeopardyReady: (id: string) => ({ path: `/api/lobby/${id}/game/jeopardy/ready`, method: 'POST' } as EndpointConfig<{ roundId: string }, { position: number }>),
-        jeopardyAnswer: (id: string) => ({ path: `/api/lobby/${id}/game/jeopardy/answer`, method: 'POST' } as EndpointConfig<{ roundId: string; option: number }, GameView>),
-        answer: (id: string) => ({ path: `/api/lobby/${id}/game/answer`, method: 'POST' } as EndpointConfig<{ roundId: string; option: number }, GameView>),
+        jeopardyAnswer: (id: string) => ({ path: `/api/lobby/${id}/game/jeopardy/answer`, method: 'POST' } as EndpointConfig<{ roundId: string; option?: number; options?: number[] }, GameView>),
+        answer: (id: string) => ({ path: `/api/lobby/${id}/game/answer`, method: 'POST' } as EndpointConfig<{ roundId: string; option?: number; options?: number[] }, GameView>),
         bet: (id: string) => ({ path: `/api/lobby/${id}/game/bet`, method: 'POST' } as EndpointConfig<{ roundId: string; outcome: number; amount: number; expectedRevision: number }, GameView>),
     },
     events: {
@@ -97,6 +98,13 @@ export const apiEndpoints = {
             method: 'POST'
         } as EndpointConfig<RegisterData, StatusResponse>
     },
+    categories: (deckId: string) => ({
+        list: { path: `/api/decks/${deckId}/categories`, method: 'GET' } as EndpointConfig<undefined, DeckCategory[]>,
+        create: { path: `/api/decks/${deckId}/categories`, method: 'POST' } as EndpointConfig<{ title: string }, DeckCategory>,
+        rename: (id: string) => ({ path: `/api/decks/${deckId}/categories/${id}`, method: 'PUT' } as EndpointConfig<{ title: string }, DeckCategory>),
+        reorder: { path: `/api/decks/${deckId}/categories/order`, method: 'PUT' } as EndpointConfig<{ ids: string[] }, DeckCategory[]>,
+        delete: (id: string) => ({ path: `/api/decks/${deckId}/categories/${id}`, method: 'DELETE' } as EndpointConfig<undefined, void>),
+    }),
     cards: (deckId: string) => ({
         list: {
             path: `/api/decks/${deckId}/cards`,

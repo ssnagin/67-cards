@@ -37,6 +37,19 @@ class DeckHttpTest extends AuthenticatedApiTest {
     private String otherToken;
 
     @Test
+    void categoriesBelongToCollectionAndCannotBeDeletedWhileUsed() throws Exception {
+        Deck deck = saveDeck(ownerId, "Поле", false); deck.setType(DeckType.JEOPARDY); deck = decks.save(deck);
+        var response = mvc.perform(post(DECK + "/categories", deck.getId()).header("Authorization", ownerToken).contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"Наука\"}"))
+            .andExpect(status().isOk()).andReturn().getResponse();
+        String id = JSON.readTree(response.getContentAsByteArray()).get("id").asString();
+        mvc.perform(get(DECK + "/categories", deck.getId()).header("Authorization", otherToken)).andExpect(status().isForbidden());
+        Card card = saveCard(deck.getId()); card.setCategoryId(id); cards.save(card);
+        mvc.perform(delete(DECK + "/categories/{category}", deck.getId(), id).header("Authorization", ownerToken)).andExpect(status().isConflict());
+        card.setCategoryId(null); cards.save(card);
+        mvc.perform(delete(DECK + "/categories/{category}", deck.getId(), id).header("Authorization", ownerToken)).andExpect(status().isNoContent());
+    }
+
+    @Test
     void ownerCanSwitchGameModeWithoutChangingCards() throws Exception {
         Deck deck = saveDeck(ownerId, "Викторина", false);
         deck.setType(DeckType.QUIZ);

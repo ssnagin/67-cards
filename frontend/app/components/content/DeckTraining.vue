@@ -9,6 +9,9 @@ const emit = defineEmits<{ close: [] }>()
 const index = ref(0)
 const revealed = ref(false)
 const selectedOption = ref<number | null>(null)
+const selectedOptions = ref<number[]>([])
+const correctOptions = computed(() => current.value?.correctOptions ?? (current.value?.correctOption == null ? [] : [current.value.correctOption]))
+const correctAnswer = computed(() => current.value?.answerRule === 'ALL' ? JSON.stringify([...selectedOptions.value].sort()) === JSON.stringify([...correctOptions.value].sort()) : selectedOption.value !== null && correctOptions.value.includes(selectedOption.value))
 const completed = ref<Set<string>>(new Set())
 const current = computed(() => props.cards[index.value])
 const progress = computed(() => completed.value.size)
@@ -16,10 +19,11 @@ const quizOptions = computed(() => (current.value?.quizOptions ?? [])
   .map((text, index) => ({ text, index }))
   .filter(option => option.text.trim()))
 const quizReady = computed(() => quizOptions.value.length >= 2
-  && quizOptions.value.some(option => option.index === current.value?.correctOption))
+  && quizOptions.value.some(option => correctOptions.value.includes(option.index)))
 
 function answer(option: number) {
   if (!quizReady.value || selectedOption.value !== null) return
+  if (current.value?.answerRule === 'ALL') { selectedOptions.value = selectedOptions.value.includes(option) ? selectedOptions.value.filter(i => i !== option) : [...selectedOptions.value, option]; return }
   selectedOption.value = option
   reveal()
 }
@@ -40,6 +44,7 @@ function move(offset: number) {
   index.value = Math.max(0, Math.min(props.cards.length - 1, index.value + offset))
   revealed.value = false
   selectedOption.value = null
+  selectedOptions.value = []
 }
 </script>
 
@@ -65,13 +70,14 @@ function move(offset: number) {
                   @click="answer(option.index)"
                 >
                   {{ option.text }}
-                  <span v-if="revealed && option.index === current.correctOption" class="ml-2 text-link">✓ Правильный ответ</span>
-                  <span v-else-if="option.index === selectedOption" class="ml-2 text-danger">✕ Ваш ответ</span>
+                  <span v-if="revealed && correctOptions.includes(option.index)" class="ml-2 text-link">✓ Правильный ответ</span>
+                  <span v-else-if="option.index === selectedOption || selectedOptions.includes(option.index)" class="ml-2 text-danger">✕ Ваш ответ</span>
                 </button>
               </li>
             </ul>
-            <p v-else class="text-muted">Для проверки ответа заполните хотя бы два варианта и отметьте правильный.</p>
-            <p v-if="revealed" role="status">{{ selectedOption === current.correctOption ? 'Верно!' : 'Неверно.' }}</p>
+            <UButton v-if="quizReady && current.answerRule === 'ALL' && !revealed" class="mt-3" :disabled="!selectedOptions.length" @click="reveal">Проверить ответ</UButton>
+            <p v-if="!quizReady" class="text-muted">Для проверки ответа заполните хотя бы два варианта и отметьте правильный.</p>
+            <p v-if="revealed" role="status">{{ correctAnswer ? 'Верно!' : 'Неверно.' }}</p>
           </template>
           <div v-if="revealed && !quiz" class="border-t border-divider pt-5">
             <h2 class="mb-3 text-sm text-muted">Ответ</h2>
