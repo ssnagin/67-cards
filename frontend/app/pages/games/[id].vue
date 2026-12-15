@@ -564,8 +564,8 @@ function drop(id: string, event: DragEvent) {
                   <div class="sm:col-span-2 space-y-3">
                     <p class="text-sm text-muted">Добавьте категории из игровых коллекций и укажите стоимость каждой карточки. Ведущий выбирает вопрос, а право ответа получает первый нажавший «Готов».</p>
                     <label class="block">Время приёма готовности, сек.<input v-model.number="stageForm.jeopardy.seconds" type="number" min="1" max="3600" required class="settings-input"></label>
-                    <label class="block">Способ ответа<select v-model="stageForm.jeopardy.answerMode" class="settings-input"><option value="MANUAL">Устно, оценка ведущего</option><option value="CHOICE">Выбор варианта на устройстве</option></select></label>
-                    <label v-if="stageForm.jeopardy.answerMode !== 'CHOICE'" class="block">Начисление за устный ответ, % от стоимости<input v-model.number="stageForm.jeopardy.manualBonusPercent" type="number" min="100" max="1000" required class="settings-input"></label>
+                    <p class="text-muted">Карточки с вариантами проверяются автоматически, карточки без вариантов оценивает ведущий.</p>
+                    <label class="block">Начисление за устный ответ, % от стоимости<input v-model.number="stageForm.jeopardy.manualBonusPercent" type="number" min="100" max="1000" required class="settings-input"></label>
                     <label class="flex min-h-11 items-center gap-2"><input type="checkbox" :checked="stageForm.jeopardy.wrongPenalty === null" @change="stageForm.jeopardy.wrongPenalty = ($event.target as HTMLInputElement).checked ? null : 0"> Штраф равен стоимости вопроса</label>
                     <label v-if="stageForm.jeopardy.wrongPenalty !== null" class="block">Фиксированный штраф за неверный ответ<input v-model.number="stageForm.jeopardy.wrongPenalty" type="number" min="0" max="1000000" required class="settings-input"></label>
                     <p class="text-sm text-muted">Ноль отключает штраф.</p>

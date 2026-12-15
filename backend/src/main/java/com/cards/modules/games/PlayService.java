@@ -305,7 +305,7 @@ public class PlayService {
             Object blocks = json.readValue(question, Object.class);
             List<Option> options = db.query("SELECT position, text FROM event_version_options WHERE question_id=? ORDER BY position", (rs, row) -> new Option(rs.getInt(1), rs.getString(2)), round.questionId());
             // Oral questions do not disclose the source card’s quiz options to players.
-            if (stage.type().equals("JEOPARDY") && player != null && !round.phase().equals("RESULT") && db.query("SELECT answer_mode FROM event_version_jeopardy_settings WHERE stage_id=?", (rs, row) -> rs.getString(1), round.stageId()).stream().findFirst().orElse("MANUAL").equals("MANUAL")) options = List.of();
+            if (stage.type().equals("JEOPARDY") && player != null && !round.phase().equals("RESULT") && questionAnswerMode(round).equals("MANUAL")) options = List.of();
             Integer correct = round.phase().equals("RESULT") ? db.query("SELECT position FROM event_version_options WHERE question_id=? AND correct", (rs, row) -> rs.getInt(1), round.questionId()).stream().findFirst().orElse(null) : null;
             Integer selected = player == null ? null : db.query("SELECT option_position FROM game_quiz_answers WHERE round_id=? AND player_id=?", (rs, row) -> rs.getInt(1), round.id(), player).stream().findFirst().orElse(null);
             // An answer image must never be disclosed before the result is revealed.
@@ -357,6 +357,7 @@ public class PlayService {
         if (round.phase().equals("RESULT")) { if (!Objects.equals(round.result(), correct ? 1 : 0)) throw conflict("Оценка уже сохранена"); return view(id, null); }
         if (!round.phase().equals("OPEN") && !round.phase().equals("AWAIT_RESULT")) throw conflict("Оценка пока недоступна");
         UUID respondent = currentRespondent(round.id());
+        if (checkPlayer && respondent != null && questionAnswerMode(round).equals("CHOICE")) throw conflict("Игрок выбирает вариант ответа самостоятельно");
         if (checkPlayer && !Objects.equals(respondent, expectedPlayer)) throw conflict("Очередь ответа изменилась. Обновите оценку");
         if (respondent == null && (correct || !round.phase().equals("AWAIT_RESULT"))) throw conflict("Игроки ещё не нажали «Готов»");
         if (respondent != null) db.update("INSERT INTO game_jeopardy_answers(round_id, player_id, correct) VALUES (?,?,?)", round.id(), respondent, correct);
@@ -374,7 +375,7 @@ public class PlayService {
             if (!player.equals(prior[0]) || !Integer.valueOf(option).equals(prior[1])) throw conflict("Ответ уже принят");
             return view(id, player);
         }
-        String mode = db.query("SELECT answer_mode FROM event_version_jeopardy_settings WHERE stage_id=?", (rs, row) -> rs.getString(1), round.stageId()).stream().findFirst().orElse("MANUAL");
+        String mode = questionAnswerMode(round);
         if (!"CHOICE".equals(mode) || !(round.phase().equals("OPEN") || round.phase().equals("AWAIT_RESULT"))) throw conflict("Ответ сейчас недоступен");
         UUID respondent = currentRespondent(round.id());
         if (!player.equals(respondent)) throw conflict("Право ответа принадлежит другому игроку");
@@ -386,7 +387,7 @@ public class PlayService {
 
     private View finishJeopardy(UUID id, Round round, UUID respondent, boolean correct) {
         // An unset penalty preserves the historical rule: deduct the question value.
-        int[] values = db.queryForObject("SELECT q.points, coalesce(s.wrong_penalty, q.points), CASE WHEN s.answer_mode='MANUAL' THEN s.manual_bonus_percent ELSE 100 END FROM event_version_jeopardy_questions q LEFT JOIN event_version_jeopardy_settings s ON s.stage_id=q.stage_id WHERE q.question_id=?", (rs, row) -> new int[] {rs.getInt(1), rs.getInt(2), rs.getInt(3)}, round.questionId());
+        int[] values = db.queryForObject("SELECT q.points, coalesce(s.wrong_penalty, q.points), CASE WHEN NOT EXISTS (SELECT 1 FROM event_version_options o WHERE o.question_id=q.question_id) THEN coalesce(s.manual_bonus_percent,100) ELSE 100 END FROM event_version_jeopardy_questions q LEFT JOIN event_version_jeopardy_settings s ON s.stage_id=q.stage_id WHERE q.question_id=?", (rs, row) -> new int[] {rs.getInt(1), rs.getInt(2), rs.getInt(3)}, round.questionId());
         if (respondent != null) score(id, respondent, round.id(), "JEOPARDY", new DynamicBalance(db).reward(id, round.id(), respondent, correct ? (long) values[0] * values[2] / 100 : -values[1]));
         // A wrong answer passes control to the next registered player.
         if (!correct && currentRespondent(round.id()) != null) return view(id, null);
@@ -397,6 +398,12 @@ public class PlayService {
 
     private UUID currentRespondent(UUID round) {
         return db.query("SELECT b.player_id FROM game_jeopardy_presses b WHERE b.round_id=? AND NOT EXISTS (SELECT 1 FROM game_jeopardy_answers a WHERE a.round_id=b.round_id AND a.player_id=b.player_id) ORDER BY b.position LIMIT 1", (rs, row) -> rs.getObject(1, UUID.class), round).stream().findFirst().orElse(null);
+    }
+    @Transactional
+    public JeopardyState jeopardyDisplay(UUID id, long owner) { Session session = hostLock(id, owner); if (session.status().equals("RUNNING")) settleDue(id); return jeopardyState(id, false, null); }
+    private String questionAnswerMode(Round round) {
+        if (round.questionId() == null) return "MANUAL";
+        return Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM event_version_options WHERE question_id=?)", Boolean.class, round.questionId())) ? "CHOICE" : "MANUAL";
     }
     @Transactional
     public JeopardyState jeopardyHost(UUID id, long owner) { Session session = hostLock(id, owner); if (session.status().equals("RUNNING")) settleDue(id); return jeopardyState(id, true, null); }
@@ -426,7 +433,7 @@ public class PlayService {
         var respondent = db.query("SELECT p.id,p.name FROM game_jeopardy_presses b JOIN session_players p ON p.id=b.player_id WHERE b.round_id=? AND ((? = 'RESULT' AND EXISTS (SELECT 1 FROM game_jeopardy_answers a WHERE a.round_id=b.round_id AND a.player_id=b.player_id)) OR (? <> 'RESULT' AND NOT EXISTS (SELECT 1 FROM game_jeopardy_answers a WHERE a.round_id=b.round_id AND a.player_id=b.player_id))) ORDER BY CASE WHEN ? = 'RESULT' THEN b.position END DESC, b.position LIMIT 1", (rs, n) -> new Object[]{rs.getObject(1, UUID.class),rs.getString(2)}, round.id(), round.phase(), round.phase(), round.phase()).stream().findFirst().orElse(null);
         Object answer = (round.phase().equals("RESULT") || host && (round.phase().equals("OPEN") || round.phase().equals("AWAIT_RESULT"))) ? json.readValue(db.queryForObject("SELECT answer::text FROM event_version_questions WHERE id=?", String.class, round.questionId()), Object.class) : null;
         Integer correctOption = round.questionId() != null && (round.phase().equals("RESULT") || host && (round.phase().equals("OPEN") || round.phase().equals("AWAIT_RESULT"))) ? db.query("SELECT position FROM event_version_options WHERE question_id=? AND correct", (rs, row) -> rs.getInt(1), round.questionId()).stream().findFirst().orElse(null) : null;
-        String mode = db.query("SELECT answer_mode FROM event_version_jeopardy_settings WHERE stage_id=?", (rs, row) -> rs.getString(1), round.stageId()).stream().findFirst().orElse("MANUAL");
+        String mode = questionAnswerMode(round);
         boolean canAnswer = player != null && respondent != null && player.equals(respondent[0]) && "CHOICE".equals(mode) && (round.phase().equals("OPEN") || round.phase().equals("AWAIT_RESULT"));
         return new JeopardyState(round.id(), round.phase(), categories, respondent == null ? null : (UUID)respondent[0], respondent == null ? null : (String)respondent[1], answer, round.result() == null ? null : round.result() == 1, correctOption, mode, canAnswer);
     }

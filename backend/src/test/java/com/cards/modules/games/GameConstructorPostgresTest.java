@@ -237,6 +237,20 @@ class GameConstructorPostgresTest {
     }
 
     @Test
+    void jeopardyPublishesMixedCardsInOneCategory() throws Exception {
+        var oral = quizCard(); oral.setId("oral"); oral.setQuizOptions(null); oral.setCorrectOption(null);
+        var choice = quizCard(); choice.setId("choice");
+        provideCards("mixed", List.of(oral, choice));
+        UUID event = UUID.randomUUID();
+        var category = new GameModels.JeopardyCategory(UUID.randomUUID(), "Вопросы", "mixed", List.of(new GameModels.JeopardyPrice("oral", 100), new GameModels.JeopardyPrice("choice", 200)));
+        var stage = new GameModels.Stage(UUID.randomUUID(), "JEOPARDY", "Своя игра", null, null, null, new GameModels.JeopardySettings(List.of(category), 30, null, "CHOICE", 100));
+        assertThat(save(event, new GameModels.SaveRequest("Игра", 0L, List.of(stage))).getResponse().getStatus()).isEqualTo(200);
+        publishedVersion(event, 1);
+        assertThat(db.queryForObject("SELECT count(*) FROM event_version_questions", Integer.class)).isEqualTo(2);
+        assertThat(db.queryForObject("SELECT count(DISTINCT question_id) FROM event_version_options", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
     void jeopardyCollectionPublishesOpenAnswerWithoutQuizOptions() throws Exception {
         var card = quizCard();
         card.setId("card-a");

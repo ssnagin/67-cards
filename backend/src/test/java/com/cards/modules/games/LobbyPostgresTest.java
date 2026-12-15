@@ -120,6 +120,16 @@ class LobbyPostgresTest {
     }
 
     @Test
+    void deletingGameRequiresOwnerAndRemovesItsLobby() {
+        var lobby = openPublishedRoom();
+        UUID event = db.queryForObject("SELECT event_id FROM game_sessions WHERE id=?", UUID.class, lobby.id());
+        assertThatExceptionOfType(com.cards.commons.web.NotFoundException.class).isThrownBy(() -> games.delete(event, other));
+        assertThat(lobbies.host(lobby.id(), owner)).isNotNull();
+        games.delete(event, owner);
+        assertThat(db.queryForObject("SELECT count(*) FROM game_sessions WHERE id=?", Integer.class, lobby.id())).isZero();
+    }
+
+    @Test
     void opensOnlyPublishedEventsAndReusesTheCurrentVersionsRoom() {
         UUID eventId = saveDraft();
         UUID version = games.publish(eventId, owner, 1).publishedVersionId();
@@ -352,6 +362,9 @@ class LobbyPostgresTest {
         makeRoundReady(lobby.id(), board.roundId());
         play.readyJeopardy(lobby.id(), first.token(), board.roundId());
         play.readyJeopardy(lobby.id(), second.token(), board.roundId());
+        assertThat(play.jeopardyDisplay(lobby.id(), owner).answer()).isNull();
+        assertThat(play.jeopardyDisplay(lobby.id(), owner).correctOption()).isNull();
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.jeopardyDisplay(lobby.id(), other));
         assertThat(play.jeopardyGuest(lobby.id(), first.token()).canAnswer()).isTrue();
         assertThat(play.jeopardyGuest(lobby.id(), second.token()).canAnswer()).isFalse();
         assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.answerJeopardy(lobby.id(), second.token(), board.roundId(), 1));

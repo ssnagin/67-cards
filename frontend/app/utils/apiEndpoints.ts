@@ -36,6 +36,7 @@ export const apiEndpoints = {
         close: (id: string) => ({ path: `/api/sessions/${id}/close`, method: 'POST' } as EndpointConfig<undefined, HostLobbySession>),
         kick: (id: string, playerId: string) => ({ path: `/api/sessions/${id}/players/${playerId}/kick`, method: 'POST' } as EndpointConfig<undefined, HostLobbySession>),
         game: (id: string) => ({ path: `/api/sessions/${id}/game`, method: 'GET' } as EndpointConfig<undefined, GameView>),
+        displayJeopardy: (id: string) => ({ path: `/api/sessions/${id}/display/jeopardy`, method: 'GET' } as EndpointConfig<undefined, JeopardyView>),
         jeopardy: (id: string) => ({ path: `/api/sessions/${id}/game/jeopardy`, method: 'GET' } as EndpointConfig<undefined, JeopardyView>),
         jeopardySelect: (id: string) => ({ path: `/api/sessions/${id}/game/jeopardy/select`, method: 'POST' } as EndpointConfig<{ roundId: string; questionId: string }, GameView>),
         jeopardyJudge: (id: string) => ({ path: `/api/sessions/${id}/game/jeopardy/judge`, method: 'POST' } as EndpointConfig<{ roundId: string; correct: boolean }, GameView>),
@@ -58,6 +59,7 @@ export const apiEndpoints = {
         bet: (id: string) => ({ path: `/api/lobby/${id}/game/bet`, method: 'POST' } as EndpointConfig<{ roundId: string; outcome: number; amount: number; expectedRevision: number }, GameView>),
     },
     events: {
+        delete: (id: string) => ({ path: `/api/events/${id}`, method: 'DELETE' } as EndpointConfig<undefined, void>),
         list: { path: '/api/events', method: 'GET' } as EndpointConfig<undefined, GameDraft[]>,
         get: (id: string) => ({ path: `/api/events/${id}`, method: 'GET' } as EndpointConfig<undefined, GameDraft>),
         save: (id: string) => ({ path: `/api/events/${id}`, method: 'PUT' } as EndpointConfig<SaveGame, GameDraft>),

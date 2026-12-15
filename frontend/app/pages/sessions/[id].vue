@@ -108,6 +108,7 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
   <div><AppHeader hide-collections /><main class="mx-auto max-w-3xl px-4 py-8">
     <NuxtLink to="/" class="inline-block min-h-11 text-link underline">Рабочее пространство</NuxtLink>
     <h1 class="mt-4 text-3xl font-semibold">Лобби ведущего</h1>
+    <NuxtLink v-if="session" :to="`/sessions/${session.id}/display`" target="_blank" class="mt-3 inline-block min-h-11 text-link underline">Открыть экран для трансляции</NuxtLink>
     <p v-if="loading" role="status" class="mt-4 text-muted">Загружаем лобби…</p>
     <p v-if="error" role="alert" class="mt-4 text-danger">{{ error }}</p>
     <p v-if="closeError" role="alert" class="mt-4 text-danger">{{ closeError }}</p>

@@ -29,6 +29,16 @@ const openLobbyWithConfirmation = useOpenLobby()
 const lobbyError = ref('')
 const lobbyLoading = ref(true)
 const openingGame = ref('')
+const deletingGame = ref('')
+const confirmDeleteGame = ref<{ id: string; title: string } | null>(null)
+async function deleteGame() {
+  if (!confirmDeleteGame.value || deletingGame.value) return
+  const game = confirmDeleteGame.value
+  deletingGame.value = game.id
+  try { await api.request(apiEndpoints.events.delete(game.id)); confirmDeleteGame.value = null; await Promise.all([refreshGames(), refreshLobbies()]); showNotice(`Игра «${game.title}» удалена.`) }
+  catch (failure) { lobbyError.value = (failure as { data?: { message?: string } }).data?.message || 'Не удалось удалить игру.' }
+  finally { deletingGame.value = '' }
+}
 async function refreshLobbies() {
   lobbyLoading.value = true
   try { activeLobbies.value = await api.request(apiEndpoints.sessions.active); lobbyError.value = '' }
@@ -333,6 +343,8 @@ onMounted(() => { void refresh(); void refreshLobbies() })
                 <NuxtLink :to="`/games/${game.id}`" :aria-label="`Редактировать игру «${game.title}»`" class="inline-grid h-11 w-11 place-items-center rounded-control text-muted hover:bg-raised hover:text-link focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
                   <AppIcon name="pen" :size="16" />
                 </NuxtLink>
+                <button type="button" :aria-label="`Удалить игру «${game.title}»`" title="Удалить игру" class="inline-grid h-11 w-11 place-items-center rounded-control text-danger hover:bg-raised focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @click="confirmDeleteGame = { id: game.id, title: game.title }"><AppIcon name="trash" :size="16" /></button>
+                <div v-if="confirmDeleteGame?.id === game.id" role="group" aria-label="Подтверждение удаления игры" class="rounded-control border border-danger p-3 text-left"><p>Удалить игру «{{ game.title }}»? Её лобби и результаты также удалятся. Отменить удаление нельзя.</p><button class="mr-3 min-h-11 text-danger underline" :disabled="!!deletingGame" @click="deleteGame">Удалить</button><button class="min-h-11 text-link underline" :disabled="!!deletingGame" @click="confirmDeleteGame = null">Отмена</button></div>
               </td>
             </tr>
             <tr v-if="gamesPending"><td colspan="4" class="px-4 py-4 text-muted" role="status">Загружаем игры…</td></tr>

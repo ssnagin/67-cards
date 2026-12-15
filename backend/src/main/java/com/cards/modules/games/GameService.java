@@ -102,6 +102,12 @@ public class GameService {
     }
 
     @Transactional
+    public void delete(UUID id, long owner) {
+        int removed = db.update("DELETE FROM events WHERE id=? AND owner_id=?", id, owner);
+        if (removed == 0) throw new NotFoundException("Игра не найдена");
+    }
+
+    @Transactional
     public Draft save(UUID id, Long owner, SaveRequest request) {
         checkStages(request.stages());
         if (request.dynamicBalance() != null && request.dynamicBalance().reductionEnabled() && request.dynamicBalance().leadThresholdPercent() == null) throw new IllegalArgumentException("Укажите порог отрыва лидера");
@@ -344,7 +350,7 @@ public class GameService {
             for (Card card : source) {
                 var price = prices.get(card.getId());
                 if (price == null) throw new IllegalArgumentException("Укажите стоимость каждой карточки категории");
-                UUID question = publishQuestion(stageId, questionPosition++, card, deck.getTitle(), !stage.jeopardy().answerMode().equals("CHOICE"));
+                UUID question = publishQuestion(stageId, questionPosition++, card, deck.getTitle(), true);
                 db.update("INSERT INTO event_version_jeopardy_questions(stage_id,category_id,question_id,points) VALUES (?,?,?,?)", stageId, categoryId, question, price.points());
             }
         }
