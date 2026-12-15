@@ -201,6 +201,18 @@ class GameConstructorPostgresTest {
     }
 
     @Test
+    void transitionSettingsPersistAndOldClientsDoNotEraseThem() throws Exception {
+        UUID id = UUID.randomUUID();
+        var transition = new GameModels.TransitionSettings(false, 23);
+        var request = new GameModels.SaveRequest("Игра", 0L, List.of(), 0, transition);
+        assertThat(save(id, request).getResponse().getStatus()).isEqualTo(200);
+        assertThat(save(id, request).getResponse().getStatus()).isEqualTo(200);
+        assertThat(save(id, new GameModels.SaveRequest("Название", 1L, List.of())).getResponse().getStatus()).isEqualTo(200);
+        mvc.perform(get("/api/events/{id}", id)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.transition.enabled").value(false)).andExpect(jsonPath("$.transition.delay").value(23));
+    }
+
+    @Test
     void publishesIndependentQuestionAndProtectsTheAnswer() throws Exception {
         var card = quizCard();
         UUID imageId = UUID.randomUUID();

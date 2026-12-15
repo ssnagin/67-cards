@@ -123,13 +123,15 @@ async function poll() {
   if (!session.value || !token.value) return
   const current = ++generation
   try {
-    const result = await api.request(apiEndpoints.lobby.get(session.value.id), { headers: { 'X-Player-Token': token.value } })
+    // During play the game endpoint already validates the token and reports session status.
+    const result = session.value.status === 'RUNNING' ? session.value : await api.request(apiEndpoints.lobby.get(session.value.id), { headers: { 'X-Player-Token': token.value } })
     if (current !== generation) return
     session.value = result
     if (result.status === 'RUNNING' || result.status === 'FINISHED') {
       const state = await api.request(apiEndpoints.lobby.game(result.id), { headers: { 'X-Player-Token': token.value } })
       if (current !== generation) return
       game.value = state
+      session.value = { ...result, status: state.status }
     } else game.value = undefined
     error.value = ''
     if (result.status === 'CLOSED') { expired.value = true; error.value = 'Ведущий закрыл лобби. Вернитесь ко входу, чтобы присоединиться к другой игре.' }
@@ -140,9 +142,11 @@ async function poll() {
     expired.value = status === 401 || status === 410
     error.value = expired.value ? 'Доступ к лобби истёк. Вернитесь ко входу и получите новый код у ведущего.' : 'Связь с лобби потеряна. Повторяем подключение; данные могут устареть.'
   } finally {
-    if (current === generation && !expired.value) timer = setTimeout(poll, 3000)
+    // Poll more frequently than the shortest result interval so connected players can see it.
+    if (current === generation && !expired.value) timer = setTimeout(poll, resultPollInterval())
   }
 }
+function resultPollInterval() { return session.value?.status === 'RUNNING' ? 1000 : 3000 }
 function updateGame(state: GameView) {
   generation++
   clearTimeout(timer)

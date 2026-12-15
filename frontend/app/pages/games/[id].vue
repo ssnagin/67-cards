@@ -60,14 +60,14 @@ function discardAndReload() {
   gameSettingsOpen.value = false
   void loadGame()
 }
-async function save(draft: LegacyGame & { initialBalance?: number }) {
+async function save(draft: LegacyGame & { initialBalance?: number; transition?: GameDraft['transition'] }) {
   if (!serverGame.value || pending.value || localMode.value) return false
   const generation = requestGeneration
   const key = storageKey.value
   pending.value = true
   error.value = ''
   try {
-    const result = await api.request(apiEndpoints.events.save(draft.id), { body: { title: draft.title, revision: serverGame.value.revision, stages: draft.stages, initialBalance: draft.initialBalance ?? serverGame.value.initialBalance } })
+    const result = await api.request(apiEndpoints.events.save(draft.id), { body: { title: draft.title, revision: serverGame.value.revision, stages: draft.stages, initialBalance: draft.initialBalance ?? serverGame.value.initialBalance, transition: draft.transition ?? serverGame.value.transition } })
     if (generation !== requestGeneration || key !== storageKey.value) return false
     serverGame.value = result
     return true
@@ -134,18 +134,22 @@ const editingStage = ref<string>()
 const stageForm = ref<GameStage>()
 const gameSettingsOpen = ref(false)
 const initialBalance = ref(0)
+const transitionEnabled = ref(false)
+const transitionDelay = ref(10)
 let settingsTimer: ReturnType<typeof setTimeout> | undefined
-const gameSettingsDirty = computed(() => gameSettingsOpen.value && !!serverGame.value && initialBalance.value !== serverGame.value.initialBalance)
+const gameSettingsDirty = computed(() => gameSettingsOpen.value && !!serverGame.value && (initialBalance.value !== serverGame.value.initialBalance || transitionEnabled.value !== (serverGame.value.transition?.enabled ?? false) || transitionDelay.value !== (serverGame.value.transition?.delay ?? 10)))
 function showGameSettings() {
   if (!serverGame.value) return
   if (gameSettingsDirty.value) { error.value = 'Сначала сохраните общие настройки.'; return }
   if (stageDirty.value) { error.value = 'Сначала сохраните настройки этапа.'; return }
   initialBalance.value = serverGame.value.initialBalance
+  transitionEnabled.value = serverGame.value.transition?.enabled ?? false
+  transitionDelay.value = serverGame.value.transition?.delay ?? 10
   gameSettingsOpen.value = !gameSettingsOpen.value
 }
 async function saveGameSettings(close = true) {
-  if (!serverGame.value || pending.value || !Number.isInteger(initialBalance.value) || initialBalance.value < 0 || initialBalance.value > 1000000) return
-  if (await save({ ...serverGame.value, initialBalance: initialBalance.value }) && close) gameSettingsOpen.value = false
+  if (!serverGame.value || pending.value || !Number.isInteger(initialBalance.value) || initialBalance.value < 0 || initialBalance.value > 1000000 || !Number.isInteger(transitionDelay.value) || transitionDelay.value < 3 || transitionDelay.value > 120) { error.value = 'Проверьте баланс и задержку от 3 до 120 секунд.'; return }
+  if (await save({ ...serverGame.value, initialBalance: initialBalance.value, transition: { enabled: transitionEnabled.value, delay: transitionDelay.value } }) && close) gameSettingsOpen.value = false
 }
 const stageDirty = computed(() => {
   if (!stageForm.value) return false
@@ -276,6 +280,7 @@ function scheduleSettingsSave() {
 }
 watch(stageForm, scheduleSettingsSave, { deep: true })
 watch(initialBalance, scheduleSettingsSave)
+watch([transitionEnabled, transitionDelay], scheduleSettingsSave)
 function warnUnsaved(event: BeforeUnloadEvent) {
   if (pending.value || stageDirty.value || gameSettingsDirty.value || (renaming.value && serverGame.value && title.value.trim() !== serverGame.value.title)) {
     event.preventDefault()
@@ -420,8 +425,11 @@ function drop(id: string, event: DragEvent) {
           <form v-if="gameSettingsOpen" class="mt-2 space-y-3 rounded-control bg-surface p-4" @submit.prevent="saveGameSettings()">
             <label class="block">Начальный баланс игрока<input v-model.number="initialBalance" class="settings-input" type="number" min="0" max="1000000" :disabled="pending" required></label>
             <p class="text-sm text-muted">Начальное количество баллов каждого игрока.</p>
+            <label class="flex min-h-11 items-center gap-2"><input v-model="transitionEnabled" type="checkbox" :disabled="pending"> Автоматически переходить после результата</label>
+            <label class="block">Время показа результата, сек.<input v-model.number="transitionDelay" class="settings-input" type="number" min="3" max="120" :disabled="pending" required></label>
+            <p class="text-sm text-muted">Ведущий сможет изменить настройку в лобби и во время игры.</p>
             <button type="submit" :disabled="pending" class="editor-control">Сохранить сейчас</button>
-            <button v-if="gameSettingsDirty" type="button" :disabled="pending" class="editor-control ml-2" @click="initialBalance = serverGame?.initialBalance ?? 0">Отменить изменения</button>
+            <button v-if="gameSettingsDirty" type="button" :disabled="pending" class="editor-control ml-2" @click="initialBalance = serverGame?.initialBalance ?? 0; transitionEnabled = serverGame?.transition?.enabled ?? false; transitionDelay = serverGame?.transition?.delay ?? 10">Отменить изменения</button>
           </form>
         </div>
         <details v-if="localMode" class="mb-4"><summary>Показать исходные данные черновика</summary><pre class="whitespace-pre-wrap break-all">{{ JSON.stringify(localGame, null, 2) }}</pre></details>

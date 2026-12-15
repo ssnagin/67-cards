@@ -29,6 +29,7 @@ import java.util.UUID;
 public class GameService {
     private static final String DRAFT_ROWS = """
         SELECT e.id, e.title, e.updated_at, e.revision, e.published_version_id, e.published_revision, coalesce(gs.initial_balance, 0) AS initial_balance,
+               coalesce(gs.auto_advance_enabled, false) AS auto_advance_enabled, coalesce(gs.auto_advance_delay, 10) AS auto_advance_delay,
                s.id AS stage_id, s.type, s.title AS stage_title, s.deck_id,
                q.seconds AS q_seconds, q.points AS q_points, q.speed_bonus, q.wrong_penalty,
                m.question AS market_question, m.outcome_a, m.outcome_b, m.seconds AS market_seconds,
@@ -62,7 +63,8 @@ public class GameService {
             if (current == null || !current.id().equals(id)) {
                 current = new Draft(id, rows.getString("title"), rows.getTimestamp("updated_at").toInstant(),
                     rows.getLong("revision"), new ArrayList<>(), rows.getObject("published_version_id", UUID.class),
-                    rows.getObject("published_revision", Long.class), rows.getInt("initial_balance"));
+                    rows.getObject("published_revision", Long.class), rows.getInt("initial_balance"),
+                    new GameModels.TransitionSettings(rows.getBoolean("auto_advance_enabled"), rows.getInt("auto_advance_delay")));
                 drafts.add(current);
             }
             UUID stageId = rows.getObject("stage_id", UUID.class);
@@ -86,7 +88,8 @@ public class GameService {
                 ON CONFLICT (id) DO NOTHING
                 """, id, owner, request.title());
             if (inserted == 1) {
-                db.update("INSERT INTO event_game_settings VALUES (?, ?)", id, request.initialBalance() == null ? 0 : request.initialBalance());
+                var transition = request.transition() == null ? new GameModels.TransitionSettings(false, 10) : request.transition();
+                db.update("INSERT INTO event_game_settings (event_id, initial_balance, auto_advance_enabled, auto_advance_delay) VALUES (?, ?, ?, ?)", id, request.initialBalance() == null ? 0 : request.initialBalance(), transition.enabled(), transition.delay());
                 saveStages(id, request.stages());
                 return get(id, owner);
             }
@@ -96,7 +99,8 @@ public class GameService {
                 .stream().findFirst().orElse(null);
             if (existing != null && existing.revision() == 1 && existing.title().equals(request.title())
                 && existing.stages().equals(normalizeStages(request.stages()))
-                && existing.initialBalance() == (request.initialBalance() == null ? 0 : request.initialBalance())) {
+                && existing.initialBalance() == (request.initialBalance() == null ? 0 : request.initialBalance())
+                && (request.transition() == null || existing.transition().equals(request.transition()))) {
                 return existing;
             }
             throw new IllegalArgumentException("Идентификатор мероприятия уже занят");
@@ -113,7 +117,8 @@ public class GameService {
         }).toList();
         db.update("UPDATE events SET title = ?, revision = revision + 1, updated_at = now() WHERE id = ?",
             request.title(), id);
-        if (request.initialBalance() != null) db.update("INSERT INTO event_game_settings VALUES (?, ?) ON CONFLICT(event_id) DO UPDATE SET initial_balance=excluded.initial_balance", id, request.initialBalance());
+        if (request.initialBalance() != null) db.update("UPDATE event_game_settings SET initial_balance=? WHERE event_id=?", request.initialBalance(), id);
+        if (request.transition() != null) db.update("UPDATE event_game_settings SET auto_advance_enabled=?, auto_advance_delay=? WHERE event_id=?", request.transition().enabled(), request.transition().delay(), id);
         db.update("DELETE FROM event_draft_stages WHERE event_id = ?", id);
         saveStages(id, retained);
         return get(id, owner);
@@ -186,7 +191,7 @@ public class GameService {
         UUID version = UUID.randomUUID();
         db.update("INSERT INTO event_versions (id, event_id, revision, title, created_at) VALUES (?, ?, ?, ?, now())",
             version, id, revision, draft.title());
-        db.update("INSERT INTO event_version_game_settings VALUES (?, ?)", version, draft.initialBalance());
+        db.update("INSERT INTO event_version_game_settings (version_id, initial_balance, auto_advance_enabled, auto_advance_delay) VALUES (?, ?, ?, ?)", version, draft.initialBalance(), draft.transition().enabled(), draft.transition().delay());
         for (int position = 0; position < draft.stages().size(); position++) {
             publishStage(version, position, draft.stages().get(position), owner);
         }

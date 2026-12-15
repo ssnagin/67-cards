@@ -267,6 +267,50 @@ class LobbyPostgresTest {
     }
 
     @Test
+    void resultExposesServerRecordedNegativeChange() {
+        UUID event = UUID.randomUUID();
+        var stage = new GameModels.Stage(UUID.randomUUID(), "QUIZ", "Викторина", "astronomy", new GameModels.QuizSettings(30, 100, 0, 25), null);
+        games.save(event, owner, new GameModels.SaveRequest("Игра", 0L, List.of(stage)));
+        var lobby = lobbies.open(event, owner);
+        var guest = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        var round = play.start(lobby.id(), owner);
+        makeRoundReady(lobby.id(), round.roundId());
+        var result = play.answer(lobby.id(), guest.token(), round.roundId(), 0);
+        assertThat(result.scores()).singleElement().satisfies(score -> {
+            assertThat(score.change()).isEqualTo(-25);
+            assertThat(score.balance()).isEqualTo(-25);
+        });
+        assertThat(play.guestView(lobby.id(), guest.token()).scores()).isEqualTo(result.scores());
+    }
+
+    @Test
+    void roomCopiesPublishedTransitionAndKeepsItsOwnOverride() {
+        UUID event = UUID.randomUUID();
+        var stage = new GameModels.Stage(UUID.randomUUID(), "QUIZ", "Астрономия", "astronomy");
+        games.save(event, owner, new GameModels.SaveRequest("Игра", 0L, List.of(stage), 0, new GameModels.TransitionSettings(true, 23)));
+        var lobby = lobbies.open(event, owner);
+        assertThat(play.autoAdvance(lobby.id(), owner, null, false)).isEqualTo(new PlayService.AutoAdvance(23, 23));
+        assertThat(play.autoAdvance(lobby.id(), owner, null, true)).isEqualTo(new PlayService.AutoAdvance(null, 23));
+        assertThat(play.autoAdvance(lobby.id(), owner, null, 31, true)).isEqualTo(new PlayService.AutoAdvance(null, 31));
+        assertThat(lobbies.open(event, owner).id()).isEqualTo(lobby.id());
+        assertThat(play.autoAdvance(lobby.id(), owner, null, false)).isEqualTo(new PlayService.AutoAdvance(null, 31));
+        assertThat(games.get(event, owner).transition()).isEqualTo(new GameModels.TransitionSettings(true, 23));
+    }
+
+    @Test
+    void lobbyTransitionSettingsSurviveReloadWhenDisabled() throws Exception {
+        var lobby = openPublishedRoom();
+        var user = mock(com.cards.commons.security.CurrentUserId.class);
+        when(user.getCurrentUserId()).thenReturn(owner);
+        var mvc = standaloneSetup(new PlayController(play, user)).setControllerAdvice(new com.cards.commons.web.GlobalExceptionHandler()).build();
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/sessions/{id}/auto-advance", lobby.id())
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"seconds\":null,\"delay\":31}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.delay").value(31));
+        mvc.perform(get("/api/sessions/{id}/auto-advance", lobby.id()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.seconds").doesNotExist()).andExpect(jsonPath("$.delay").value(31));
+    }
+
+    @Test
     void automaticAdvanceCanBeInterruptedAndResumesAfterDelay() {
         var lobby = openPublishedRoom();
         var guest = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
@@ -349,9 +393,11 @@ class LobbyPostgresTest {
         assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.hostView(lobby.id(), other));
         var first = play.answer(lobby.id(), a.token(), start.roundId(), 1);
         assertThat(first.chosenOption()).isEqualTo(1);
+        assertThat(first.scores()).allMatch(score -> score.change() == 0);
         assertThat(first.correctOption()).isNull();
         assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.answer(lobby.id(), a.token(), start.roundId(), 0));
         var revealed = play.answer(lobby.id(), b.token(), start.roundId(), 0);
+        assertThat(revealed.scores()).filteredOn(score -> score.id().equals(a.playerId())).singleElement().satisfies(score -> assertThat(score.change()).isEqualTo(100));
         assertThat(revealed.image()).isEqualTo(new PlayService.ImageRef("decks/0123456789abcdef01234567", answerImage));
         assertThat(revealed.correctOption()).isEqualTo(1);
         assertThat(revealed.phase()).isEqualTo("RESULT");

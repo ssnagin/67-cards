@@ -87,7 +87,11 @@ public class LobbyService {
                                            status, created_at, expires_at)
                 VALUES (?, ?, ?, ?, ?, ?, 'LOBBY', ?, ?) ON CONFLICT (join_code) DO NOTHING
                 """, id, eventId, published.publishedVersionId(), published.publishedRevision(), code, inviteId, Timestamp.from(now), Timestamp.from(expires));
-            if (inserted == 1) return new LobbyModels.HostSession(id, code, inviteId, List.of(), LobbyModels.Status.LOBBY);
+            if (inserted == 1) {
+                // Session overrides begin with the published game settings.
+                db.update("UPDATE game_sessions s SET auto_advance_delay=v.auto_advance_delay, auto_advance_seconds=CASE WHEN v.auto_advance_enabled THEN v.auto_advance_delay ELSE NULL END FROM event_version_game_settings v WHERE s.id=? AND v.version_id=?", id, published.publishedVersionId());
+                return new LobbyModels.HostSession(id, code, inviteId, List.of(), LobbyModels.Status.LOBBY);
+            }
         }
         throw new LobbyException(HttpStatus.SERVICE_UNAVAILABLE, "Не удалось выделить код. Повторите попытку");
     }

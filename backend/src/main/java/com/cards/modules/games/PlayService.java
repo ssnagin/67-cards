@@ -20,9 +20,9 @@ public class PlayService {
     public PlayService(JdbcTemplate db, ObjectMapper json) { this.db = db; this.json = json; }
 
     public record Option(int position, String text) {}
-    public record PlayerScore(UUID id, String name, long balance) {}
+    public record PlayerScore(UUID id, String name, long balance, long change) {}
     public record ImageRef(String scope, UUID id) {}
-    public record AutoAdvance(Integer seconds) {}
+    public record AutoAdvance(Integer seconds, int delay) {}
     public record View(String status, UUID roundId, String phase, String type, String stageTitle,
                        Object question, List<Option> options, Instant opensAt, Instant deadline, Integer correctOption,
                        Integer chosenOption, long betA, long betB, long betRevisionA, long betRevisionB, Long pool, boolean allowChange,
@@ -56,15 +56,22 @@ public class PlayService {
 
     @Transactional
     public AutoAdvance autoAdvance(UUID id, long owner, Integer seconds, boolean update) {
+        return autoAdvance(id, owner, seconds, null, update);
+    }
+
+    @Transactional
+    public AutoAdvance autoAdvance(UUID id, long owner, Integer seconds, Integer delay, boolean update) {
         Session session = hostLock(id, owner);
         if (update) {
             if (session.status().equals("CLOSED") || session.status().equals("FINISHED") || session.status().equals("EXPIRED")) throw conflict("Сессия уже завершена");
             if (seconds != null && (seconds < 3 || seconds > 120)) throw conflict("Выберите задержку от 3 до 120 секунд");
-            db.update("UPDATE game_sessions SET auto_advance_seconds=? WHERE id=?", seconds, id);
+            if (delay != null && (delay < 3 || delay > 120)) throw conflict("Выберите задержку от 3 до 120 секунд");
+            if (seconds != null && delay != null && !seconds.equals(delay)) throw conflict("Задержка перехода не совпадает с настройкой");
+            db.update("UPDATE game_sessions SET auto_advance_seconds=?, auto_advance_delay=coalesce(?, ?, auto_advance_delay) WHERE id=?", seconds, delay, seconds, id);
             // Turning automatic advance on grants the host a full interval to interrupt it.
             if (seconds != null) db.update("UPDATE game_rounds SET result_at=clock_timestamp() WHERE id=(SELECT id FROM game_rounds WHERE session_id=? ORDER BY sequence_no DESC LIMIT 1) AND phase='RESULT'", id);
         }
-        return new AutoAdvance(db.queryForObject("SELECT auto_advance_seconds FROM game_sessions WHERE id=?", Integer.class, id));
+        return db.queryForObject("SELECT auto_advance_seconds, auto_advance_delay FROM game_sessions WHERE id=?", (rs, row) -> new AutoAdvance(rs.getObject(1, Integer.class), rs.getInt(2)), id);
     }
 
     @Transactional
@@ -232,10 +239,10 @@ public class PlayService {
         Session session = session(sessionId, false);
         Round round = current(sessionId);
         List<PlayerScore> scores = db.query("""
-            SELECT p.id, p.name, coalesce(sum(e.amount),0) FROM session_players p
+            SELECT p.id, p.name, coalesce(sum(e.amount),0), coalesce(sum(e.amount) FILTER (WHERE e.round_id=?),0) FROM session_players p
             LEFT JOIN game_score_entries e ON e.session_id=p.session_id AND e.player_id=p.id
             WHERE p.session_id=? AND p.kicked_at IS NULL GROUP BY p.id,p.name,p.seat ORDER BY coalesce(sum(e.amount),0) DESC,p.seat
-            """, (rs, row) -> new PlayerScore(rs.getObject(1, UUID.class), rs.getString(2), rs.getLong(3)), sessionId);
+            """, (rs, row) -> new PlayerScore(rs.getObject(1, UUID.class), rs.getString(2), rs.getLong(3), round != null && round.phase().equals("RESULT") ? rs.getLong(4) : 0), round == null ? null : round.id(), sessionId);
         if (round == null || session.status().equals("FINISHED") || session.status().equals("CLOSED")) return new View(session.status(), null, null, null, null, null, List.of(), null, null, null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), null);
         Item stage = db.queryForObject("SELECT id, type, seconds, title FROM event_version_stages WHERE id=?", (rs, row) -> new Item(rs.getObject(1, UUID.class), round.questionId(), rs.getString(2), rs.getInt(3), rs.getString(4)), round.stageId());
         // The shared countdown is public, but the question is withheld until the start time.

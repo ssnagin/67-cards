@@ -19,15 +19,15 @@ export type LobbySession = { id: string; players: LobbyPlayer[]; status: string 
 export type HostLobbySession = LobbySession & { code: string; inviteId: string }
 export type ActiveLobby = { id: string; title: string; code: string; playerCount: number }
 export type JoinLobbyResponse = { session: LobbySession; playerId: string; token: string }
-export type GameView = { status: string; roundId: string | null; phase: string | null; type: string | null; stageTitle: string | null; question: unknown; options: { position: number; text: string }[]; opensAt: string | null; deadline: string | null; serverNow: string; correctOption: number | null; chosenOption: number | null; betA: number; betB: number; betRevisionA: number; betRevisionB: number; availableBalance: number | null; pool: number | null; allowChange: boolean; minBet: number; maxBet: number; scores: { id: string; name: string; balance: number }[]; image?: { id: string; scope: string } | null }
+export type GameView = { status: string; roundId: string | null; phase: string | null; type: string | null; stageTitle: string | null; question: unknown; options: { position: number; text: string }[]; opensAt: string | null; deadline: string | null; serverNow: string; correctOption: number | null; chosenOption: number | null; betA: number; betB: number; betRevisionA: number; betRevisionB: number; availableBalance: number | null; pool: number | null; allowChange: boolean; minBet: number; maxBet: number; scores: { id: string; name: string; balance: number; change: number }[]; image?: { id: string; scope: string } | null }
 
 export const apiEndpoints = {
     sessions: {
         open: (eventId: string) => ({ path: `/api/events/${eventId}/sessions`, method: 'POST' } as EndpointConfig<undefined, HostLobbySession>),
         get: (id: string) => ({ path: `/api/sessions/${id}`, method: 'GET' } as EndpointConfig<undefined, HostLobbySession>),
         active: { path: '/api/sessions/active', method: 'GET' } as EndpointConfig<undefined, ActiveLobby[]>,
-        autoAdvance: (id: string) => ({ path: `/api/sessions/${id}/auto-advance`, method: 'GET' } as EndpointConfig<undefined, { seconds: number | null }>),
-        setAutoAdvance: (id: string) => ({ path: `/api/sessions/${id}/auto-advance`, method: 'PUT' } as EndpointConfig<{ seconds: number | null }, { seconds: number | null }>),
+        autoAdvance: (id: string) => ({ path: `/api/sessions/${id}/auto-advance`, method: 'GET' } as EndpointConfig<undefined, { seconds: number | null; delay: number }>),
+        setAutoAdvance: (id: string) => ({ path: `/api/sessions/${id}/auto-advance`, method: 'PUT' } as EndpointConfig<{ seconds: number | null; delay: number }, { seconds: number | null; delay: number }>),
         close: (id: string) => ({ path: `/api/sessions/${id}/close`, method: 'POST' } as EndpointConfig<undefined, HostLobbySession>),
         kick: (id: string, playerId: string) => ({ path: `/api/sessions/${id}/players/${playerId}/kick`, method: 'POST' } as EndpointConfig<undefined, HostLobbySession>),
         game: (id: string) => ({ path: `/api/sessions/${id}/game`, method: 'GET' } as EndpointConfig<undefined, GameView>),

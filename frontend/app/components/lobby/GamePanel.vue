@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import BlocksView from '~/components/content/BlocksView.vue'
 import MediaImage from '~/components/content/MediaImage.vue'
+import AnimatedBalance from '~/components/lobby/AnimatedBalance.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type GameView } from '~/utils/apiEndpoints'
 import type { ContentBlock } from '~/types/content/card'
@@ -78,6 +79,16 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve', opt
       <p v-if="game.scores.length">Победители: {{ game.scores.filter(item => item.balance === game.scores[0]?.balance).map(item => item.name).join(', ') }}</p>
       <p>Итоговый рейтинг</p>
     </template>
+    <template v-else-if="game.roundId && game.phase === 'RESULT'">
+      <section class="rounded-control bg-surface p-5" aria-label="Результат раунда" role="status">
+        <p class="text-sm text-muted">{{ game.stageTitle }} · Результат</p>
+        <h2 class="mt-3 text-xl font-semibold">{{ game.type === 'QUIZ' ? 'Ответ раскрыт' : 'Исход определён' }}</h2>
+        <p class="mt-2 break-words">✓ Правильный {{ game.type === 'QUIZ' ? 'ответ' : 'исход' }} — {{ game.options.find(option => option.position === game.correctOption)?.text }}</p>
+        <p v-if="!host && game.type === 'QUIZ'" class="mt-2">{{ game.chosenOption === null ? 'Вы не ответили' : game.chosenOption === game.correctOption ? '✓ Вы ответили верно' : '✕ Вы ответили неверно' }}</p>
+        <MediaImage v-if="game.image" :path="host ? `/api/sessions/${sessionId}/game/images/${game.image.id}` : `/api/lobby/${sessionId}/game/images/${game.image.id}`" :player-token="host ? undefined : token" :alt="game.type === 'QUIZ' ? 'Изображение ответа' : 'Изображение события'" />
+        <button v-if="host" type="button" class="mt-4 min-h-11 rounded-control bg-brand-primary px-4 font-semibold disabled:opacity-50" :disabled="busy || disconnected" @click="action('next')">Далее</button>
+      </section>
+    </template>
     <template v-else-if="game.roundId">
       <div class="rounded-control bg-surface p-5">
         <p class="text-sm text-muted">{{ game.stageTitle }} · {{ game.type === 'QUIZ' ? 'Викторина' : 'Рынок прогнозов' }}</p>
@@ -120,9 +131,16 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve', opt
         </div>
       </div>
     </template>
-    <section v-if="game.scores.length" class="rounded-control bg-surface p-5" aria-label="Рейтинг игроков">
+    <section v-if="game.scores.length && (game.phase === 'RESULT' || game.status === 'FINISHED')" :key="game.roundId ?? 'final'" class="rounded-control bg-surface p-5" aria-label="Рейтинг игроков">
       <h2 class="text-xl font-semibold">Рейтинг</h2>
-      <ol class="mt-3 space-y-2"><li v-for="score in game.scores" :key="score.id" class="flex justify-between gap-3 break-words"><span>{{ game.scores.findIndex(item => item.balance === score.balance) + 1 }}. {{ score.name }}<span v-if="game.scores.filter(item => item.name === score.name).length > 1" class="text-muted"> · {{ score.id.slice(0, 8) }}</span></span><span class="shrink-0">{{ score.balance }} баллов</span></li></ol>
+      <ol class="mt-3 space-y-2"><li v-for="score in game.scores" :key="score.id" class="flex justify-between gap-3 break-words"><span>{{ game.scores.findIndex(item => item.balance === score.balance) + 1 }}. {{ score.name }}<span v-if="game.scores.filter(item => item.name === score.name).length > 1" class="text-muted"> · {{ score.id.slice(0, 8) }}</span></span><span class="shrink-0"><span v-if="game.phase === 'RESULT' && typeof score.change === 'number'" class="score-change mr-2" :class="score.change < 0 ? 'text-danger' : 'text-link'" :aria-label="`Изменение баллов ${score.change}`">{{ score.change > 0 ? '+' : score.change === 0 ? '±' : '' }}{{ score.change }}</span><AnimatedBalance v-if="game.phase === 'RESULT' && game.roundId && typeof score.change === 'number'" :balance="score.balance" :change="score.change" :round-id="game.roundId" /><template v-else>{{ score.balance }} баллов</template></span></li></ol>
     </section>
   </section>
 </template>
+
+<style scoped>
+/* A confirmed change appears once when the result panel enters the page. */
+.score-change { display: inline-block; animation: score-appear 450ms ease-out 500ms both; }
+@keyframes score-appear { from { opacity: 0; transform: translateY(0.35rem); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .score-change { animation: none; } }
+</style>

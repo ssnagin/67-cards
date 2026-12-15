@@ -13,10 +13,11 @@ export type GameDraft = {
   updatedAt: string
   revision: number
   initialBalance: number
+  transition: { enabled: boolean; delay: number }
   stages: GameStage[]
   publishedVersionId: string | null
   publishedRevision: number | null
 }
 
-export type SaveGame = Pick<GameDraft, 'title' | 'revision' | 'stages'> & { initialBalance?: number }
+export type SaveGame = Pick<GameDraft, 'title' | 'revision' | 'stages'> & { initialBalance?: number; transition?: GameDraft['transition'] }
 export type LegacyGame = Pick<GameDraft, 'id' | 'title' | 'updatedAt' | 'stages'>

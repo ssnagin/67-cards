@@ -34,13 +34,16 @@ public final class GameModels {
         public Stage(UUID id, String type, String title, String deckId) { this(id, type, title, deckId, null, null); }
     }
 
+    public record TransitionSettings(boolean enabled, @Min(3) @Max(120) int delay) {}
     public record SaveRequest(@NotBlank @Size(max = 200) String title, @NotNull @PositiveOrZero Long revision,
-                              @NotNull List<@NotNull @Valid Stage> stages, @Min(0) @Max(1000000) Integer initialBalance) {
-        public SaveRequest(String title, Long revision, List<Stage> stages) { this(title, revision, stages, null); }
+                              @NotNull List<@NotNull @Valid Stage> stages, @Min(0) @Max(1000000) Integer initialBalance,
+                              @Valid TransitionSettings transition) {
+        public SaveRequest(String title, Long revision, List<Stage> stages) { this(title, revision, stages, null, null); }
+        public SaveRequest(String title, Long revision, List<Stage> stages, Integer initialBalance) { this(title, revision, stages, initialBalance, null); }
     }
 
     public record PublishRequest(@Positive long revision) {}
 
     public record Draft(UUID id, String title, Instant updatedAt, long revision, List<Stage> stages,
-                        UUID publishedVersionId, Long publishedRevision, int initialBalance) {}
+                        UUID publishedVersionId, Long publishedRevision, int initialBalance, TransitionSettings transition) {}
 }
