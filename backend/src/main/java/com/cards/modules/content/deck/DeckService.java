@@ -12,6 +12,7 @@ import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.cards.commons.web.NotFoundException;
 import com.cards.modules.content.card.CardRepository;
@@ -30,6 +31,7 @@ public class DeckService {
     private final AccessService accessService;
     private final MongoOperations mongo;
     private final RecentDecksCache recentDecks;
+    private final DeckContentLock contentLock;
 
     public Deck create(Long ownerId, CreateDeckRequest req) {
         Instant now = Instant.now();
@@ -68,7 +70,9 @@ public class DeckService {
         return updateFields(deckId, userId, new Update().set("title", title));
     }
 
+    @Transactional
     public Deck updateGameMode(String deckId, Long userId, GameModeRequest request) {
+        contentLock.lock(deckId);
         Deck existing = accessService.getDeckForWrite(deckId, userId);
         if (existing.getType() == DeckType.NORMAL || request.type() == DeckType.NORMAL) {
             throw new IllegalArgumentException("Выберите игровой режим для игровой коллекции");
@@ -101,7 +105,9 @@ public class DeckService {
         return Query.query(Criteria.where("id").is(deckId).and("ownerId").is(ownerId));
     }
 
+    @Transactional
     public void delete(String deckId, Long userId) {
+        contentLock.lock(deckId);
         accessService.getDeckForWrite(deckId, userId);
         cardRepository.deleteByDeckId(deckId);
         categories.deleteByDeckId(deckId);
@@ -109,10 +115,13 @@ public class DeckService {
         recentDecks.invalidate(userId);
     }
 
+    @Transactional
     public void deleteOwnedContent(Long ownerId) {
         List<String> deckIds = deckRepository.findByOwnerId(ownerId).stream()
             .map(Deck::getId)
+            .sorted()
             .toList();
+        deckIds.forEach(contentLock::lock);
         if (!deckIds.isEmpty()) {
             cardRepository.deleteByDeckIdIn(deckIds);
             categories.deleteByDeckIdIn(deckIds);

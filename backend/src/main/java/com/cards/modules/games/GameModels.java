@@ -40,8 +40,16 @@ public final class GameModels {
         public JeopardySettings(List<JeopardyCategory> categories) { this(categories, 30, null, null, null); }
         public JeopardySettings(List<JeopardyCategory> categories, Integer seconds, Integer wrongPenalty) { this(categories, seconds, wrongPenalty, null, null); }
     }
+    public record AuctionLot(@NotNull UUID id, @NotBlank @Size(max=200) String title,
+                             @NotNull @Size(max=5000) String description, @NotNull @Size(max=2000) String reward,
+                             @Min(0) @Max(1000000000) long startPrice) {}
+    public record AuctionSettings(@Min(1) @Max(3600) int seconds, @Min(1) @Max(1000000) int minimumStep,
+                                  @Min(0) @Max(3600) int extensionSeconds,
+                                  @NotNull @Size(max=100) List<@NotNull @Valid AuctionLot> lots) {}
     public record Stage(@NotNull UUID id, @NotBlank String type, @NotBlank @Size(max = 200) String title, String deckId,
-                        @Valid QuizSettings quiz, @Valid MarketSettings market, @Valid JeopardySettings jeopardy) {
+                        @Valid QuizSettings quiz, @Valid MarketSettings market, @Valid JeopardySettings jeopardy,
+                        @Valid AuctionSettings auction) {
+        public Stage(UUID id, String type, String title, String deckId, QuizSettings quiz, MarketSettings market, JeopardySettings jeopardy) { this(id, type, title, deckId, quiz, market, jeopardy, null); }
         public Stage(UUID id, String type, String title, String deckId, QuizSettings quiz, MarketSettings market) { this(id, type, title, deckId, quiz, market, null); }
         public Stage(UUID id, String type, String title, String deckId) { this(id, type, title, deckId, null, null); }
     }

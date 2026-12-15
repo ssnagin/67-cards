@@ -395,14 +395,12 @@ class LobbyPostgresTest {
         assertThat(play.jeopardyDisplay(lobby.id(), owner).answer()).isNull();
         assertThat(play.jeopardyDisplay(lobby.id(), owner).correctOption()).isNull();
         assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.jeopardyDisplay(lobby.id(), other));
-        assertThat(play.jeopardyGuest(lobby.id(), first.token()).canAnswer()).isTrue();
-        assertThat(play.jeopardyGuest(lobby.id(), second.token()).canAnswer()).isFalse();
-        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.answerJeopardy(lobby.id(), second.token(), board.roundId(), 1));
-        assertThat(play.answerJeopardy(lobby.id(), first.token(), board.roundId(), 0).phase()).isEqualTo("OPEN");
-        assertThat(play.answerJeopardy(lobby.id(), first.token(), board.roundId(), 0).phase()).isEqualTo("OPEN");
-        assertThat(play.jeopardyGuest(lobby.id(), second.token()).canAnswer()).isTrue();
-        assertThat(play.answerJeopardy(lobby.id(), second.token(), board.roundId(), 1).phase()).isEqualTo("RESULT");
-        assertThat(play.answerJeopardy(lobby.id(), second.token(), board.roundId(), 1).phase()).isEqualTo("RESULT");
+        assertThat(play.jeopardyGuest(lobby.id(), first.token()).canAnswer()).isFalse();
+        assertThat(play.guestView(lobby.id(), first.token()).options()).isEmpty();
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.answerJeopardy(lobby.id(), first.token(), board.roundId(), 0));
+        assertThat(play.judgeJeopardy(lobby.id(), owner, board.roundId(), false, first.playerId(), true).phase()).isEqualTo("OPEN");
+        assertThat(play.jeopardyHost(lobby.id(), owner).respondentId()).isEqualTo(second.playerId());
+        assertThat(play.judgeJeopardy(lobby.id(), owner, board.roundId(), true, second.playerId(), true).phase()).isEqualTo("RESULT");
         assertThat(db.queryForObject("SELECT count(*) FROM game_score_entries WHERE kind='JEOPARDY'", Integer.class)).isEqualTo(2);
     }
 
@@ -439,15 +437,12 @@ class LobbyPostgresTest {
         assertThat(play.jeopardyDisplay(lobby.id(), owner).answer()).isNull();
         assertThat(play.jeopardyDisplay(lobby.id(), owner).correctOption()).isNull();
         assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.jeopardyDisplay(lobby.id(), other));
-        assertThat(play.jeopardyGuest(lobby.id(), first.token()).canAnswer()).isTrue();
-        assertThat(play.jeopardyGuest(lobby.id(), second.token()).canAnswer()).isFalse();
-        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.answerJeopardy(lobby.id(), second.token(), board.roundId(), List.of(0, 1)));
-        assertThat(play.answerJeopardy(lobby.id(), first.token(), board.roundId(), List.of(0)).phase()).isEqualTo("OPEN");
-        assertThat(play.answerJeopardy(lobby.id(), first.token(), board.roundId(), List.of(0)).phase()).isEqualTo("OPEN");
-        assertThat(play.jeopardyGuest(lobby.id(), second.token()).canAnswer()).isTrue();
-        assertThat(play.answerJeopardy(lobby.id(), second.token(), board.roundId(), List.of(0, 1)).phase()).isEqualTo("RESULT");
-        assertThat(play.answerJeopardy(lobby.id(), second.token(), board.roundId(), List.of(0, 1)).phase()).isEqualTo("RESULT");
-        assertThat(db.queryForObject("SELECT count(*) FROM game_score_entries WHERE kind='JEOPARDY'", Integer.class)).isEqualTo(2);
+        assertThat(play.jeopardyGuest(lobby.id(), first.token()).canAnswer()).isFalse();
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.answerJeopardy(lobby.id(), first.token(), board.roundId(), List.of(0, 1)));
+        lobbies.leave(lobby.id(), first.token());
+        assertThat(play.jeopardyHost(lobby.id(), owner).respondentId()).isEqualTo(second.playerId());
+        assertThat(play.judgeJeopardy(lobby.id(), owner, board.roundId(), true, second.playerId(), true).phase()).isEqualTo("RESULT");
+        assertThat(db.queryForObject("SELECT count(*) FROM game_score_entries WHERE kind='JEOPARDY'", Integer.class)).isEqualTo(1);
     }
 
     @Test
@@ -944,6 +939,38 @@ class LobbyPostgresTest {
         } catch (LobbyException failure) {
             return failure.status();
         }
+    }
+
+    @Test
+    void measuresConcurrentReadinessRegistration() throws Exception {
+        var lobby = openPublishedRoom();
+        var players = new java.util.ArrayList<LobbyModels.JoinResult>();
+        for (int i = 0; i < 30; i++) {
+            players.add(lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Игрок " + i, null), UUID.randomUUID(), joinSecret()));
+        }
+        var round = play.start(lobby.id(), owner);
+        db.update("UPDATE event_version_stages SET type='JEOPARDY' WHERE id=(SELECT stage_id FROM game_rounds WHERE id=?)", round.roundId());
+        makeRoundReady(lobby.id(), round.roundId());
+        var gate = new CyclicBarrier(players.size());
+        var durations = new java.util.ArrayList<Long>();
+        var positions = new java.util.HashSet<Integer>();
+        try (var executor = Executors.newFixedThreadPool(players.size())) {
+            var tasks = players.stream().map(player -> executor.submit(() -> {
+                gate.await(10, TimeUnit.SECONDS);
+                long started = System.nanoTime();
+                var receipt = buzzer.press(lobby.id(), player.token(), round.roundId());
+                return new long[] {receipt.position(), System.nanoTime() - started};
+            })).toList();
+            for (var task : tasks) {
+                var result = task.get(30, TimeUnit.SECONDS);
+                positions.add((int) result[0]);
+                durations.add(result[1]);
+            }
+        }
+        durations.sort(Long::compareTo);
+        assertThat(positions).hasSize(30).contains(1, 30);
+        System.out.printf("Readiness service latency for 30 simultaneous presses: p50=%.2f ms p95=%.2f ms max=%.2f ms%n",
+            durations.get(14) / 1_000_000.0, durations.get(28) / 1_000_000.0, durations.get(29) / 1_000_000.0);
     }
 
     private LobbyModels.HostSession openPublishedRoom() {

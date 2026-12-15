@@ -2,6 +2,7 @@
 import BlocksView from '~/components/content/BlocksView.vue'
 import MediaImage from '~/components/content/MediaImage.vue'
 import JeopardyPanel from '~/components/lobby/JeopardyPanel.vue'
+import AuctionPanel from '~/components/lobby/AuctionPanel.vue'
 import AnimatedBalance from '~/components/lobby/AnimatedBalance.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type GameView, type ScoreAdjustment } from '~/utils/apiEndpoints'
@@ -136,7 +137,8 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve', opt
       <p class="mt-2 break-words">{{ game.leaderDraw.playerName }} · выпало {{ game.leaderDraw.face }} из {{ game.leaderDraw.sides }}</p>
       <p class="mt-2">{{ game.leaderDraw.applied ? `Баланс уменьшен: ${game.leaderDraw.balanceBefore} → ${game.leaderDraw.balanceAfter}` : `Баланс не изменился: ${game.leaderDraw.balanceAfter}` }}</p>
     </section>
-    <JeopardyPanel v-if="game.type === 'JEOPARDY' && game.status !== 'FINISHED'" :session-id="sessionId" :game="game" :host="host" :token="token" :disconnected="disconnected" @updated="emit('updated', $event)" />
+    <AuctionPanel v-if="game.type === 'AUCTION' && game.status !== 'FINISHED'" :session-id="sessionId" :host="host" :token="token" :disconnected="disconnected" :balance="game.availableBalance" />
+    <JeopardyPanel v-else-if="game.type === 'JEOPARDY' && game.status !== 'FINISHED'" :session-id="sessionId" :game="game" :host="host" :token="token" :disconnected="disconnected" @updated="emit('updated', $event)" />
     <template v-if="game.status === 'FINISHED'">
       <h2 class="text-2xl font-semibold">Игра завершена</h2>
       <p v-if="game.scores.length">Победители: {{ game.scores.filter(item => item.balance === game.scores[0]?.balance).map(item => item.name).join(', ') }}</p>

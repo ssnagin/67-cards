@@ -38,10 +38,15 @@ record QuizQuestion(List<?> question, List<?> answer, List<Option> options) {
         if (!hasText(sides.question())) {
             throw new IllegalArgumentException(context + "Заполните вопрос");
         }
-        boolean hasOptions = card.getQuizOptions() != null && card.getQuizOptions().stream().anyMatch(value -> value != null && !value.isBlank());
-        List<Option> options = !jeopardy || hasOptions ? choices(card, context) : List.of();
-        if (jeopardy && options.isEmpty() && !hasText(sides.answer())) throw new IllegalArgumentException(context + "Заполните ответ");
-        return new QuizQuestion(sides.question(), sides.answer(), options);
+        if (!jeopardy) return new QuizQuestion(sides.question(), sides.answer(), choices(card, context));
+        List<?> answer = sides.answer();
+        if (!hasText(answer) && card.getQuizOptions() != null) {
+            // Preserve answers authored in older choice-based game collections.
+            var correct = choices(card, context).stream().filter(Option::correct).map(Option::text).toList();
+            if (!correct.isEmpty()) answer = List.of(Map.of("type", "text", "content", String.join(", ", correct)));
+        }
+        if (!hasText(answer)) throw new IllegalArgumentException(context + "Заполните ответ");
+        return new QuizQuestion(sides.question(), answer, List.of());
     }
 
     private static List<?> copySide(CardSide side, ObjectMapper json) {
@@ -112,7 +117,7 @@ record QuizQuestion(List<?> question, List<?> answer, List<Option> options) {
         return value instanceof List<?> list && list.stream().anyMatch(QuizQuestion::containsMedia);
     }
 
-    private static boolean hasText(Object value) {
+    static boolean hasText(Object value) {
         if (value instanceof Map<?, ?> map) {
             return TEXT_FIELDS.stream().anyMatch(field -> hasText(map.get(field)));
         }

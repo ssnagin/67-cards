@@ -22,6 +22,7 @@ export type ActiveLobby = { id: string; title: string; code: string; playerCount
 export type JoinLobbyResponse = { session: LobbySession; playerId: string; token: string }
 export type LeaderDraw = { playerId: string; playerName: string; face: number; sides: number; applied: boolean; balanceBefore: number; balanceAfter: number }
 export type GameView = { answerRule?: 'ANY' | 'ALL' | null; correctOptions?: number[]; chosenOptions?: number[]; leaderDraw?: LeaderDraw | null; status: string; roundId: string | null; phase: string | null; type: string | null; stageTitle: string | null; question: unknown; options: { position: number; text: string }[]; opensAt: string | null; deadline: string | null; serverNow: string; correctOption: number | null; chosenOption: number | null; betA: number; betB: number; betRevisionA: number; betRevisionB: number; availableBalance: number | null; pool: number | null; allowChange: boolean; minBet: number; maxBet: number; scores: { id: string; name: string; balance: number; change: number }[]; image?: { id: string; scope: string } | null }
+export type AuctionView = { roundId: string; phase: string; lot: { id: string; title: string; description: string; reward: string; startPrice: number }; currentBid: number | null; leaderId: string | null; leaderName: string | null; minimumBid: number; deadline: string | null; winnerId: string | null; winnerName: string | null }
 
 export type ScoreAdjustment = { id: string; playerId: string; playerName: string; authorId: number; amount: number; reason: string; createdAt: string }
 
@@ -29,6 +30,8 @@ export type JeopardyView = { roundId: string; phase: string; categories: { id: s
 
 export const apiEndpoints = {
     sessions: {
+        auction: (id: string) => ({ path: `/api/sessions/${id}/game/auction`, method: 'GET' } as EndpointConfig<undefined, AuctionView>),
+        auctionClose: (id: string) => ({ path: `/api/sessions/${id}/game/auction/close`, method: 'POST' } as EndpointConfig<{ roundId: string }, AuctionView>),
         open: (eventId: string) => ({ path: `/api/events/${eventId}/sessions`, method: 'POST' } as EndpointConfig<undefined, HostLobbySession>),
         get: (id: string) => ({ path: `/api/sessions/${id}`, method: 'GET' } as EndpointConfig<undefined, HostLobbySession>),
         active: { path: '/api/sessions/active', method: 'GET' } as EndpointConfig<undefined, ActiveLobby[]>,
@@ -49,6 +52,8 @@ export const apiEndpoints = {
         resolve: (id: string) => ({ path: `/api/sessions/${id}/game/resolve`, method: 'POST' } as EndpointConfig<{ roundId: string; option: number }, GameView>),
     },
     lobby: {
+        auction: (id: string) => ({ path: `/api/lobby/${id}/game/auction`, method: 'GET' } as EndpointConfig<undefined, AuctionView>),
+        auctionBid: (id: string) => ({ path: `/api/lobby/${id}/game/auction/bid`, method: 'POST' } as EndpointConfig<{ roundId: string; commandId: string; amount: number }, AuctionView>),
         join: { path: '/api/lobby/join', method: 'POST' } as EndpointConfig<{ code: string; name: string; inviteId?: string }, JoinLobbyResponse>,
         get: (id: string) => ({ path: `/api/lobby/${id}`, method: 'GET' } as EndpointConfig<undefined, LobbySession>),
         leave: (id: string) => ({ path: `/api/lobby/${id}/leave`, method: 'POST' } as EndpointConfig<undefined, void>),

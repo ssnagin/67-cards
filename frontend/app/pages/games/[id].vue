@@ -135,6 +135,7 @@ const loadedCollections = ref(false)
 const collectionsError = ref('')
 const editingStage = ref<string>()
 const stageForm = ref<GameStage>()
+const stageToRemove = ref<GameStage>()
 const gameSettingsOpen = ref(false)
 const initialBalance = ref(0)
 const transitionEnabled = ref(false)
@@ -390,6 +391,12 @@ async function addMarket() {
     if (saved) { editingStage.value = stage.id; stageForm.value = JSON.parse(JSON.stringify(saved)) as GameStage }
   }
 }
+
+async function addAuction() {
+  if (!game.value || stageDirty.value) return
+  const stage: GameStage = { id: crypto.randomUUID(), type: 'AUCTION', title: 'Аукцион', auction: { seconds: 60, minimumStep: 10, extensionSeconds: 0, lots: [] } }
+  await save({ ...game.value, stages: [...game.value.stages, stage] })
+}
 function editStage(stage: GameStage) {
   if (stageDirty.value) { error.value = 'Сначала сохраните настройки этапа.'; return }
   if (editingStage.value === stage.id) { editingStage.value = undefined; stageForm.value = undefined; return }
@@ -414,6 +421,8 @@ async function removeStage(id: string) {
   if (!game.value) return
   if (await save({ ...game.value, stages: game.value.stages.filter(stage => stage.id !== id) })) {
     editingStage.value = undefined
+    stageForm.value = undefined
+    stageToRemove.value = undefined
   }
 }
 
@@ -530,6 +539,7 @@ function drop(id: string, event: DragEvent) {
               <button type="button" class="editor-control disabled:opacity-40" :disabled="index === 0 || stageDirty" :aria-label="`Переместить выше: ${stage.title}`" @click="moveStage(stage.id, stages[index - 1]?.id)"><AppIcon name="chevron-up" :size="14" /></button>
               <button type="button" class="editor-control disabled:opacity-40" :disabled="index === stages.length - 1 || stageDirty" :aria-label="`Переместить ниже: ${stage.title}`" @click="moveStage(stage.id, stages[index + 1]?.id)"><AppIcon name="chevron-down" :size="14" /></button>
               <button type="button" class="editor-control" :aria-label="`Настройки этапа «${stage.title}»`" :aria-expanded="editingStage === stage.id" @click="editStage(stage)"><AppIcon name="settings" :size="16" /></button>
+              <button type="button" class="editor-control text-danger" :disabled="stageDirty" :aria-label="`Удалить этап «${stage.title}»`" @click="stageToRemove = stage"><AppIcon name="delete" :size="16" /></button>
             </div>
             <div v-if="editingStage === stage.id && stageForm" class="space-y-4 border-t border-divider p-4">
               <NuxtLink v-if="stage.type === 'QUIZ' && collectionsById.has(stage.deckId ?? '')" :to="`/decks/${stage.deckId}`" class="editor-control text-link">Открыть карточки</NuxtLink>
@@ -591,15 +601,35 @@ function drop(id: string, event: DragEvent) {
                   <label>Если ставок нет<USelect v-model="stageForm.market.noBets" :options="[{ label: 'Ничего не делать', value: 'NONE' }, { label: 'Начислить всем', value: 'REWARD' }, { label: 'Оштрафовать всех', value: 'PENALTY' }]" /></label>
                   <label v-if="stageForm.market.noBets !== 'NONE'">Сумма на игрока<UInput v-model.number="stageForm.market.noBetsAmount" class="settings-input" type="number" min="0" max="1000000" required /></label>
                 </template>
+                <template v-if="stageForm.auction">
+                  <label>Время торгов, сек.<UInput v-model.number="stageForm.auction.seconds" type="number" min="1" max="3600" required /></label>
+                  <label>Минимальный шаг<UInput v-model.number="stageForm.auction.minimumStep" type="number" min="1" max="1000000" required /></label>
+                  <label>Продление после ставки, сек.<UInput v-model.number="stageForm.auction.extensionSeconds" type="number" min="0" max="3600" required /></label>
+                  <div v-for="(lot, lotIndex) in stageForm.auction.lots" :key="lot.id" class="space-y-2 border border-divider p-3 sm:col-span-2">
+                    <label class="block">Название лота<UInput v-model="lot.title" maxlength="200" /></label>
+                    <label class="block">Описание<UTextarea v-model="lot.description" maxlength="1000" /></label>
+                    <label class="block">Награда<UInput v-model="lot.reward" maxlength="500" /></label>
+                    <label class="block">Начальная цена<UInput v-model.number="lot.startPrice" type="number" min="1" max="1000000" /></label>
+                    <button type="button" class="editor-control" :disabled="lotIndex === 0" @click="stageForm.auction.lots.splice(lotIndex - 1, 0, stageForm.auction.lots.splice(lotIndex, 1)[0]!)">Выше</button>
+                    <button type="button" class="editor-control text-danger" @click="stageForm.auction.lots.splice(lotIndex, 1)">Удалить лот</button>
+                  </div>
+                  <button type="button" class="editor-control sm:col-span-2" @click="stageForm.auction.lots.push({ id: crypto.randomUUID(), title: '', description: '', reward: '', startPrice: 100 })">Добавить лот</button>
+                </template>
                 <p class="text-sm text-muted sm:col-span-2" role="status">{{ stageDirty ? 'Ожидаем сохранения изменений…' : 'Настройки сохранены.' }}</p>
                 <button v-if="stageDirty" type="button" class="editor-control sm:col-span-2" @click="stageForm = JSON.parse(JSON.stringify(stage))">Отменить изменения настроек</button>
               </form>
-              <button type="button" :disabled="stageDirty" class="editor-control text-danger" @click="removeStage(stage.id)">Убрать из игры</button>
+              <button type="button" :disabled="stageDirty" class="editor-control text-danger" @click="stageToRemove = stage">Удалить этап</button>
             </div>
+          </li>
+          <li v-if="stageToRemove" class="rounded-control border border-danger bg-surface p-4" role="group" aria-label="Подтверждение удаления этапа">
+            <p>Удалить этап «{{ stageToRemove.title }}» из черновика? Коллекция карточек сохранится. Вернуть этап можно, добавив его заново.</p>
+            <button type="button" class="editor-control mt-3 text-danger" :disabled="pending" @click="removeStage(stageToRemove.id)">Удалить этап</button>
+            <button type="button" class="editor-control mt-3" :disabled="pending" @click="stageToRemove = undefined">Отмена</button>
           </li>
           <li>
             <button type="button" :disabled="stageDirty" class="editor-control mb-2 w-full justify-start" @click="toggleCollections"><AppIcon name="plus" :size="16" /> Добавить «Свою игру»</button>
             <button type="button" :disabled="stageDirty" class="editor-control mb-2 w-full justify-start" @click="addMarket"><AppIcon name="plus" :size="16" /> Добавить рынок прогнозов</button>
+            <button type="button" :disabled="stageDirty" class="editor-control mb-2 w-full justify-start" @click="addAuction"><AppIcon name="plus" :size="16" /> Добавить аукцион</button>
             <button type="button" :disabled="stageDirty" class="editor-control w-full justify-start" :aria-expanded="adding" @click="toggleCollections"><AppIcon name="plus" :size="16" /> Добавить коллекцию</button>
             <div v-if="adding" class="mt-2 rounded-control bg-surface p-3">
               <p v-if="loadingCollections" class="text-sm text-muted" role="status">Загружаем коллекции…</p>

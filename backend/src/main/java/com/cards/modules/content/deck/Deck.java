@@ -31,6 +31,8 @@ public class Deck {
     private boolean isPublic;
     private Instant createdAt;
     private Instant updatedAt;
+    // Category order is updated as one MongoDB document; absent on legacy decks.
+    private java.util.List<String> categoryOrder;
 
     /**
      * Jackson по умолчанию назвал бы свойство "public"; контракт API использует "isPublic".

@@ -88,7 +88,7 @@ defineExpose({ flush, isDirty: () => dirty.value })
       </dialog>
     </Teleport>
     <div v-if="jeopardy" class="mt-4 grid gap-3 sm:grid-cols-2"><label>Категория <USelectMenu :model-value="draft.categoryId ?? ''" :options="(categories ?? []).map(category => ({ label: category.title, value: category.id }))" value-attribute="value" searchable searchable-placeholder="Поиск категории" placeholder="Выберите категорию" @update:model-value="changeCategory" /></label><label>Стоимость вопроса <UInput :model-value="draft.points ?? 100" type="number" min="1" max="1000000" @update:model-value="changePoints" /></label></div>
-    <fieldset v-if="quiz" class="mt-4 border-t border-divider pt-4">
+    <fieldset v-if="quiz && !jeopardy" class="mt-4 border-t border-divider pt-4">
       <legend class="text-sm font-semibold text-content">Варианты ответа</legend>
       <p class="mb-2 text-sm text-muted">{{ jeopardy ? 'Необязательно. Отметьте все правильные варианты.' : 'Отметьте все правильные варианты.' }}</p>
       <div v-for="(option, index) in draft.quizOptions ?? ['', '']" :key="index" class="flex items-center gap-2">

@@ -247,7 +247,7 @@ class GameConstructorPostgresTest {
         assertThat(save(event, new GameModels.SaveRequest("Игра", 0L, List.of(stage))).getResponse().getStatus()).isEqualTo(200);
         publishedVersion(event, 1);
         assertThat(db.queryForObject("SELECT count(*) FROM event_version_questions", Integer.class)).isEqualTo(2);
-        assertThat(db.queryForObject("SELECT count(DISTINCT question_id) FROM event_version_options", Integer.class)).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT count(DISTINCT question_id) FROM event_version_options", Integer.class)).isZero();
     }
 
     @Test
@@ -309,7 +309,7 @@ class GameConstructorPostgresTest {
         assertThat(new GameModels.JeopardySettings(List.of()).seconds()).isEqualTo(30);
         assertThat(new GameModels.JeopardySettings(List.of()).wrongPenalty()).isNull();
         card.setQuizOptions(List.of("Изменено", "Марс"));
-        assertThat(db.queryForList("SELECT text FROM event_version_options ORDER BY position", String.class)).containsExactly("Венера", "Марс");
+        assertThat(db.queryForObject("SELECT answer::text FROM event_version_questions", String.class)).contains("оксид железа");
         var invalid = new GameModels.JeopardyCategory(category.id(), "Космос", "astronomy", List.of());
         var changed = new GameModels.Stage(stage.id(), stage.type(), stage.title(), null, null, null, new GameModels.JeopardySettings(List.of(invalid)));
         assertThat(save(event, new GameModels.SaveRequest("Игра", 1L, List.of(changed))).getResponse().getStatus()).isEqualTo(200);

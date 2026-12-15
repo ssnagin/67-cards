@@ -28,6 +28,8 @@ class DeckServiceTest {
     private AccessService accessService;
     @Mock
     private RecentDecksCache recentDecks;
+    @Mock
+    private DeckContentLock contentLock;
     @InjectMocks
     private DeckService deckService;
 

@@ -23,6 +23,7 @@ import org.springframework.security.access.AccessDeniedException;
 import com.cards.commons.web.NotFoundException;
 import com.cards.modules.content.access.AccessService;
 import com.cards.modules.content.deck.DeckService;
+import com.cards.modules.content.deck.DeckContentLock;
 
 /**
  * Проверки базового сценария обновления карточки без запуска MongoDB.
@@ -38,6 +39,8 @@ class CardServiceTest {
 
     @Mock
     private DeckService deckService;
+    @Mock
+    private DeckContentLock contentLock;
 
     @InjectMocks
     private CardService cardService;
