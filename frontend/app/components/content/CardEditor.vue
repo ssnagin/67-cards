@@ -84,10 +84,10 @@ defineExpose({ flush, isDirty: () => dirty.value })
       <p class="mb-2 text-sm text-muted">{{ jeopardy ? 'Необязательно. Если используете варианты, отметьте правильный.' : 'Отметьте правильный вариант' }}</p>
       <div v-for="(option, index) in draft.quizOptions ?? ['', '']" :key="index" class="flex items-center gap-2">
         <input :id="`correct-${card.id}-${index}`" type="radio" :name="`correct-${card.id}`" :checked="draft.correctOption === index" :aria-label="`Правильный вариант ${index + 1}`" @change="chooseOption(index)">
-        <input :value="option" :aria-label="`Вариант ответа ${index + 1}`" class="min-h-11 w-full bg-transparent px-2 text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @input="updateOption(index, ($event.target as HTMLInputElement).value)">
-        <button type="button" class="min-h-11 px-2 text-muted hover:text-danger" :aria-label="`Удалить вариант ${index + 1}`" @click="removeOption(index)">×</button>
+        <UInput :model-value="option" :aria-label="`Вариант ответа ${index + 1}`" class="w-full" size="lg" @update:model-value="updateOption(index, $event)" />
+        <UButton type="button" color="red" variant="ghost" :aria-label="`Удалить вариант ${index + 1}`" @click="removeOption(index)">Удалить</UButton>
       </div>
-      <button type="button" class="min-h-11 text-sm text-link" @click="addOption">Добавить вариант</button>
+      <UButton type="button" variant="ghost" @click="addOption">Добавить вариант</UButton>
     </fieldset>
 
   </article>

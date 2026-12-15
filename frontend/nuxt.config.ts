@@ -20,8 +20,11 @@ export default defineNuxtConfig({
     },
   },
 
+  tailwindcss: { exposeConfig: true },
+
   modules: [
     '@nuxtjs/tailwindcss',
+    '@nuxt/ui',
     '@nuxt/eslint',
     '@nuxt/icon',
     '@nuxt/image',

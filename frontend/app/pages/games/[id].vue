@@ -154,9 +154,9 @@ function showGameSettings() {
   gameSettingsOpen.value = !gameSettingsOpen.value
 }
 async function saveGameSettings(close = true) {
-  if (!serverGame.value || pending.value || !Number.isInteger(initialBalance.value) || initialBalance.value < 0 || initialBalance.value > 1000000 || !Number.isInteger(transitionDelay.value) || transitionDelay.value < 3 || transitionDelay.value > 120) { error.value = 'Проверьте баланс и задержку от 3 до 120 секунд.'; return }
+  if (!serverGame.value || pending.value || !Number.isInteger(initialBalance.value) || initialBalance.value < 0 || initialBalance.value > 1000000 || !Number.isInteger(transitionDelay.value) || transitionDelay.value < 3 || transitionDelay.value > 120) { if (close) error.value = 'Проверьте баланс и задержку от 3 до 120 секунд.'; return }
   const d = dynamicBalance.value
-  if ([...d.leaderPenalties, ...d.trailingBonuses].some(value => !Number.isInteger(value) || value < 0 || value > 100) || (d.reductionEnabled && (d.leadThresholdPercent === null || !Number.isInteger(d.leadThresholdPercent) || d.leadThresholdPercent < 0 || d.leadThresholdPercent > 1000000000)) || !Number.isInteger(d.reductionFaces) || d.reductionFaces < 1 || d.reductionFaces > 6) { error.value = 'Проверьте проценты, порог отрыва и число граней.'; return }
+  if ([...d.leaderPenalties, ...d.trailingBonuses].some(value => !Number.isInteger(value) || value < 0 || value > 100) || (d.reductionEnabled && (d.leadThresholdPercent === null || !Number.isInteger(d.leadThresholdPercent) || d.leadThresholdPercent < 0 || d.leadThresholdPercent > 1000000000)) || !Number.isInteger(d.reductionFaces) || d.reductionFaces < 1 || d.reductionFaces > 6) { if (close) error.value = 'Проверьте проценты, порог отрыва и число граней.'; return }
   if (await save({ ...serverGame.value, dynamicBalance: JSON.parse(JSON.stringify(d)), initialBalance: initialBalance.value, transition: { enabled: transitionEnabled.value, delay: transitionDelay.value } }) && close) gameSettingsOpen.value = false
 }
 const stageDirty = computed(() => {
@@ -352,6 +352,12 @@ async function addJeopardy() {
   }
 }
 const categoryDeck = ref('')
+const categoryPickerOpen = ref(false)
+const categorySearch = ref('')
+const matchedCategoryDecks = computed(() => {
+  const query = categorySearch.value.trim().toLocaleLowerCase('ru')
+  return collections.value.filter(deck => deck.type === 'JEOPARDY' && deck.title.toLocaleLowerCase('ru').includes(query)).slice(0, 50)
+})
 const categoryCards = ref<Record<string, Card[]>>({})
 const categoryCardErrors = ref<Record<string, boolean>>({})
 let categoryCardsGeneration = 0
@@ -484,9 +490,6 @@ function drop(id: string, event: DragEvent) {
         <NuxtLink to="/" aria-label="Вернуться в рабочее пространство" class="editor-control">
           <AppIcon name="arrow-left" :size="18" />
         </NuxtLink>
-        <button v-if="game && !localMode" :disabled="pending" type="button" class="editor-control" aria-label="Переименовать игру" @click="toggleRename">
-          <AppIcon name="pen" :size="16" />
-        </button>
       </div>
 
       <p v-if="error || listError" class="mx-auto mt-4 max-w-3xl text-danger" role="alert">{{ error || listError }}</p>
@@ -494,7 +497,11 @@ function drop(id: string, event: DragEvent) {
       <button v-if="error && !localMode" type="button" class="editor-control" :disabled="pending" @click="discardAndReload">Отбросить несохранённые изменения и обновить</button>
       <p v-if="ready && !game && !pending && !error" class="mt-8 text-center text-muted">Черновик игры не найден.</p>
       <section v-if="game" class="mx-auto mt-6 max-w-3xl" aria-labelledby="game-title">
-        <h1 id="game-title" class="break-words text-center text-3xl font-semibold">{{ game.title }}</h1>
+        <h1 id="game-title" class="break-words text-center text-3xl font-semibold">
+          <input v-if="renaming" v-model="title" autofocus maxlength="200" aria-label="Название игры" class="w-full rounded-control border border-divider bg-canvas px-3 py-2 text-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @input="scheduleRename" @blur="renameGame" @keydown.enter.prevent="renameGame" @keydown.esc="renaming = false">
+          <button v-else-if="!localMode" type="button" class="min-h-11 rounded-control px-2 hover:text-link focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" aria-label="Изменить название игры" @click="toggleRename">{{ game.title }}</button>
+          <span v-else>{{ game.title }}</span>
+        </h1>
         <p class="mt-3 text-center text-sm text-muted">Соберите сценарий, затем откройте лобби и пригласите игроков.</p>
         <p class="mb-6 mt-2 text-center text-sm text-muted" role="status">{{ localMode ? 'Локальный черновик доступен только в этом браузере.' : pending ? 'Сохраняем изменения…' : stageDirty || gameSettingsDirty || (renaming && serverGame && title.trim() !== serverGame.title) ? 'Есть несохранённые изменения.' : 'Изменения сохранены.' }}</p>
         <div v-if="localMode" class="mb-4"><button type="button" class="editor-control" :disabled="pending || loadingCollections" @click="transfer">Перенести на сервер</button><p class="text-sm text-muted">Локальная запись удалится только после подтверждения переноса. Недоступные коллекции сохранятся как ссылки: их можно заменить после переноса.</p></div>
@@ -502,11 +509,15 @@ function drop(id: string, event: DragEvent) {
         <div v-if="!localMode" class="mb-4">
           <button type="button" :disabled="pending" class="editor-control" :aria-expanded="gameSettingsOpen" @click="showGameSettings"><AppIcon name="settings" :size="16" /> Общие настройки</button>
           <form v-if="gameSettingsOpen" class="mt-2 space-y-3 rounded-control bg-surface p-4" @submit.prevent="saveGameSettings()">
+            <fieldset class="space-y-3 rounded-control border border-divider p-3"><legend class="px-1 font-semibold">Баллы</legend>
             <label class="block">Начальный баланс игрока<input v-model.number="initialBalance" class="settings-input" type="number" min="0" max="1000000" :disabled="pending" required></label>
             <p class="text-sm text-muted">Начальное количество баллов каждого игрока.</p>
+            </fieldset>
+            <fieldset class="space-y-3 rounded-control border border-divider p-3"><legend class="px-1 font-semibold">Переход между вопросами</legend>
             <label class="flex min-h-11 items-center gap-2"><input v-model="transitionEnabled" type="checkbox" :disabled="pending"> Автоматически переходить после результата</label>
             <label class="block">Время показа результата, сек.<input v-model.number="transitionDelay" class="settings-input" type="number" min="3" max="120" :disabled="pending" required></label>
             <p class="text-sm text-muted">Ведущий сможет изменить настройку в лобби и во время игры.</p>
+            </fieldset>
             <fieldset class="space-y-3 rounded-control border border-divider p-3" :disabled="pending">
               <legend class="px-1 font-semibold">Динамический баланс</legend>
               <label class="flex min-h-11 items-center gap-2"><input v-model="dynamicBalance.enabled" type="checkbox"> Включить модификаторы награды по месту</label>
@@ -518,19 +529,12 @@ function drop(id: string, event: DragEvent) {
               <label class="flex min-h-11 items-center gap-2"><input v-model="dynamicBalance.reductionEnabled" type="checkbox"> Бросать кубик для лидера при большом отрыве</label>
               <template v-if="dynamicBalance.reductionEnabled"><label class="block">Порог отрыва от второго места, %<input v-model.number="dynamicBalance.leadThresholdPercent" type="number" min="0" max="1000000000" required class="settings-input"></label><p class="text-sm text-muted">Отрыв считается относительно положительного баланса второго игрока; при ничьей или неположительном балансе второго места броска нет.</p><label class="block">Число граней из шести, при которых баланс уменьшается вдвое<input v-model.number="dynamicBalance.reductionFaces" type="number" min="1" max="6" required class="settings-input"></label></template>
             </fieldset>
-            <button type="submit" :disabled="pending" class="editor-control">Сохранить сейчас</button>
+            <p class="text-sm text-muted" role="status">{{ gameSettingsDirty ? 'Ожидаем сохранения изменений…' : 'Настройки сохранены.' }}</p>
             <button v-if="gameSettingsDirty" type="button" :disabled="pending" class="editor-control ml-2" @click="initialBalance = serverGame?.initialBalance ?? 0; transitionEnabled = serverGame?.transition?.enabled ?? false; transitionDelay = serverGame?.transition?.delay ?? 10; dynamicBalance = JSON.parse(JSON.stringify(serverGame?.dynamicBalance ?? defaultDynamicBalance()))">Отменить изменения</button>
           </form>
         </div>
         <details v-if="localMode" class="mb-4"><summary>Показать исходные данные черновика</summary><pre class="whitespace-pre-wrap break-all">{{ JSON.stringify(localGame, null, 2) }}</pre></details>
         <fieldset :disabled="pending || localMode">
-        <form v-if="renaming" class="mb-3 flex flex-wrap items-end gap-2 rounded-control bg-surface p-3" @submit.prevent="renameGame">
-          <label class="min-w-0 flex-1 text-sm">Название игры
-            <input v-model="title" maxlength="200" class="mt-1 block min-h-11 w-full rounded-control border border-divider bg-canvas px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @input="scheduleRename">
-          </label>
-          <button type="submit" class="editor-control" :disabled="!title.trim()">Готово</button>
-        </form>
-
         <ol class="space-y-2">
           <li class="stage-row"><AppIcon name="user" :size="18" class="text-link" /> Лобби</li>
           <li
@@ -582,7 +586,8 @@ function drop(id: string, event: DragEvent) {
                       <button type="button" class="editor-control" :disabled="categoryIndex === stageForm.jeopardy.categories.length - 1" @click="moveCategory(categoryIndex, 1)">Переместить ниже</button>
                       <button type="button" class="editor-control text-danger" @click="stageForm.jeopardy.categories.splice(categoryIndex, 1)">Убрать категорию</button>
                     </div>
-                    <label class="block">Коллекция для новой категории<select v-model="categoryDeck" class="settings-input" :disabled="loadingCollections || categoryLoading"><option value="">Выберите коллекцию</option><option v-for="deck in collections" :key="deck.id" :value="deck.id">{{ deck.title }}</option></select></label>
+                    <div><p>Коллекция для новой категории</p><UButton type="button" variant="outline" :disabled="loadingCollections || categoryLoading" @click="categoryPickerOpen = true">{{ collectionsById.get(categoryDeck)?.title ?? 'Найти коллекцию' }}</UButton></div>
+                    <UModal v-model="categoryPickerOpen"><div class="bg-surface p-5 text-content"><h2 class="text-xl font-semibold">Выберите коллекцию</h2><UInput v-model="categorySearch" autofocus class="mt-4" aria-label="Поиск коллекции" placeholder="Поиск по названию" /><p v-if="!matchedCategoryDecks.length" class="mt-4 text-muted">Коллекции не найдены.</p><ul v-else class="mt-3 max-h-80 space-y-1 overflow-y-auto"><li v-for="deck in matchedCategoryDecks" :key="deck.id"><UButton type="button" variant="ghost" block class="justify-start text-left" @click="categoryDeck = deck.id; categoryPickerOpen = false">{{ deck.title }}</UButton></li></ul><p v-if="matchedCategoryDecks.length === 50" class="mt-3 text-sm text-muted">Показаны первые 50 результатов. Уточните поиск.</p></div></UModal>
                     <button type="button" class="editor-control" :disabled="!categoryDeck || categoryLoading || !!collectionsError" @click="addCategory">{{ categoryLoading ? 'Загружаем карточки…' : 'Добавить категорию' }}</button>
                   </div>
                 </template>
@@ -608,7 +613,7 @@ function drop(id: string, event: DragEvent) {
                   <label>Если ставок нет<select v-model="stageForm.market.noBets" class="settings-input"><option value="NONE">Ничего не делать</option><option value="REWARD">Начислить всем</option><option value="PENALTY">Оштрафовать всех</option></select></label>
                   <label v-if="stageForm.market.noBets !== 'NONE'">Сумма на игрока<input v-model.number="stageForm.market.noBetsAmount" class="settings-input" type="number" min="0" max="1000000" required></label>
                 </template>
-                <button type="submit" class="editor-control sm:col-span-2">Сохранить сейчас</button>
+                <p class="text-sm text-muted sm:col-span-2" role="status">{{ stageDirty ? 'Ожидаем сохранения изменений…' : 'Настройки сохранены.' }}</p>
                 <button v-if="stageDirty" type="button" class="editor-control sm:col-span-2" @click="stageForm = JSON.parse(JSON.stringify(stage))">Отменить изменения настроек</button>
               </form>
               <button type="button" :disabled="stageDirty" class="editor-control text-danger" @click="removeStage(stage.id)">Убрать из игры</button>

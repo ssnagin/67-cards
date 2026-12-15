@@ -23,6 +23,15 @@ const settingsTitle = ref('')
 const settingsMode = ref<'QUIZ' | 'JEOPARDY'>('QUIZ')
 const settingsBusy = ref(false)
 const settingsError = ref('')
+let settingsSaveTimer: ReturnType<typeof setTimeout> | undefined
+const settingsDirty = computed(() => !!deck.value && (settingsTitle.value.trim() !== deck.value.title || ((deck.value.type === 'QUIZ' || deck.value.type === 'JEOPARDY') && settingsMode.value !== deck.value.type)))
+function scheduleSettingsSave() {
+  clearTimeout(settingsSaveTimer)
+  if (!settingsOpen.value || settingsBusy.value || !settingsDirty.value || !settingsTitle.value.trim()) return
+  settingsSaveTimer = setTimeout(() => { void saveSettings(false) }, 800)
+}
+watch([settingsTitle, settingsMode, settingsOpen], scheduleSettingsSave)
+watch(settingsBusy, busy => { if (!busy && !settingsError.value) scheduleSettingsSave() })
 const canEdit = ref(false)
 const loaded = ref(false)
 const failure = ref('')
@@ -99,7 +108,7 @@ function openSettings() {
   settingsError.value = ''
   settingsOpen.value = true
 }
-async function saveSettings() {
+async function saveSettings(close = true) {
   if (!deck.value || settingsBusy.value) return
   const title = settingsTitle.value.trim()
   if (!title) { settingsError.value = 'Укажите название коллекции.'; return }
@@ -113,7 +122,7 @@ async function saveSettings() {
     } else if (title !== deck.value.title) {
       deck.value = await api.request(apiEndpoints.decks.update(deckId), { body: { title } })
     }
-    settingsOpen.value = false
+    if (close && !settingsDirty.value) settingsOpen.value = false
   } catch {
     settingsError.value = 'Не удалось сохранить настройки. Повторите попытку.'
   } finally { settingsBusy.value = false }
@@ -252,7 +261,7 @@ function retry() {
 }
 
 function warnUnsaved(event: BeforeUnloadEvent) {
-  if (titleStatus.value !== 'saved' || activeHandle()?.isDirty()) {
+  if (titleStatus.value !== 'saved' || activeHandle()?.isDirty() || settingsBusy.value || settingsDirty.value && settingsOpen.value) {
     event.preventDefault()
     event.returnValue = ''
   }
@@ -263,8 +272,11 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 onBeforeRouteLeave(async () => {
+  clearTimeout(settingsSaveTimer)
+  if (settingsBusy.value) return false
+  if (settingsOpen.value && settingsDirty.value) { await saveSettings(false); if (settingsDirty.value) return false }
   const handle = activeHandle()
-  if (handle) await handle.flush()
+  if (handle && !(await handle.flush())) return false
 })
 
 onMounted(async () => {
@@ -298,6 +310,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   clearTimeout(toastTimer)
+  clearTimeout(settingsSaveTimer)
   window.removeEventListener('beforeunload', warnUnsaved)
   window.removeEventListener('keydown', onKeydown)
 })
@@ -331,8 +344,8 @@ onBeforeUnmount(() => {
       </section>
     </template>
     <Teleport to="body">
-      <div v-if="settingsOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" @click.self="!settingsBusy && (settingsOpen = false)" @keydown.esc="!settingsBusy && (settingsOpen = false)">
-        <form role="dialog" aria-modal="true" aria-labelledby="deck-settings-title" class="w-full max-w-md border border-divider bg-surface p-6 shadow-lg" @submit.prevent="saveSettings">
+      <div v-if="settingsOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" @click.self="saveSettings()" @keydown.esc="saveSettings()">
+        <form role="dialog" aria-modal="true" aria-labelledby="deck-settings-title" class="w-full max-w-md border border-divider bg-surface p-6 shadow-lg" @submit.prevent="saveSettings()">
           <h2 id="deck-settings-title" class="mb-4 text-xl font-semibold">Настройки коллекции</h2>
           <label for="settings-title" class="mb-2 block">Название коллекции</label>
           <input id="settings-title" v-model="settingsTitle" maxlength="200" :disabled="settingsBusy" class="min-h-11 w-full border border-divider bg-canvas px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
@@ -345,8 +358,9 @@ onBeforeUnmount(() => {
             <p class="mt-2 text-sm text-muted">Карточки сохраняются. Для «Своей игры» категории и стоимость задаются в редакторе игры.</p>
             <p v-if="settingsMode !== deck.type" class="mt-2 text-sm text-warning">Тип уже добавленных этапов игры не изменится. Для викторины понадобится коллекция режима «Викторина».</p>
           </template>
-          <p v-if="settingsError" class="mt-3 text-danger" role="alert">{{ settingsError }}</p>
-          <div class="mt-4 flex gap-3"><button type="submit" :disabled="settingsBusy" class="min-h-11 bg-brand-primary px-4 disabled:opacity-50">{{ settingsBusy ? 'Сохраняем…' : 'Сохранить' }}</button><button type="button" :disabled="settingsBusy" class="min-h-11 px-4 text-muted" @click="settingsOpen = false">Отмена</button></div>
+          <p v-if="!settingsTitle.trim()" class="mt-3 text-danger" role="alert">Введите название коллекции.</p>
+          <p v-if="settingsError" class="mt-3 text-danger" role="alert">{{ settingsError }} <UButton type="button" variant="ghost" @click="saveSettings(false)">Повторить</UButton></p>
+          <div class="mt-4 flex items-center gap-3"><p class="text-sm text-muted" role="status">{{ settingsError ? 'Не удалось сохранить' : !settingsTitle.trim() ? 'Название не сохранено' : settingsBusy || settingsDirty ? 'Сохраняем…' : 'Сохранено' }}</p><UButton type="submit" :disabled="settingsBusy || !settingsTitle.trim()" variant="ghost">Закрыть</UButton></div>
         </form>
       </div>
     </Teleport>
