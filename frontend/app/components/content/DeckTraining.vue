@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MediaImage from '~/components/content/MediaImage.vue'
 import { cardToDoc, splitDoc } from '~/utils/content/richText'
 import { renderDoc } from '~/utils/content/renderDoc'
 import type { Card } from '~/types/content/card'
@@ -77,6 +78,7 @@ function move(offset: number) {
             <!-- eslint-disable-next-line vue/no-v-html -->
             <div class="rich-render" v-html="answerHtml" />
           </div>
+          <MediaImage v-if="revealed && current.imageId" :path="`/api/decks/${current.deckId}/images/${current.imageId}`" alt="Изображение ответа" />
           <button v-if="!quiz && !revealed" type="button" class="min-h-11 rounded-control bg-brand-primary px-4 font-semibold text-content" @click="reveal">Показать ответ</button>
         </article>
         <nav class="flex justify-between" aria-label="Карточки"><button type="button" :disabled="index === 0" class="min-h-11 px-4 text-link disabled:opacity-50" @click="move(-1)">Назад</button><button type="button" :disabled="index === cards.length - 1" class="min-h-11 px-4 text-link disabled:opacity-50" @click="move(1)">Далее</button></nav>

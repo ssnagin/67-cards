@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import CardEditor from '~/components/content/CardEditor.vue'
 import BlocksView from '~/components/content/BlocksView.vue'
+import MediaImage from '~/components/content/MediaImage.vue'
 import AppIcon from '~/components/base/AppIcon.vue'
 import type { Card } from '~/types/content/card'
 
@@ -61,6 +62,7 @@ onBeforeUnmount(() => props.register?.(props.card.id, null))
 
     <div>
       <BlocksView :blocks="card.front?.blocks ?? []" />
+      <MediaImage v-if="card.imageId" :path="`/api/decks/${card.deckId}/images/${card.imageId}`" alt="Изображение карточки" />
       <!-- Legacy: ответ ещё лежит в back (до ленивой миграции в единый richText-документ). -->
       <template v-if="(card.back?.blocks ?? []).length">
         <hr class="card-side-divider">

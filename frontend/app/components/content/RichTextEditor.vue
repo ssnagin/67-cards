@@ -18,7 +18,7 @@ const props = defineProps<{
   editable?: boolean
   placeholder?: string
 }>()
-const emit = defineEmits<{ 'update:modelValue': [doc: JSONContent] }>()
+const emit = defineEmits<{ 'update:modelValue': [doc: JSONContent]; image: [] }>()
 
 // Содержимое редактора — всегда валидный ProseMirror-документ. Родитель (CardEditor)
 // гарантирует это через cardToDoc/ensureValidDoc, но на всякий случай не передаём
@@ -41,7 +41,7 @@ const editor = useEditor({
     }),
     TableKit.configure({ table: { resizable: true } }),
     Placeholder.configure({ placeholder: props.placeholder ?? 'Введите текст…' }),
-    SlashCommand,
+    SlashCommand.configure({ onImage: () => emit('image') }),
   ],
   editorProps: {
     attributes: {
@@ -89,6 +89,7 @@ function insertBlock(block: BlockCommand) {
   const current = editor.value
   if (!current) return
   plusOpen.value = false
+  if (block.action === 'image') { emit('image'); return }
   block.run(current.chain().focus()).run()
 }
 

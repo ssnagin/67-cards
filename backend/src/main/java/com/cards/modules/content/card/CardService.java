@@ -46,6 +46,7 @@ public class CardService {
         Card card = getOwnedCard(deckId, cardId);
         card.setFront(changes.getFront());
         card.setBack(changes.getBack());
+        if (changes.isImageIdPresent()) card.setImageId(changes.getImageId());
         // Старые клиенты не передают варианты и не должны их удалять.
         if (changes.getQuizOptions() != null) {
             card.setQuizOptions(changes.getQuizOptions());

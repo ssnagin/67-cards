@@ -7,8 +7,9 @@ import type { BlockCommand } from '~/utils/tiptap/blockCommands'
 
 // Slash-меню «/»: набор вставок блоков, как в Notion. Навигация — стрелками ↑↓, выбор Enter.
 
-export const SlashCommand = Extension.create({
+export const SlashCommand = Extension.create<{ onImage: () => void }>({
   name: 'slashCommand',
+  addOptions() { return { onImage: () => {} } },
 
   addProseMirrorPlugins() {
     return [
@@ -19,7 +20,8 @@ export const SlashCommand = Extension.create({
         // По выбору пункта: удаляем введённый «/запрос» и выполняем команду.
         command: ({ editor, range, props }) => {
           if (range) editor.chain().focus().deleteRange(range).run()
-          props.run(editor.chain().focus()).run()
+          if (props.action === 'image') this.options.onImage()
+          else props.run(editor.chain().focus()).run()
         },
         items: ({ query }) => filterBlocks(query),
         render: () => {

@@ -38,6 +38,21 @@ class CardHttpTest extends AuthenticatedApiTest {
     private String ownerToken;
     private String readerToken;
 
+    @Test
+    void imageIsPreservedForOlderClientsAndCanBeExplicitlyRemoved() throws Exception {
+        Deck deck = saveDeck(ownerId, "География", false);
+        Card card = saveCard(deck.getId());
+        UUID imageId = UUID.randomUUID();
+        card.setImageId(imageId.toString());
+        cards.save(card);
+        mvc.perform(put(CARD, deck.getId(), card.getId()).header("Authorization", ownerToken)
+            .contentType(MediaType.APPLICATION_JSON).content(CARD_BODY)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.imageId").value(imageId.toString()));
+        mvc.perform(put(CARD, deck.getId(), card.getId()).header("Authorization", ownerToken)
+            .contentType(MediaType.APPLICATION_JSON).content(CARD_BODY.replaceFirst("\\{", "{\"imageId\":null,")))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.imageId").doesNotExist());
+    }
+
     @BeforeEach
     void createAccounts() {
         String suffix = UUID.randomUUID() + "@example.com";

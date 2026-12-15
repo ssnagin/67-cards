@@ -250,12 +250,49 @@ class LobbyPostgresTest {
     }
 
     @Test
+    void explicitDepartureRemovesOnlyThatPlayerAndAllowsSeatReuse() {
+        var lobby = openPublishedRoom();
+        var request = new LobbyModels.JoinRequest(lobby.code(), "Игрок", null);
+        UUID requestId = UUID.randomUUID();
+        String secret = joinSecret();
+        var first = lobbies.join(request, requestId, secret);
+        var second = lobbies.join(request, UUID.randomUUID(), joinSecret());
+
+        lobbies.leave(lobby.id(), first.token());
+        lobbies.leave(lobby.id(), first.token()); // A lost response can be retried.
+        assertThat(lobbies.host(lobby.id(), owner).players()).extracting(LobbyModels.Player::id)
+            .containsExactly(second.playerId());
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> lobbies.guest(lobby.id(), first.token()));
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> lobbies.join(request, requestId, secret));
+        var third = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        assertThat(lobbies.host(lobby.id(), owner).players()).extracting(LobbyModels.Player::id)
+            .containsExactly(third.playerId(), second.playerId());
+    }
+
+    @Test
+    void playerCanLeaveDuringGameWithoutBlockingOtherAnswers() {
+        var lobby = openPublishedRoom();
+        var request = new LobbyModels.JoinRequest(lobby.code(), "Игрок", null);
+        var first = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        var second = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        var round = play.start(lobby.id(), owner);
+        makeRoundReady(lobby.id(), round.roundId());
+        lobbies.leave(lobby.id(), first.token());
+        assertThat(lobbies.guest(lobby.id(), second.token()).players()).extracting(LobbyModels.Player::id)
+            .containsExactly(second.playerId());
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.answer(lobby.id(), first.token(), round.roundId(), 0));
+        assertThat(play.answer(lobby.id(), second.token(), round.roundId(), 1).phase()).isEqualTo("RESULT");
+    }
+
+    @Test
     void quizHidesAnswerAndAwardsOnceAcrossRetries() {
         var lobby = openPublishedRoom();
         var request = new LobbyModels.JoinRequest(lobby.code(), "Игрок", null);
         var a = lobbies.join(request, UUID.randomUUID(), joinSecret());
         var b = lobbies.join(request, UUID.randomUUID(), joinSecret());
         var start = play.start(lobby.id(), owner);
+        UUID answerImage = UUID.randomUUID();
+        db.update("UPDATE event_version_questions SET image_id=?, source_deck_id=? WHERE id=(SELECT question_id FROM game_rounds WHERE id=?)", answerImage, "0123456789abcdef01234567", start.roundId());
         assertThat(start.status()).isEqualTo("RUNNING");
         assertThat(start.phase()).isEqualTo("PREPARING");
         var aView = play.guestView(lobby.id(), a.token());
@@ -271,12 +308,14 @@ class LobbyPostgresTest {
         assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.answer(lobby.id(), a.token(), start.roundId(), 1));
         assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.answer(lobby.id(), b.token(), start.roundId(), 1));
         makeRoundReady(lobby.id(), start.roundId());
+        assertThat(play.guestView(lobby.id(), a.token()).image()).isNull();
         assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.hostView(lobby.id(), other));
         var first = play.answer(lobby.id(), a.token(), start.roundId(), 1);
         assertThat(first.chosenOption()).isEqualTo(1);
         assertThat(first.correctOption()).isNull();
         assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.answer(lobby.id(), a.token(), start.roundId(), 0));
         var revealed = play.answer(lobby.id(), b.token(), start.roundId(), 0);
+        assertThat(revealed.image()).isEqualTo(new PlayService.ImageRef("decks/0123456789abcdef01234567", answerImage));
         assertThat(revealed.correctOption()).isEqualTo(1);
         assertThat(revealed.phase()).isEqualTo("RESULT");
         assertThat(play.answer(lobby.id(), a.token(), start.roundId(), 1).phase()).isEqualTo("RESULT");
@@ -289,7 +328,8 @@ class LobbyPostgresTest {
     @Test
     void marketReservesBalancesAndSettlesPoolOnlyOnce() {
         UUID event = UUID.randomUUID();
-        var config = new GameModels.MarketSettings("Утонет ли Губка Боб?", "Да", "Нет", 60, 1, 100, true, true, "NONE", 0, "PENALTY", 5);
+        UUID imageId = UUID.randomUUID();
+        var config = new GameModels.MarketSettings("Утонет ли Губка Боб?", "Да", "Нет", 60, 1, 100, true, true, "NONE", 0, "PENALTY", 5, imageId);
         var stage = new GameModels.Stage(UUID.randomUUID(), "MARKET", "Прогноз", null, null, config);
         games.save(event, owner, new GameModels.SaveRequest("Игра", 0L, List.of(stage), 100));
         var lobby = lobbies.open(event, owner);
@@ -297,7 +337,9 @@ class LobbyPostgresTest {
         var a = lobbies.join(request, UUID.randomUUID(), joinSecret());
         var b = lobbies.join(request, UUID.randomUUID(), joinSecret());
         var round = play.start(lobby.id(), owner);
+        assertThat(round.image()).isNull();
         makeRoundReady(lobby.id(), round.roundId());
+        assertThat(play.guestView(lobby.id(), a.token()).image()).isEqualTo(new PlayService.ImageRef("events/" + event, imageId));
         assertThat(play.bet(lobby.id(), a.token(), round.roundId(), 0, 40, 0).availableBalance()).isEqualTo(60L);
         assertThat(play.bet(lobby.id(), a.token(), round.roundId(), 0, 0, 1).availableBalance()).isEqualTo(100L);
         play.bet(lobby.id(), a.token(), round.roundId(), 0, 40, 2);

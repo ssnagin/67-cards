@@ -69,6 +69,12 @@ public class LobbyController {
         return noStore(lobbies.guest(id, token));
     }
 
+    @PostMapping("/lobby/{id}/leave")
+    public ResponseEntity<Void> leave(@PathVariable UUID id, @RequestHeader(value = "X-Player-Token", required = false) String token) {
+        lobbies.leave(id, token);
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
+    }
+
     @ExceptionHandler(LobbyException.class)
     public ResponseEntity<ErrorResponse> handleLobbyError(LobbyException failure) {
         var response = ResponseEntity.status(failure.status()).cacheControl(CacheControl.noStore());

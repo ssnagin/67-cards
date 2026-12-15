@@ -21,10 +21,11 @@ public class PlayService {
 
     public record Option(int position, String text) {}
     public record PlayerScore(UUID id, String name, long balance) {}
+    public record ImageRef(String scope, UUID id) {}
     public record View(String status, UUID roundId, String phase, String type, String stageTitle,
                        Object question, List<Option> options, Instant opensAt, Instant deadline, Integer correctOption,
                        Integer chosenOption, long betA, long betB, long betRevisionA, long betRevisionB, Long pool, boolean allowChange,
-                       int minBet, int maxBet, List<PlayerScore> scores, Instant serverNow, Long availableBalance) {}
+                       int minBet, int maxBet, List<PlayerScore> scores, Instant serverNow, Long availableBalance, ImageRef image) {}
     private record Session(UUID version, String status, Instant expires) {}
     private record Round(UUID id, UUID stageId, UUID questionId, int sequence, String phase, Instant opened, Instant deadline, Integer result) {}
     private record Item(UUID stageId, UUID questionId, String type, int seconds, String title) {}
@@ -36,7 +37,7 @@ public class PlayService {
         Session session = hostLock(id, owner);
         if (session.status().equals("RUNNING") || session.status().equals("FINISHED")) return view(id, null);
         if (!session.status().equals("LOBBY") || !dbNow().isBefore(session.expires())) throw conflict("Лобби недоступно для запуска");
-        var players = playerIds(id);
+        var players = activePlayerIds(id);
         if (players.isEmpty()) throw conflict("Для начала игры нужен хотя бы один игрок");
         int initial = db.queryForObject("SELECT initial_balance FROM event_version_game_settings WHERE version_id=?", Integer.class, session.version());
         for (UUID player : players) db.update("INSERT INTO game_score_entries (session_id, player_id, kind, amount) VALUES (?, ?, 'INITIAL', ?) ON CONFLICT DO NOTHING", id, player, initial);
@@ -172,8 +173,8 @@ public class PlayService {
             if (forced || !now.isBefore(round.deadline())) db.update("UPDATE game_rounds SET phase='AWAIT_RESULT' WHERE id=?", round.id());
             return;
         }
-        int answered = db.queryForObject("SELECT count(*)::integer FROM game_quiz_answers WHERE round_id=?", Integer.class, round.id());
-        if (!forced && now.isBefore(round.deadline()) && answered < playerIds(session).size()) return;
+        int answered = db.queryForObject("SELECT count(*)::integer FROM game_quiz_answers a JOIN session_players p ON p.id=a.player_id WHERE a.round_id=? AND p.kicked_at IS NULL AND p.left_at IS NULL", Integer.class, round.id());
+        if (!forced && now.isBefore(round.deadline()) && answered < activePlayerIds(session).size()) return;
         record Answer(UUID player, boolean correct, Instant received) {}
         var answers = db.query("SELECT a.player_id, o.correct, a.received_at FROM game_quiz_answers a JOIN event_version_options o ON o.question_id=? AND o.position=a.option_position WHERE a.round_id=?",
             (rs, row) -> new Answer(rs.getObject(1, UUID.class), rs.getBoolean(2), rs.getTimestamp(3).toInstant()), round.questionId(), round.id());
@@ -214,17 +215,19 @@ public class PlayService {
             LEFT JOIN game_score_entries e ON e.session_id=p.session_id AND e.player_id=p.id
             WHERE p.session_id=? AND p.kicked_at IS NULL GROUP BY p.id,p.name,p.seat ORDER BY coalesce(sum(e.amount),0) DESC,p.seat
             """, (rs, row) -> new PlayerScore(rs.getObject(1, UUID.class), rs.getString(2), rs.getLong(3)), sessionId);
-        if (round == null || session.status().equals("FINISHED") || session.status().equals("CLOSED")) return new View(session.status(), null, null, null, null, null, List.of(), null, null, null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player));
+        if (round == null || session.status().equals("FINISHED") || session.status().equals("CLOSED")) return new View(session.status(), null, null, null, null, null, List.of(), null, null, null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), null);
         Item stage = db.queryForObject("SELECT id, type, seconds, title FROM event_version_stages WHERE id=?", (rs, row) -> new Item(rs.getObject(1, UUID.class), round.questionId(), rs.getString(2), rs.getInt(3), rs.getString(4)), round.stageId());
         // The shared countdown is public, but the question is withheld until the start time.
-        if (round.phase().equals("PREPARING")) return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), round.opened(), round.deadline(), null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player));
+        if (round.phase().equals("PREPARING")) return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), round.opened(), round.deadline(), null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), null);
         if (round.questionId() != null) {
             String question = db.queryForObject("SELECT question::text FROM event_version_questions WHERE id=?", String.class, round.questionId());
             Object blocks = json.readValue(question, Object.class);
             List<Option> options = db.query("SELECT position, text FROM event_version_options WHERE question_id=? ORDER BY position", (rs, row) -> new Option(rs.getInt(1), rs.getString(2)), round.questionId());
             Integer correct = round.phase().equals("RESULT") ? db.queryForObject("SELECT position FROM event_version_options WHERE question_id=? AND correct", Integer.class, round.questionId()) : null;
             Integer selected = player == null ? null : db.query("SELECT option_position FROM game_quiz_answers WHERE round_id=? AND player_id=?", (rs, row) -> rs.getInt(1), round.id(), player).stream().findFirst().orElse(null);
-            return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), blocks, options, round.opened(), round.deadline(), correct, selected, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player));
+            // An answer image must never be disclosed before the result is revealed.
+            ImageRef image = round.phase().equals("RESULT") ? db.query("SELECT image_id, source_deck_id FROM event_version_questions WHERE id=? AND image_id IS NOT NULL AND source_deck_id IS NOT NULL", (rs, row) -> new ImageRef("decks/" + rs.getString(2), rs.getObject(1, UUID.class)), round.questionId()).stream().findFirst().orElse(null) : null;
+            return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), blocks, options, round.opened(), round.deadline(), correct, selected, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), image);
         }
         Market m = market(stage.stageId());
         Long pool = m.showPool() ? db.queryForObject("SELECT coalesce(sum(amount),0) FROM game_market_bets WHERE round_id=?", Long.class, round.id()) : null;
@@ -232,7 +235,8 @@ public class PlayService {
         long[] revisions = {0, 0};
         if (player != null) db.query("SELECT outcome, amount, revision FROM game_market_bets WHERE round_id=? AND player_id=?", rs -> { int outcome = rs.getInt(1); bets[outcome] = rs.getLong(2); revisions[outcome] = rs.getLong(3); }, round.id(), player);
         Long available = player == null ? null : balance(sessionId, player) - (round.phase().equals("RESULT") ? 0 : bets[0] + bets[1]);
-        return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), m.question(), List.of(new Option(0, m.a()), new Option(1, m.b())), round.opened(), round.deadline(), round.phase().equals("RESULT") ? round.result() : null, null, bets[0], bets[1], revisions[0], revisions[1], pool, m.change(), m.min(), m.max(), scores, dbNow(), available);
+        ImageRef image = db.query("SELECT m.image_id, s.event_id FROM event_version_market_settings m JOIN game_sessions s ON s.id=? WHERE m.stage_id=? AND m.image_id IS NOT NULL", (rs, row) -> new ImageRef("events/" + rs.getObject(2, UUID.class), rs.getObject(1, UUID.class)), sessionId, round.stageId()).stream().findFirst().orElse(null);
+        return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), m.question(), List.of(new Option(0, m.a()), new Option(1, m.b())), round.opened(), round.deadline(), round.phase().equals("RESULT") ? round.result() : null, null, bets[0], bets[1], revisions[0], revisions[1], pool, m.change(), m.min(), m.max(), scores, dbNow(), available, image);
     }
 
     private Session hostLock(UUID id, long owner) {
@@ -250,10 +254,11 @@ public class PlayService {
     }
     private UUID player(UUID id, String token) {
         if (LobbyService.decodeToken(token) == null) throw new LobbyException(HttpStatus.UNAUTHORIZED, "Подключитесь к лобби заново");
-        return db.query("SELECT id FROM session_players WHERE session_id=? AND token_hash=? AND kicked_at IS NULL", (rs, row) -> rs.getObject(1, UUID.class), id, LobbyService.hash(token)).stream().findFirst()
+        return db.query("SELECT id FROM session_players WHERE session_id=? AND token_hash=? AND kicked_at IS NULL AND left_at IS NULL", (rs, row) -> rs.getObject(1, UUID.class), id, LobbyService.hash(token)).stream().findFirst()
             .orElseThrow(() -> new LobbyException(HttpStatus.UNAUTHORIZED, "Доступ к игре недействителен"));
     }
     private List<UUID> playerIds(UUID session) { return db.query("SELECT id FROM session_players WHERE session_id=? AND kicked_at IS NULL ORDER BY seat", (rs, row) -> rs.getObject(1, UUID.class), session); }
+    private List<UUID> activePlayerIds(UUID session) { return db.query("SELECT id FROM session_players WHERE session_id=? AND kicked_at IS NULL AND left_at IS NULL ORDER BY seat", (rs, row) -> rs.getObject(1, UUID.class), session); }
     private long balance(UUID session, UUID player) { return db.queryForObject("SELECT coalesce(sum(amount),0) FROM game_score_entries WHERE session_id=? AND player_id=?", Long.class, session, player); }
     private void score(UUID session, UUID player, UUID round, String kind, long amount) { db.update("INSERT INTO game_score_entries (session_id, player_id, round_id, kind, amount) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING", session, player, round, kind, amount); }
     private Instant dbNow() { return db.queryForObject("SELECT clock_timestamp()", Timestamp.class).toInstant(); }

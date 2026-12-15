@@ -32,7 +32,7 @@ public class GameService {
                s.id AS stage_id, s.type, s.title AS stage_title, s.deck_id,
                q.seconds AS q_seconds, q.points AS q_points, q.speed_bonus, q.wrong_penalty,
                m.question AS market_question, m.outcome_a, m.outcome_b, m.seconds AS market_seconds,
-               m.min_bet, m.max_bet, m.allow_change, m.show_pool, m.no_winners, m.no_winners_amount, m.no_bets, m.no_bets_amount
+               m.min_bet, m.max_bet, m.allow_change, m.show_pool, m.no_winners, m.no_winners_amount, m.no_bets, m.no_bets_amount, m.image_id AS market_image_id
         FROM events e LEFT JOIN event_draft_stages s ON s.event_id = e.id
         LEFT JOIN event_game_settings gs ON gs.event_id=e.id
         LEFT JOIN event_draft_quiz_settings q ON q.event_id=s.event_id AND q.stage_id=s.id
@@ -69,7 +69,7 @@ public class GameService {
             if (stageId != null) {
                 String type = rows.getString("type");
                 var quiz = rows.getObject("q_seconds") == null ? null : new GameModels.QuizSettings(rows.getInt("q_seconds"), rows.getInt("q_points"), rows.getInt("speed_bonus"), rows.getInt("wrong_penalty"));
-                var market = rows.getObject("market_seconds") == null ? null : new GameModels.MarketSettings(rows.getString("market_question"), rows.getString("outcome_a"), rows.getString("outcome_b"), rows.getInt("market_seconds"), rows.getInt("min_bet"), rows.getInt("max_bet"), rows.getBoolean("allow_change"), rows.getBoolean("show_pool"), rows.getString("no_winners"), rows.getInt("no_winners_amount"), rows.getString("no_bets"), rows.getInt("no_bets_amount"));
+                var market = rows.getObject("market_seconds") == null ? null : new GameModels.MarketSettings(rows.getString("market_question"), rows.getString("outcome_a"), rows.getString("outcome_b"), rows.getInt("market_seconds"), rows.getInt("min_bet"), rows.getInt("max_bet"), rows.getBoolean("allow_change"), rows.getBoolean("show_pool"), rows.getString("no_winners"), rows.getInt("no_winners_amount"), rows.getString("no_bets"), rows.getInt("no_bets_amount"), rows.getObject("market_image_id", UUID.class));
                 current.stages().add(new Stage(stageId, type, rows.getString("stage_title"), rows.getString("deck_id"), quiz, market));
             }
         }
@@ -153,7 +153,7 @@ public class GameService {
                 db.update("INSERT INTO event_draft_quiz_settings VALUES (?, ?, ?, ?, ?, ?)", id, stage.id(), q.seconds(), q.points(), q.speedBonus(), q.wrongPenalty());
             } else {
                 var m = stage.market();
-                db.update("INSERT INTO event_draft_market_settings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", id, stage.id(), m.question(), m.outcomeA(), m.outcomeB(), m.seconds(), m.minBet(), m.maxBet(), m.allowChange(), m.showPool(), m.noWinners(), m.noWinnersAmount(), m.noBets(), m.noBetsAmount());
+                db.update("INSERT INTO event_draft_market_settings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", id, stage.id(), m.question(), m.outcomeA(), m.outcomeB(), m.seconds(), m.minBet(), m.maxBet(), m.allowChange(), m.showPool(), m.noWinners(), m.noWinnersAmount(), m.noBets(), m.noBetsAmount(), m.imageId());
             }
         }
     }
@@ -201,7 +201,7 @@ public class GameService {
             if (m.question().isBlank() || m.outcomeA().isBlank() || m.outcomeB().isBlank() || m.outcomeA().strip().equalsIgnoreCase(m.outcomeB().strip())) throw new IllegalArgumentException(context + ". Заполните событие и два разных исхода");
             UUID stageId = UUID.randomUUID();
             db.update("INSERT INTO event_version_stages (id, version_id, position, title, type, seconds, points) VALUES (?, ?, ?, ?, 'MARKET', ?, 0)", stageId, version, position, stage.title(), m.seconds());
-            db.update("INSERT INTO event_version_market_settings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", stageId, m.question(), m.outcomeA(), m.outcomeB(), m.minBet(), m.maxBet(), m.allowChange(), m.showPool(), m.noWinners(), m.noWinnersAmount(), m.noBets(), m.noBetsAmount());
+            db.update("INSERT INTO event_version_market_settings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", stageId, m.question(), m.outcomeA(), m.outcomeB(), m.minBet(), m.maxBet(), m.allowChange(), m.showPool(), m.noWinners(), m.noWinnersAmount(), m.noBets(), m.noBetsAmount(), m.imageId());
             return;
         }
         if (stage.deckId() == null || stage.deckId().isBlank()) {
@@ -237,10 +237,10 @@ public class GameService {
         QuizQuestion snapshot = QuizQuestion.from(card, json, context);
         UUID questionId = UUID.randomUUID();
         db.update("""
-            INSERT INTO event_version_questions (id, stage_id, position, question, answer)
-            VALUES (?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb))
+            INSERT INTO event_version_questions (id, stage_id, position, question, answer, image_id, source_deck_id)
+            VALUES (?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?)
             """, questionId, stage, position, json.writeValueAsString(snapshot.question()),
-            json.writeValueAsString(snapshot.answer()));
+            json.writeValueAsString(snapshot.answer()), card.getImageId() == null ? null : UUID.fromString(card.getImageId()), card.getDeckId());
         for (int index = 0; index < snapshot.options().size(); index++) {
             var option = snapshot.options().get(index);
             db.update("INSERT INTO event_version_options (question_id, position, text, correct) VALUES (?, ?, ?, ?)",

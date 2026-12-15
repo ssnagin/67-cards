@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import AppIcon from '~/components/base/AppIcon.vue'
+import MediaUpload from '~/components/content/MediaUpload.vue'
 import AppHeader from '~/components/workspace/AppHeader.vue'
 import { useApi } from '~/composables/api/useApi'
 import { gameError, useGameDrafts } from '~/composables/content/useGameDrafts'
@@ -468,6 +469,7 @@ function drop(id: string, event: DragEvent) {
                 </template>
                 <template v-if="stageForm.market">
                   <label class="sm:col-span-2">Событие<textarea v-model="stageForm.market.question" class="settings-input" maxlength="500" rows="2" placeholder="Утонет ли Губка Боб?" /></label>
+                  <MediaUpload class="sm:col-span-2" :path="`/api/events/${route.params.id}/images`" :image-id="stageForm.market.imageId" @update:image-id="stageForm.market.imageId = $event" />
                   <label>Первый исход<input v-model="stageForm.market.outcomeA" class="settings-input" maxlength="200"></label>
                   <label>Второй исход<input v-model="stageForm.market.outcomeB" class="settings-input" maxlength="200"></label>
                   <label>Время ставок, сек.<input v-model.number="stageForm.market.seconds" class="settings-input" type="number" min="1" max="3600" required></label>

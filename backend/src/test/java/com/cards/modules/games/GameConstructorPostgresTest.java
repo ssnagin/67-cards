@@ -168,7 +168,8 @@ class GameConstructorPostgresTest {
     @Test
     void marketAndSettingsPersistAndAreCopiedIntoAnImmutableVersion() throws Exception {
         UUID id = UUID.randomUUID();
-        var market = new GameModels.MarketSettings("Утонет ли Губка Боб?", "Да", "Нет", 60, 10, 500, true, true, "RETURN", 0, "PENALTY", 50);
+        UUID imageId = UUID.randomUUID();
+        var market = new GameModels.MarketSettings("Утонет ли Губка Боб?", "Да", "Нет", 60, 10, 500, true, true, "RETURN", 0, "PENALTY", 50, imageId);
         var stage = new GameModels.Stage(UUID.randomUUID(), "MARKET", "Прогноз", null, null, market);
         var request = new GameModels.SaveRequest("Игра", 0L, List.of(stage), 800);
         assertThat(save(id, request).getResponse().getStatus()).isEqualTo(200);
@@ -180,6 +181,7 @@ class GameConstructorPostgresTest {
         mvc.perform(post("/api/events/{id}/publish", id).contentType(MediaType.APPLICATION_JSON)
             .content("{\"revision\":1}")).andExpect(status().isOk());
         assertThat(db.queryForObject("SELECT question FROM event_version_market_settings", String.class)).isEqualTo("Утонет ли Губка Боб?");
+        assertThat(db.queryForObject("SELECT image_id FROM event_version_market_settings", UUID.class)).isEqualTo(imageId);
         assertThat(db.queryForObject("SELECT initial_balance FROM event_version_game_settings", Integer.class)).isEqualTo(800);
     }
 
@@ -201,6 +203,9 @@ class GameConstructorPostgresTest {
     @Test
     void publishesIndependentQuestionAndProtectsTheAnswer() throws Exception {
         var card = quizCard();
+        UUID imageId = UUID.randomUUID();
+        card.setImageId(imageId.toString());
+        card.setDeckId("0123456789abcdef01234567");
         provideCards("astronomy", List.of(card));
         UUID id = UUID.randomUUID();
         var stage = stage("Астрономия", "astronomy");
@@ -212,6 +217,8 @@ class GameConstructorPostgresTest {
             .contains("Какую планету называют красной?").doesNotContain("Объяснение про оксид железа");
         assertThat(db.queryForObject("SELECT answer::text FROM event_version_questions", String.class))
             .contains("Объяснение про оксид железа");
+        assertThat(db.queryForObject("SELECT image_id FROM event_version_questions", UUID.class)).isEqualTo(imageId);
+        assertThat(db.queryForObject("SELECT source_deck_id FROM event_version_questions", String.class)).isEqualTo(card.getDeckId());
         assertThat(db.queryForList("SELECT text FROM event_version_options ORDER BY position", String.class))
             .containsExactly("Венера", "Марс");
         assertThat(db.queryForObject("SELECT text FROM event_version_options WHERE correct", String.class)).isEqualTo("Марс");

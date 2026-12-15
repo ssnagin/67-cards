@@ -23,7 +23,12 @@ public final class GameModels {
                                  @Min(0) @Max(1000000) int minBet, @Min(0) @Max(1000000) int maxBet,
                                  boolean allowChange, boolean showPool, String noWinners,
                                  @Min(0) @Max(1000000) int noWinnersAmount, String noBets,
-                                 @Min(0) @Max(1000000) int noBetsAmount) {}
+                                 @Min(0) @Max(1000000) int noBetsAmount, UUID imageId) {
+        public MarketSettings(String question, String outcomeA, String outcomeB, int seconds, int minBet, int maxBet,
+                              boolean allowChange, boolean showPool, String noWinners, int noWinnersAmount, String noBets, int noBetsAmount) {
+            this(question, outcomeA, outcomeB, seconds, minBet, maxBet, allowChange, showPool, noWinners, noWinnersAmount, noBets, noBetsAmount, null);
+        }
+    }
     public record Stage(@NotNull UUID id, @NotBlank String type, @NotBlank @Size(max = 200) String title, String deckId,
                         @Valid QuizSettings quiz, @Valid MarketSettings market) {
         public Stage(UUID id, String type, String title, String deckId) { this(id, type, title, deckId, null, null); }

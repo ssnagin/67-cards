@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import BlocksView from '~/components/content/BlocksView.vue'
+import MediaImage from '~/components/content/MediaImage.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type GameView } from '~/utils/apiEndpoints'
 import type { ContentBlock } from '~/types/content/card'
@@ -83,6 +84,7 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve', opt
         <p v-if="game.phase === 'PREPARING'" class="mt-3 text-muted">Вопрос появится после отсчёта.</p>
         <BlocksView v-else-if="game.type === 'QUIZ'" :blocks="blocks" emphasis class="mt-3" />
         <h2 v-else class="mt-3 break-words text-xl font-semibold">{{ game.question }}</h2>
+        <MediaImage v-if="game.image && game.phase !== 'PREPARING'" :path="host ? `/api/sessions/${sessionId}/game/images/${game.image.id}` : `/api/lobby/${sessionId}/game/images/${game.image.id}`" :player-token="host ? undefined : token" :alt="game.type === 'QUIZ' ? 'Изображение ответа' : 'Изображение события'" />
         <p v-if="game.phase === 'PREPARING' && countdown > 0" class="mt-3 text-muted" role="status">Приготовьтесь: начало через {{ countdown }} сек.</p>
         <p v-else-if="accepting" class="mt-3 text-muted" role="status">До закрытия: примерно {{ seconds }} сек.</p>
         <p v-else-if="game.phase === 'AWAIT_RESULT'" class="mt-3 text-muted" role="status">Ставки закрыты. Ожидаем решение ведущего.</p>

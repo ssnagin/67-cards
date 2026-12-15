@@ -21,10 +21,28 @@ const pending = ref(false)
 const expired = ref(false)
 const pendingKey = '67cards:lobby:pending'
 const sessionKey = '67cards:lobby:session'
+const rememberedKey = '67cards:lobby:rooms'
 type JoinAttempt = { code: string; name: string; inviteId?: string; joinId: string; token: string }
+type SavedSession = { id: string; token: string; code: string; inviteId?: string; playerId?: string }
 const attempt = ref<JoinAttempt>()
 let timer: ReturnType<typeof setTimeout> | undefined
 let generation = 0
+
+function rememberedSessions(): SavedSession[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(rememberedKey) ?? '[]')
+    if (!Array.isArray(saved)) return []
+    return saved.filter((item): item is SavedSession => !!item && typeof item.id === 'string' && typeof item.token === 'string' && typeof item.code === 'string')
+  } catch { return [] }
+}
+function remember(saved: SavedSession) {
+  try { localStorage.setItem(rememberedKey, JSON.stringify([...rememberedSessions().filter(item => item.id !== saved.id), saved])) }
+  catch { /* The current tab can still reconnect using sessionStorage. */ }
+}
+function forget(id: string) {
+  try { localStorage.setItem(rememberedKey, JSON.stringify(rememberedSessions().filter(item => item.id !== id))) }
+  catch { /* The server has already invalidated the credential. */ }
+}
 
 function makeSecret() {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
@@ -38,9 +56,13 @@ function readSaved() {
       code.value = storedAttempt.code
       name.value = storedAttempt.name
     }
-    const saved = JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null') as { id?: string; token?: string; code?: string; inviteId?: string } | null
-    if (saved?.id && saved.token && (!initialCode || (saved.code === initialCode && (!inviteId || saved.inviteId === inviteId)))) {
+    const inTab = JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null') as SavedSession | null
+    const saved = inTab?.id && inTab.token && (!initialCode || (inTab.code === initialCode && (!inviteId || inTab.inviteId === inviteId)))
+      ? inTab : initialCode ? rememberedSessions().find(item => item.code === initialCode && (!inviteId || item.inviteId === inviteId)) : undefined
+    if (saved?.id && saved.token) {
       token.value = saved.token
+      sessionStorage.setItem(sessionKey, JSON.stringify(saved))
+      remember(saved)
       session.value = { id: saved.id, players: [], status: '' }
       void poll()
     }
@@ -49,10 +71,30 @@ function readSaved() {
 async function join() {
   if (pending.value) return
   const trimmedName = name.value.trim()
-  if (!attempt.value && (!/^\d{6}$/.test(code.value) || !trimmedName)) { error.value = 'Введите шестизначный код и имя.'; return }
+  if (!attempt.value && !/^\d{6}$/.test(code.value)) { error.value = 'Введите шестизначный код.'; return }
   pending.value = true
   error.value = ''
   try {
+    // Reuse the credential for this room after a tab was closed or reopened.
+    const saved = !attempt.value ? rememberedSessions().find(item => item.code === code.value && (!inviteId || code.value !== initialCode || item.inviteId === inviteId)) : undefined
+    if (saved) {
+      try {
+        const restored = await api.request(apiEndpoints.lobby.get(saved.id), { headers: { 'X-Player-Token': saved.token } })
+        if (restored.status !== 'CLOSED' && restored.status !== 'KICKED') {
+          sessionStorage.setItem(sessionKey, JSON.stringify(saved))
+          token.value = saved.token
+          session.value = restored
+          void poll()
+          return
+        }
+        forget(saved.id)
+      } catch (failure) {
+        const status = (failure as { statusCode?: number }).statusCode
+        if (status !== 401 && status !== 404 && status !== 410) throw failure
+        forget(saved.id)
+      }
+    }
+    if (!attempt.value && !trimmedName) { error.value = 'Введите имя.'; return }
     // Сохраняем идентификатор и секрет до запроса, чтобы повтор не создавал второго игрока.
     if (!attempt.value) {
       const nextAttempt = { code: code.value, name: trimmedName, ...(inviteId && code.value === initialCode ? { inviteId } : {}), joinId: crypto.randomUUID(), token: makeSecret() }
@@ -64,7 +106,9 @@ async function join() {
       body: { code: request.code, name: request.name, ...(request.inviteId ? { inviteId: request.inviteId } : {}) },
       headers: { 'X-Join-Request-Id': request.joinId, 'X-Join-Request-Secret': request.token },
     })
-    sessionStorage.setItem(sessionKey, JSON.stringify({ id: result.session.id, playerId: result.playerId, token: result.token, code: request.code, inviteId: request.inviteId }))
+    const savedSession = { id: result.session.id, playerId: result.playerId, token: result.token, code: request.code, inviteId: request.inviteId }
+    sessionStorage.setItem(sessionKey, JSON.stringify(savedSession))
+    remember(savedSession)
     sessionStorage.removeItem(pendingKey)
     attempt.value = undefined
     token.value = result.token
@@ -106,8 +150,19 @@ function updateGame(state: GameView) {
   if (session.value) session.value = { ...session.value, status: state.status }
   timer = setTimeout(poll, 1000)
 }
-function returnToJoin() {
+async function returnToJoin() {
+  if (pending.value || !session.value) return
+  pending.value = true
   try {
+    if (!expired.value) {
+      try {
+        await api.request(apiEndpoints.lobby.leave(session.value.id), { headers: { 'X-Player-Token': token.value } })
+      } catch (failure) {
+        const status = (failure as { statusCode?: number }).statusCode
+        if (status !== 401 && status !== 410) throw failure
+      }
+    }
+    forget(session.value.id)
     sessionStorage.removeItem(sessionKey)
     generation++
     clearTimeout(timer)
@@ -116,11 +171,30 @@ function returnToJoin() {
     token.value = ''
     expired.value = false
     error.value = ''
-  } catch { error.value = 'Не удалось очистить данные входа в этом браузере.' }
+  } catch { error.value = 'Не удалось выйти из лобби. Проверьте соединение и повторите.' }
+  finally { pending.value = false }
 }
-function resetAttempt() {
-  try { sessionStorage.removeItem(pendingKey); attempt.value = undefined; error.value = '' }
-  catch { error.value = 'Не удалось изменить сохранённые данные входа.' }
+async function resetAttempt() {
+  if (!attempt.value || pending.value) return
+  pending.value = true
+  const request = attempt.value
+  try {
+    // Resolve an uncertain join before abandoning its receipt, then leave that seat.
+    try {
+      const result = await api.request(apiEndpoints.lobby.join, {
+        body: { code: request.code, name: request.name, ...(request.inviteId ? { inviteId: request.inviteId } : {}) },
+        headers: { 'X-Join-Request-Id': request.joinId, 'X-Join-Request-Secret': request.token },
+      })
+      await api.request(apiEndpoints.lobby.leave(result.session.id), { headers: { 'X-Player-Token': result.token } })
+    } catch (failure) {
+      const status = (failure as { statusCode?: number }).statusCode
+      if (status !== 404 && status !== 410) throw failure
+    }
+    sessionStorage.removeItem(pendingKey)
+    attempt.value = undefined
+    error.value = ''
+  } catch { error.value = 'Не удалось проверить предыдущий вход. Повторите попытку, чтобы не создать второго игрока.' }
+  finally { pending.value = false }
 }
 onMounted(readSaved)
 onBeforeUnmount(() => { generation++; clearTimeout(timer) })
@@ -135,12 +209,12 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
         <p v-if="session.status !== 'RUNNING' && session.status !== 'FINISHED'" class="my-5 text-muted" role="status">{{ session.status === 'CLOSED' ? 'Лобби закрыто.' : session.status === 'KICKED' ? 'Вы удалены из лобби.' : session.status ? 'Ожидайте ведущего.' : 'Восстанавливаем подключение…' }}</p>
         <LobbyPlayers v-if="session.status === 'LOBBY'" :players="session.players" />
         <GamePanel v-if="game && (session.status === 'RUNNING' || session.status === 'FINISHED')" :session-id="session.id" :game="game" :token="token" :disconnected="!!error" @updated="updateGame" />
-        <button type="button" class="mt-4 min-h-11 text-link underline" @click="returnToJoin">{{ expired ? 'Вернуться ко входу' : 'Войти в другую комнату' }}</button>
+        <button type="button" class="mt-4 min-h-11 text-link underline disabled:opacity-50" :disabled="pending" @click="returnToJoin">{{ pending ? 'Выходим…' : expired ? 'Вернуться ко входу' : 'Выйти из лобби' }}</button>
       </template>
       <form v-else class="mt-6 space-y-4 rounded-control bg-surface p-5" @submit.prevent="join">
         <label class="block">Код игры<input v-model="code" inputmode="numeric" autocomplete="off" maxlength="6" :disabled="pending || !!attempt" class="mt-2 block min-h-11 w-full rounded-control border border-divider bg-canvas px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"></label>
         <label class="block">Ваше имя<input v-model="name" autocomplete="nickname" maxlength="80" :disabled="pending || !!attempt" class="mt-2 block min-h-11 w-full rounded-control border border-divider bg-canvas px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"></label>
-        <p v-if="attempt" class="text-sm text-muted">Данные запроса сохранены. Повторите вход с ними, если ответ потерялся. Изменение данных может создать нового игрока, если сервер уже принял вход.</p>
+        <p v-if="attempt" class="text-sm text-muted">Данные входа сохранены. Перед изменением мы проверим, не был ли вход уже принят.</p>
         <button type="submit" :disabled="pending" class="min-h-11 rounded-control bg-brand-primary px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50">{{ pending ? 'Подключаем…' : attempt ? 'Повторить вход' : 'Войти в игру' }}</button>
         <button v-if="attempt" type="button" :disabled="pending" class="ml-3 min-h-11 text-link underline" @click="resetAttempt">Изменить данные</button>
       </form>

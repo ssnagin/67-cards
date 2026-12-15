@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import RichTextEditor from '~/components/content/RichTextEditor.vue'
+import MediaUpload from '~/components/content/MediaUpload.vue'
+import MediaImage from '~/components/content/MediaImage.vue'
 import { useCardDraft } from '~/composables/content/useCardDraft'
 import { cardToDoc, cardContentFromDoc } from '~/utils/content/richText'
 import type { Card } from '~/types/content/card'
@@ -10,6 +12,8 @@ import type { JSONContent } from '@tiptap/core'
 const props = defineProps<{ card: Card; persist: (card: Card) => Promise<Card>; quiz: boolean }>()
 
 const emit = defineEmits<{ 'sync-status': [status: 'saved' | 'saving' | 'dirty' | 'error'] }>()
+const imageDialog = ref<HTMLDialogElement | null>(null)
+function openImageDialog() { imageDialog.value?.showModal() }
 
 const { draft, dirty, error, saving, edit, dispose, flush } = useCardDraft(props.card, props.persist)
 
@@ -49,6 +53,10 @@ function addOption() {
   draft.value = { ...draft.value, quizOptions: [...(draft.value.quizOptions ?? ['', '']), ''] }
   edit()
 }
+function updateImage(id: string | null) {
+  draft.value = { ...draft.value, imageId: id }
+  edit()
+}
 onBeforeUnmount(() => dispose())
 
 // Страница вызывает flush перед переключением активной карточки или удалением.
@@ -58,7 +66,19 @@ defineExpose({ flush, isDirty: () => dirty.value })
 <template>
   <!-- Активная карточка: редактирование «как в Notion» — только подсвеченная рамка. -->
   <article class="-mx-4 min-w-0 rounded-control border border-[color:color-mix(in_srgb,var(--color-focus)_60%,transparent)] bg-surface/30 px-4 py-4">
-    <RichTextEditor v-model="doc" placeholder="Введите текст… (нажмите / для вставки блока)" />
+    <RichTextEditor v-model="doc" placeholder="Введите текст… (нажмите / для вставки блока)" @image="openImageDialog" />
+    <button v-if="draft.imageId" type="button" class="block max-w-full rounded-control focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" aria-label="Изменить изображение ответа" @click="openImageDialog">
+      <MediaImage :path="`/api/decks/${card.deckId}/images/${draft.imageId}`" alt="Изображение ответа" />
+    </button>
+    <Teleport to="body">
+      <dialog ref="imageDialog" aria-labelledby="card-image-title" class="w-[calc(100%-2rem)] max-w-md rounded-control border border-divider bg-surface p-6 text-content shadow-lg backdrop:bg-black/60">
+        <div class="flex items-center justify-between gap-4">
+          <h2 id="card-image-title" class="text-lg font-semibold">Изображение ответа</h2>
+          <button type="button" class="min-h-11 min-w-11 text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" aria-label="Закрыть" @click="imageDialog?.close()">×</button>
+        </div>
+        <MediaUpload :path="`/api/decks/${card.deckId}/images`" :image-id="draft.imageId" @update:image-id="updateImage" />
+      </dialog>
+    </Teleport>
     <fieldset v-if="quiz" class="mt-4 border-t border-divider pt-4">
       <legend class="text-sm font-semibold text-content">Варианты ответа</legend>
       <p class="mb-2 text-sm text-muted">Отметьте правильный вариант</p>

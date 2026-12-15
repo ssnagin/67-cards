@@ -31,4 +31,5 @@ export type Card = {
   back: CardSide
   quizOptions?: string[] | null
   correctOption?: number | null
+  imageId?: string | null
 }

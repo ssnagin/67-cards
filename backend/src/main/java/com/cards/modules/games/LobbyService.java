@@ -88,7 +88,7 @@ public class LobbyService {
     @Transactional(readOnly = true)
     public List<LobbyModels.ActiveSession> active(Long hostId) {
         return db.query("""
-            SELECT s.id, v.title, s.join_code, (SELECT count(*) FROM session_players p WHERE p.session_id=s.id AND p.kicked_at IS NULL) AS player_count
+            SELECT s.id, v.title, s.join_code, (SELECT count(*) FROM session_players p WHERE p.session_id=s.id AND p.kicked_at IS NULL AND p.left_at IS NULL) AS player_count
             FROM game_sessions s JOIN events e ON e.id=s.event_id JOIN event_versions v ON v.id=s.event_version_id
             WHERE e.owner_id=? AND (s.status='RUNNING' OR (s.status='LOBBY' AND s.expires_at > now())) ORDER BY s.created_at DESC
             """, (rs, row) -> new LobbyModels.ActiveSession(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getInt(4)), hostId);
@@ -140,12 +140,12 @@ public class LobbyService {
         String token = retryableToken(room.id(), requestId, secret);
         byte[] tokenHash = hash(token);
         Optional<PreviousJoin> previous = db.query("""
-            SELECT id, name, token_hash, kicked_at IS NOT NULL FROM session_players WHERE session_id=? AND join_request_id=?
+            SELECT id, name, token_hash, kicked_at IS NOT NULL OR left_at IS NOT NULL FROM session_players WHERE session_id=? AND join_request_id=?
             """, (rs, row) -> new PreviousJoin(rs.getObject(1, UUID.class), rs.getString(2), rs.getBytes(3), rs.getBoolean(4)), room.id(), requestId)
             .stream().findFirst();
         if (previous.isPresent()) {
             PreviousJoin accepted = previous.get();
-            if (accepted.kicked()) throw new LobbyException(HttpStatus.GONE, "Ведущий удалил вас из лобби");
+            if (accepted.kicked()) throw new LobbyException(HttpStatus.GONE, "Игрок уже покинул лобби или был удалён ведущим");
             if (!accepted.name().equals(name) || !MessageDigest.isEqual(accepted.tokenHash(), tokenHash)) {
                 throw new LobbyException(HttpStatus.CONFLICT, "Такой запрос на вход уже обработан с другими данными");
             }
@@ -155,7 +155,7 @@ public class LobbyService {
         if (room.status() != LobbyModels.Status.LOBBY) throw new LobbyException(HttpStatus.NOT_FOUND, "Игра уже началась");
 
         // Room lock covers capacity, seat assignment and insert. A replay uses its original seat even in a full room.
-        Integer seat = db.query("SELECT n FROM generate_series(1, ?) n WHERE NOT EXISTS (SELECT 1 FROM session_players WHERE session_id=? AND seat=n AND kicked_at IS NULL) ORDER BY n LIMIT 1", (rs, row) -> rs.getInt(1), CAPACITY, room.id()).stream().findFirst().orElse(null);
+        Integer seat = db.query("SELECT n FROM generate_series(1, ?) n WHERE NOT EXISTS (SELECT 1 FROM session_players WHERE session_id=? AND seat=n AND kicked_at IS NULL AND left_at IS NULL) ORDER BY n LIMIT 1", (rs, row) -> rs.getInt(1), CAPACITY, room.id()).stream().findFirst().orElse(null);
         if (seat == null) throw new LobbyException(HttpStatus.CONFLICT, "В лобби уже 30 игроков");
         UUID playerId = UUID.randomUUID();
         db.update("""
@@ -167,10 +167,10 @@ public class LobbyService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public LobbyModels.GuestSession guest(UUID sessionId, String token) {
         if (decodeToken(token) == null) throw invalidToken();
-        Boolean kicked = db.query("SELECT kicked_at IS NOT NULL FROM session_players WHERE session_id=? AND token_hash=?", (rs, row) -> rs.getBoolean(1), sessionId, hash(token)).stream().findFirst().orElse(null);
+        Boolean kicked = db.query("SELECT kicked_at IS NOT NULL FROM session_players WHERE session_id=? AND token_hash=? AND left_at IS NULL", (rs, row) -> rs.getBoolean(1), sessionId, hash(token)).stream().findFirst().orElse(null);
         if (Boolean.TRUE.equals(kicked)) return new LobbyModels.GuestSession(sessionId, List.of(), LobbyModels.Status.KICKED);
         Room room = room("""
-            FROM game_sessions s JOIN session_players p ON p.session_id=s.id WHERE s.id=? AND p.token_hash=?
+            FROM game_sessions s JOIN session_players p ON p.session_id=s.id WHERE s.id=? AND p.token_hash=? AND p.left_at IS NULL
             """, sessionId, hash(token)).orElseThrow(LobbyService::invalidToken);
         LobbyModels.Status status = room.statusAt(Instant.now());
         if (status == LobbyModels.Status.EXPIRED) throw new LobbyException(HttpStatus.GONE, "Приглашение в лобби истекло");
@@ -179,12 +179,21 @@ public class LobbyService {
         return new LobbyModels.GuestSession(room.id(), players(room.id()), status);
     }
 
+    @Transactional
+    public void leave(UUID sessionId, String token) {
+        if (decodeToken(token) == null) throw invalidToken();
+        // The session lock serializes departure with joins, kicks and game actions.
+        room("FROM game_sessions s WHERE s.id=? FOR UPDATE", sessionId).orElseThrow(LobbyService::invalidToken);
+        int updated = db.update("UPDATE session_players SET left_at=COALESCE(left_at, now()) WHERE session_id=? AND token_hash=? AND kicked_at IS NULL", sessionId, hash(token));
+        if (updated == 0) throw invalidToken();
+    }
+
     private Optional<Room> room(String fromClause, Object... args) {
         return db.query("SELECT " + SESSION_COLUMNS + " " + fromClause, ROOM_MAPPER, args).stream().findFirst();
     }
 
     private List<LobbyModels.Player> players(UUID sessionId) {
-        return db.query("SELECT id, name FROM session_players WHERE session_id=? AND kicked_at IS NULL ORDER BY seat",
+        return db.query("SELECT id, name FROM session_players WHERE session_id=? AND kicked_at IS NULL AND left_at IS NULL ORDER BY seat",
             (rs, row) -> new LobbyModels.Player(rs.getObject(1, UUID.class), rs.getString(2)), sessionId);
     }
 
