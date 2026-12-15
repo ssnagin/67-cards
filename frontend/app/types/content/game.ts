@@ -6,7 +6,16 @@ export type GameStage = {
   jeopardy?: { seconds: number; wrongPenalty: number | null; answerMode?: 'MANUAL' | 'CHOICE'; manualBonusPercent?: number; categories: { id: string; title: string; deckId: string; prices: { cardId: string; points: number }[] }[] } | null
   quiz?: { seconds: number; points: number; speedBonus: number; wrongPenalty: number } | null
   market?: { question: string; outcomeA: string; outcomeB: string; seconds: number; minBet: number; maxBet: number; allowChange: boolean; showPool: boolean; noWinners: 'NONE' | 'RETURN' | 'REWARD' | 'PENALTY'; noWinnersAmount: number; noBets: 'NONE' | 'REWARD' | 'PENALTY'; noBetsAmount: number; imageId?: string | null } | null
-  auction?: { seconds: number; minimumStep: number; extensionSeconds: number; lots: { id: string; title: string; description: string; reward: string; startPrice: number }[] } | null
+  auction?: {
+    seconds: number
+    minimumStep: number
+    extensionSeconds: number
+    closeMode: 'TIMED' | 'HOST'
+    stepType: 'LINEAR' | 'EXPONENTIAL'
+    disputeMethod: 'HIGHEST_BID'
+    noBidAction: 'SKIP'
+    lots: { id: string; title: string; description: string; reward: string; startPrice: number; imageId?: string | null }[]
+  } | null
 }
 
 export type DynamicBalance = { enabled: boolean; leaderPenalties: number[]; trailingBonuses: number[]; reductionEnabled: boolean; leadThresholdPercent: number | null; reductionFaces: number }

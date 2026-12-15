@@ -30,6 +30,11 @@ public class PlayController {
     public record Bet(@NotNull UUID roundId, @NotNull @Min(0) @Max(1) Integer outcome, @NotNull @Min(0) Long amount, @NotNull @Min(0) Long expectedRevision) {}
     public record AdjustmentRequest(@NotNull UUID commandId, @NotNull UUID playerId, @NotNull Long amount, @NotNull String reason) {}
     public record AutoAdvanceRequest(@Min(3) @Max(120) Integer seconds, @Min(3) @Max(120) Integer delay) {}
+    public record AuctionBid(@NotNull UUID roundId, @NotNull UUID commandId, @NotNull @Min(0) Long amount) {}
+    @GetMapping("/sessions/{id}/game/auction") public ResponseEntity<PlayService.AuctionState> auctionHost(@PathVariable UUID id) { return noStore(play.auctionHost(id,currentUser.getCurrentUserId())); }
+    @GetMapping("/lobby/{id}/game/auction") public ResponseEntity<PlayService.AuctionState> auctionGuest(@PathVariable UUID id,@RequestHeader(value="X-Player-Token", required=false) String token) { return noStore(play.auctionGuest(id,token)); }
+    @PostMapping("/lobby/{id}/game/auction/bid") public ResponseEntity<PlayService.AuctionState> auctionBid(@PathVariable UUID id,@RequestHeader(value="X-Player-Token", required=false) String token,@Valid @RequestBody AuctionBid request) { return noStore(play.auctionBid(id,token,request.roundId(),request.commandId(),request.amount())); }
+    @PostMapping("/sessions/{id}/game/auction/close") public ResponseEntity<PlayService.AuctionState> auctionClose(@PathVariable UUID id,@Valid @RequestBody Next request) { return noStore(play.auctionClose(id,currentUser.getCurrentUserId(),request.roundId())); }
     @GetMapping("/sessions/{id}/auto-advance") public ResponseEntity<PlayService.AutoAdvance> autoAdvance(@PathVariable UUID id) { return noStore(play.autoAdvance(id, currentUser.getCurrentUserId(), null, false)); }
     @PutMapping("/sessions/{id}/auto-advance") public ResponseEntity<PlayService.AutoAdvance> autoAdvance(@PathVariable UUID id, @Valid @RequestBody AutoAdvanceRequest request) { return noStore(play.autoAdvance(id, currentUser.getCurrentUserId(), request.seconds(), request.delay(), true)); }
     @GetMapping("/sessions/{id}/game/adjustments") public ResponseEntity<java.util.List<PlayService.Adjustment>> adjustments(@PathVariable UUID id) { return noStore(play.adjustments(id, currentUser.getCurrentUserId())); }

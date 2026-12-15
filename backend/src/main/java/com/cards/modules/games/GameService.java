@@ -101,10 +101,10 @@ public class GameService {
         for (Draft draft : drafts) for (int i = 0; i < draft.stages().size(); i++) {
             Stage stage = draft.stages().get(i);
             if (!stage.type().equals("AUCTION")) continue;
-            var lots = db.query("SELECT id,title,description,reward,start_price FROM event_draft_auction_lots WHERE event_id=? AND stage_id=? ORDER BY position",
-                (rs, row) -> new GameModels.AuctionLot(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5)), draft.id(), stage.id());
-            var settings = db.queryForObject("SELECT seconds,minimum_step,extension_seconds FROM event_draft_auction_settings WHERE event_id=? AND stage_id=?",
-                (rs, row) -> new GameModels.AuctionSettings(rs.getInt(1), rs.getInt(2), rs.getInt(3), lots), draft.id(), stage.id());
+            var lots = db.query("SELECT id,title,description,reward,start_price,image_id FROM event_draft_auction_lots WHERE event_id=? AND stage_id=? ORDER BY position",
+                (rs, row) -> new GameModels.AuctionLot(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5), rs.getObject(6, UUID.class)), draft.id(), stage.id());
+            var settings = db.queryForObject("SELECT seconds,minimum_step,extension_seconds,close_mode,step_type,dispute_method,no_bid_action FROM event_draft_auction_settings WHERE event_id=? AND stage_id=?",
+                (rs, row) -> new GameModels.AuctionSettings(rs.getInt(1), rs.getInt(2), rs.getInt(3), rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7), lots), draft.id(), stage.id());
             draft.stages().set(i, new Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), null, null, null, settings));
         }
         return drafts;
@@ -238,10 +238,12 @@ public class GameService {
                 }
             } else if (stage.type().equals("AUCTION")) {
                 var a = stage.auction();
-                db.update("INSERT INTO event_draft_auction_settings VALUES (?,?,?,?,?)", id, stage.id(), a.seconds(), a.minimumStep(), a.extensionSeconds());
+                db.update("INSERT INTO event_draft_auction_settings (event_id,stage_id,seconds,minimum_step,extension_seconds,close_mode,step_type,dispute_method,no_bid_action) VALUES (?,?,?,?,?,?,?,?,?)",
+                    id, stage.id(), a.seconds(), a.minimumStep(), a.extensionSeconds(), a.closeMode(), a.stepType(), a.disputeMethod(), a.noBidAction());
                 for (int i = 0; i < a.lots().size(); i++) {
                     var lot = a.lots().get(i);
-                    db.update("INSERT INTO event_draft_auction_lots VALUES (?,?,?,?,?,?,?,?)", id, stage.id(), lot.id(), i, lot.title(), lot.description(), lot.reward(), lot.startPrice());
+                    db.update("INSERT INTO event_draft_auction_lots (event_id,stage_id,id,position,title,description,reward,start_price,image_id) VALUES (?,?,?,?,?,?,?,?,?)",
+                        id, stage.id(), lot.id(), i, lot.title(), lot.description(), lot.reward(), lot.startPrice(), lot.imageId());
                 }
             } else {
                 var m = stage.market();
@@ -308,12 +310,19 @@ public class GameService {
         if (stage.type().equals("AUCTION")) {
             var a = stage.auction();
             if (a.lots().isEmpty()) throw new IllegalArgumentException("Добавьте хотя бы один лот");
-            UUID stageId = UUID.randomUUID();
-            db.update("INSERT INTO event_version_stages(id,version_id,position,title,type,seconds,points) VALUES (?,?,?,?, 'AUCTION',?,0)", stageId, version, position, stage.title(), a.seconds());
-            db.update("INSERT INTO event_version_auction_settings VALUES (?,?,?)", stageId, a.minimumStep(), a.extensionSeconds());
             for (int i = 0; i < a.lots().size(); i++) {
                 var lot = a.lots().get(i);
-                db.update("INSERT INTO event_version_auction_lots VALUES (?,?,?,?,?,?,?)", UUID.randomUUID(), stageId, i, lot.title(), lot.description(), lot.reward(), lot.startPrice());
+                if (lot.title().isBlank()) throw new IllegalArgumentException("Лот " + (i + 1) + ". Укажите название");
+                if (lot.reward().isBlank()) throw new IllegalArgumentException("Лот " + (i + 1) + ". Укажите награду или эффект");
+            }
+            UUID stageId = UUID.randomUUID();
+            db.update("INSERT INTO event_version_stages(id,version_id,position,title,type,seconds,points) VALUES (?,?,?,?, 'AUCTION',?,0)", stageId, version, position, stage.title(), a.seconds());
+            db.update("INSERT INTO event_version_auction_settings (stage_id,minimum_step,extension_seconds,close_mode,step_type,dispute_method,no_bid_action) VALUES (?,?,?,?,?,?,?)",
+                stageId, a.minimumStep(), a.extensionSeconds(), a.closeMode(), a.stepType(), a.disputeMethod(), a.noBidAction());
+            for (int i = 0; i < a.lots().size(); i++) {
+                var lot = a.lots().get(i);
+                db.update("INSERT INTO event_version_auction_lots (id,stage_id,position,title,description,reward,start_price,image_id) VALUES (?,?,?,?,?,?,?,?)",
+                    UUID.randomUUID(), stageId, i, lot.title(), lot.description(), lot.reward(), lot.startPrice(), lot.imageId());
             }
             return;
         }

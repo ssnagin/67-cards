@@ -24,9 +24,12 @@ public class PlayService {
     public record Adjustment(UUID id, UUID playerId, String playerName, long authorId, long amount, String reason, Instant createdAt) {}
     public record BoardQuestion(UUID id, int points, boolean played) {}
     public record BoardCategory(UUID id, String title, List<BoardQuestion> questions) {}
-    public record AuctionLot(UUID id, String title, String description, String reward, long startPrice) {}
+    public record AuctionLot(UUID id, String title, String description, String reward, long startPrice, UUID imageId) {}
+    public record AuctionBid(UUID id, UUID playerId, String playerName, long amount, Instant acceptedAt) {}
     public record AuctionState(UUID roundId, String phase, AuctionLot lot, Long currentBid, UUID leaderId,
-                               String leaderName, long minimumBid, Instant deadline, UUID winnerId, String winnerName) {}
+                               String leaderName, long minimumBid, Instant opensAt, Instant deadline, String closeMode,
+                               UUID winnerId, String winnerName, Long winningBid, UUID viewerId, Long myBid,
+                               Long balance, List<AuctionBid> bids, Instant serverNow) {}
     public record JeopardyState(UUID roundId, String phase, List<BoardCategory> categories, UUID respondentId, String respondentName, Object answer, Boolean correct, Integer correctOption, String answerMode, boolean canAnswer, List<Integer> correctOptions) {}
     public record ImageRef(String scope, UUID id) {}
     public record AutoAdvance(Integer seconds, int delay) {}
@@ -39,6 +42,7 @@ public class PlayService {
     private record Item(UUID stageId, UUID questionId, String type, int seconds, String title) {}
     private record Market(String question, String a, String b, int min, int max, boolean change, boolean showPool,
                           String noWinners, int noWinnersAmount, String noBets, int noBetsAmount) {}
+    private record AuctionConfig(int minimumStep, int extensionSeconds, String closeMode, String stepType) {}
 
     @Transactional
     public View start(UUID id, long owner) {
@@ -70,7 +74,7 @@ public class PlayService {
         if (!session.status().equals("RUNNING")) throw conflict("Корректировать баллы можно только во время игры");
         if (!playerIds(id).contains(playerId)) throw conflict("Игрок не найден в этой сессии");
         Round round = current(id);
-        long reserved = round == null || round.phase().equals("RESULT") ? 0 : db.queryForObject("SELECT coalesce(sum(amount),0) FROM game_market_bets WHERE round_id=? AND player_id=?", Long.class, round.id(), playerId);
+        long reserved = reserved(id, playerId, round);
         long updated;
         try { updated = Math.addExact(balance(id, playerId), amount); }
         catch (ArithmeticException ex) { throw conflict("Сумма превышает допустимый баланс"); }
@@ -165,6 +169,7 @@ public class PlayService {
         if (!session.status().equals("RUNNING")) throw conflict("Игра не идёт");
         Round round = current(id);
         if (round == null || !round.id().equals(expected)) return view(id, null);
+        if (stageType(round).equals("AUCTION")) throw conflict("Завершите торги в панели аукциона");
         settleDue(id, true);
         return view(id, null);
     }
@@ -255,7 +260,9 @@ public class PlayService {
         }
         if (!round.phase().equals("OPEN")) return;
         if (stageType(round).equals("AUCTION")) {
-            if (forced || !now.isBefore(round.deadline())) closeAuctionRound(session, round);
+            // Host-closed auctions have no deadline and are finished only by an explicit host command.
+            AuctionConfig config = auctionConfig(round.stageId());
+            if ("TIMED".equals(config.closeMode()) && round.deadline() != null && !now.isBefore(round.deadline())) closeAuctionRound(session, round);
             return;
         }
         if (stageType(round).equals("JEOPARDY")) {
@@ -329,7 +336,16 @@ public class PlayService {
         if (round == null || session.status().equals("FINISHED") || session.status().equals("CLOSED")) return new View(session.status(), null, null, null, null, null, List.of(), null, null, null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), null, leaderDraw, null, List.of(), List.of());
         Item stage = db.queryForObject("SELECT id, type, seconds, title FROM event_version_stages WHERE id=?", (rs, row) -> new Item(rs.getObject(1, UUID.class), round.questionId(), rs.getString(2), rs.getInt(3), rs.getString(4)), round.stageId());
         if (stage.type().equals("JEOPARDY") && round.phase().equals("BOARD")) return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), null, null, null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), null, leaderDraw, null, List.of(), List.of());
-        if (stage.type().equals("AUCTION")) return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), round.opened(), round.deadline(), null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), null, leaderDraw, null, List.of(), List.of());
+        if (stage.type().equals("AUCTION")) {
+            ImageRef auctionImage = db.query("""
+                SELECT l.image_id, s.event_id FROM game_rounds r
+                JOIN game_auction_rounds ar ON ar.round_id=r.id
+                JOIN event_version_auction_lots l ON l.stage_id=ar.stage_id AND l.id=ar.lot_id
+                JOIN game_sessions s ON s.id=r.session_id
+                WHERE r.id=? AND l.image_id IS NOT NULL
+                """, (rs, row) -> new ImageRef("events/" + rs.getObject(2, UUID.class), rs.getObject(1, UUID.class)), round.id()).stream().findFirst().orElse(null);
+            return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), round.opened(), round.deadline(), null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), auctionImage, leaderDraw, null, List.of(), List.of());
+        }
         // The shared countdown is public, but the question is withheld until the start time.
         if (round.phase().equals("PREPARING")) return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), round.opened(), round.deadline(), null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), null, leaderDraw, null, List.of(), List.of());
         if (round.questionId() != null) {
@@ -357,6 +373,134 @@ public class PlayService {
     }
 
     private String stageType(Round round) { return db.queryForObject("SELECT type FROM event_version_stages WHERE id=?", String.class, round.stageId()); }
+    private AuctionConfig auctionConfig(UUID stage) {
+        return db.queryForObject("SELECT minimum_step,extension_seconds,close_mode,step_type FROM event_version_auction_settings WHERE stage_id=?",
+            (rs, row) -> new AuctionConfig(rs.getInt(1), rs.getInt(2), rs.getString(3), rs.getString(4)), stage);
+    }
+
+    private void openAuction(UUID session, UUID stage, int sequence, UUID lot) {
+        Instant opens = dbNow().plusSeconds(6);
+        int seconds = db.queryForObject("SELECT seconds FROM event_version_stages WHERE id=?", Integer.class, stage);
+        AuctionConfig config = auctionConfig(stage);
+        Timestamp deadline = "TIMED".equals(config.closeMode()) ? Timestamp.from(opens.plusSeconds(seconds)) : null;
+        UUID round = UUID.randomUUID();
+        db.update("INSERT INTO game_rounds(id,session_id,stage_id,sequence_no,phase,opened_at,deadline) VALUES (?,?,?,?,'PREPARING',?,?)", round, session, stage, sequence, Timestamp.from(opens), deadline);
+        db.update("INSERT INTO game_auction_rounds(round_id,stage_id,lot_id) VALUES (?,?,?)", round, stage, lot);
+    }
+
+    @Transactional
+    public AuctionState auctionHost(UUID session, long owner) {
+        Session opened = hostLock(session, owner);
+        if (opened.status().equals("RUNNING")) settleDue(session);
+        return auctionState(session, null);
+    }
+
+    @Transactional
+    public AuctionState auctionGuest(UUID session, String token) {
+        lockRunning(session);
+        UUID playerId = player(session, token);
+        settleDue(session);
+        return auctionState(session, playerId);
+    }
+
+    @Transactional
+    public AuctionState auctionBid(UUID session, String token, UUID roundId, UUID commandId, long amount) {
+        lockRunning(session);
+        UUID playerId = player(session, token);
+        var existing = db.query("SELECT r.session_id,b.round_id,b.player_id,b.amount FROM game_auction_bids b JOIN game_rounds r ON r.id=b.round_id WHERE b.id=?", (rs, row) -> new Object[]{rs.getObject(1,UUID.class),rs.getObject(2,UUID.class),rs.getObject(3,UUID.class),rs.getLong(4)}, commandId).stream().findFirst();
+        if (existing.isPresent()) {
+            var old = existing.get();
+            if (!old[0].equals(session) || !old[1].equals(roundId) || !old[2].equals(playerId) || !old[3].equals(amount)) throw conflict("Идентификатор ставки уже использован");
+            return auctionState(session, playerId);
+        }
+        settleDue(session);
+        Round round = current(session);
+        if (round == null || !round.id().equals(roundId) || !stageType(round).equals("AUCTION") || !round.phase().equals("OPEN")) throw conflict("Торги закрыты");
+        AuctionConfig config = auctionConfig(round.stageId());
+        Instant now = dbNow();
+        if ("TIMED".equals(config.closeMode()) && (round.deadline() == null || !now.isBefore(round.deadline()))) throw conflict("Торги закрыты");
+        AuctionState state = auctionState(session, playerId);
+        if (amount < state.minimumBid()) throw conflict("Ставка ниже минимальной следующей ставки");
+        if (amount > state.balance()) throw conflict("Недостаточно баллов для ставки");
+        db.update("INSERT INTO game_auction_bids(id,round_id,player_id,amount) VALUES (?,?,?,?)", commandId, roundId, playerId, amount);
+        Instant extended = AuctionRules.extendedDeadline(now, round.deadline(), config.extensionSeconds(), config.closeMode());
+        if (extended != null && !extended.equals(round.deadline())) db.update("UPDATE game_rounds SET deadline=? WHERE id=?", Timestamp.from(extended), roundId);
+        return auctionState(session, playerId);
+    }
+
+    @Transactional
+    public AuctionState auctionClose(UUID session, long owner, UUID expected) {
+        Session locked = hostLock(session, owner);
+        if (!locked.status().equals("RUNNING")) throw conflict("Игра не идёт");
+        Round round = current(session);
+        if (round == null || !round.id().equals(expected) || !stageType(round).equals("AUCTION")) throw conflict("Раунд изменился");
+        if (round.phase().equals("RESULT")) return auctionState(session, null);
+        if (!round.phase().equals("OPEN")) throw conflict("Торги пока не открыты");
+        closeAuctionRound(session, round);
+        return auctionState(session, null);
+    }
+
+    private void closeAuctionRound(UUID session, Round round) {
+        // The highest accepted bid of an active participant always wins and sets the payment.
+        AuctionBid selected = topActiveBid(round.id());
+        if (selected != null) {
+            if (balance(session, selected.playerId()) < selected.amount()) throw conflict("У победителя недостаточно баллов для оплаты лота");
+            score(session, selected.playerId(), round.id(), "AUCTION", -selected.amount());
+            db.update("UPDATE game_auction_rounds SET winner_id=?,winning_bid=? WHERE round_id=?", selected.playerId(), selected.amount(), round.id());
+        }
+        db.update("UPDATE game_rounds SET phase='RESULT',result_at=clock_timestamp() WHERE id=?", round.id());
+    }
+
+    private AuctionBid topActiveBid(UUID roundId) {
+        return activeBids(roundId).stream().findFirst().orElse(null);
+    }
+
+    private List<AuctionBid> activeBids(UUID roundId) {
+        return db.query("""
+            SELECT b.id,b.player_id,p.name,b.amount,b.accepted_at FROM game_auction_bids b
+            JOIN session_players p ON p.id=b.player_id
+            WHERE b.round_id=? AND p.left_at IS NULL AND p.kicked_at IS NULL
+            ORDER BY b.amount DESC,b.accepted_at,b.id
+            """, (rs, row) -> new AuctionBid(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getLong(4), rs.getTimestamp(5).toInstant()), roundId);
+    }
+
+    private AuctionState auctionState(UUID session, UUID viewer) {
+        Round round = current(session);
+        if (round == null || !stageType(round).equals("AUCTION")) throw conflict("Сейчас не аукцион");
+        AuctionLot lot = db.queryForObject("""
+            SELECT l.id,l.title,l.description,l.reward,l.start_price,l.image_id
+            FROM game_auction_rounds ar JOIN event_version_auction_lots l ON l.stage_id=ar.stage_id AND l.id=ar.lot_id
+            WHERE ar.round_id=?
+            """, (rs, row) -> new AuctionLot(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5), rs.getObject(6, UUID.class)), round.id());
+        AuctionConfig config = auctionConfig(round.stageId());
+        List<AuctionBid> bids = activeBids(round.id());
+        AuctionBid top = bids.isEmpty() ? null : bids.getFirst();
+        int accepted = db.queryForObject("SELECT count(*)::integer FROM game_auction_bids WHERE round_id=?", Integer.class, round.id());
+        long minimum = AuctionRules.minimumBid(lot.startPrice(), top == null ? null : top.amount(), accepted, config.minimumStep(), config.stepType());
+        record Winner(UUID id, String name, Long bid) {}
+        var winner = db.query("SELECT ar.winner_id,w.name,ar.winning_bid FROM game_auction_rounds ar LEFT JOIN session_players w ON w.id=ar.winner_id WHERE ar.round_id=?",
+            (rs, row) -> new Winner(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, Long.class)), round.id()).stream().findFirst().orElse(new Winner(null, null, null));
+        Long myBid = null;
+        Long viewerBalance = null;
+        if (viewer != null) {
+            viewerBalance = balance(session, viewer);
+            myBid = db.query("SELECT amount FROM game_auction_bids WHERE round_id=? AND player_id=? ORDER BY amount DESC LIMIT 1", (rs, row) -> rs.getLong(1), round.id(), viewer).stream().findFirst().orElse(null);
+        }
+        return new AuctionState(round.id(), round.phase(), lot, top == null ? null : top.amount(),
+            top == null ? null : top.playerId(), top == null ? null : top.playerName(), minimum,
+            round.opened(), round.deadline(), config.closeMode(), winner.id(), winner.name(), winner.bid(),
+            viewer, myBid, viewerBalance, viewer == null ? bids : List.of(), dbNow());
+    }
+
+    /** Market bets reserve the whole balance until the outcome is known; an auction reserves only the leading bid. */
+    private long reserved(UUID session, UUID player, Round round) {
+        if (round == null || round.phase().equals("RESULT")) return 0;
+        if (stageType(round).equals("AUCTION")) {
+            AuctionBid top = topActiveBid(round.id());
+            return top != null && top.playerId().equals(player) ? top.amount() : 0;
+        }
+        return db.queryForObject("SELECT coalesce(sum(amount),0) FROM game_market_bets WHERE round_id=? AND player_id=?", Long.class, round.id(), player);
+    }
     private void openBoard(UUID session, UUID stage, int sequence) {
         Instant now = dbNow();
         db.update("INSERT INTO game_rounds(id,session_id,stage_id,sequence_no,phase,opened_at,deadline) VALUES (?, ?, ?, ?, 'BOARD', ?, ?)", UUID.randomUUID(), session, stage, sequence, Timestamp.from(now), Timestamp.from(now));
@@ -499,7 +643,7 @@ public class PlayService {
     private long balance(UUID session, UUID player) { return db.queryForObject("SELECT coalesce(sum(amount),0) FROM game_score_entries WHERE session_id=? AND player_id=?", Long.class, session, player); }
     private void score(UUID session, UUID player, UUID round, String kind, long amount) { db.update("INSERT INTO game_score_entries (session_id, player_id, round_id, kind, amount) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING", session, player, round, kind, amount); }
     private Instant dbNow() { return db.queryForObject("SELECT clock_timestamp()", Timestamp.class).toInstant(); }
-    private Round current(UUID session) { return db.query("SELECT id,stage_id,question_id,sequence_no,phase,opened_at,deadline,result FROM game_rounds WHERE session_id=? ORDER BY sequence_no DESC LIMIT 1", (rs, row) -> new Round(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getInt(4), rs.getString(5), rs.getTimestamp(6).toInstant(), rs.getTimestamp(7).toInstant(), rs.getObject(8, Integer.class)), session).stream().findFirst().orElse(null); }
+    private Round current(UUID session) { return db.query("SELECT id,stage_id,question_id,sequence_no,phase,opened_at,deadline,result FROM game_rounds WHERE session_id=? ORDER BY sequence_no DESC LIMIT 1", (rs, row) -> new Round(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getInt(4), rs.getString(5), rs.getTimestamp(6).toInstant(), rs.getTimestamp(7) == null ? null : rs.getTimestamp(7).toInstant(), rs.getObject(8, Integer.class)), session).stream().findFirst().orElse(null); }
     private Market market(UUID id) { return db.queryForObject("SELECT question,outcome_a,outcome_b,min_bet,max_bet,allow_change,show_pool,no_winners,no_winners_amount,no_bets,no_bets_amount FROM event_version_market_settings WHERE stage_id=?", (rs, row) -> new Market(rs.getString(1),rs.getString(2),rs.getString(3),rs.getInt(4),rs.getInt(5),rs.getBoolean(6),rs.getBoolean(7),rs.getString(8),rs.getInt(9),rs.getString(10),rs.getInt(11)), id); }
     private static LobbyException conflict(String message) { return new LobbyException(HttpStatus.CONFLICT, message); }
 }

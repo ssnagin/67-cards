@@ -40,12 +40,36 @@ public final class GameModels {
         public JeopardySettings(List<JeopardyCategory> categories) { this(categories, 30, null, null, null); }
         public JeopardySettings(List<JeopardyCategory> categories, Integer seconds, Integer wrongPenalty) { this(categories, seconds, wrongPenalty, null, null); }
     }
-    public record AuctionLot(@NotNull UUID id, @NotBlank @Size(max=200) String title,
+    public record AuctionLot(@NotNull UUID id, @NotNull @Size(max=200) String title,
                              @NotNull @Size(max=5000) String description, @NotNull @Size(max=2000) String reward,
-                             @Min(0) @Max(1000000000) long startPrice) {}
+                             @Min(0) @Max(1000000000) long startPrice, UUID imageId) {
+        public AuctionLot(UUID id, String title, String description, String reward, long startPrice) {
+            this(id, title, description, reward, startPrice, null);
+        }
+        public AuctionLot {
+            if (title == null) title = "";
+            if (description == null) description = "";
+            if (reward == null) reward = "";
+        }
+    }
+    /** closeMode: TIMED or HOST; stepType: LINEAR or EXPONENTIAL. The highest accepted bid always wins. */
     public record AuctionSettings(@Min(1) @Max(3600) int seconds, @Min(1) @Max(1000000) int minimumStep,
                                   @Min(0) @Max(3600) int extensionSeconds,
-                                  @NotNull @Size(max=100) List<@NotNull @Valid AuctionLot> lots) {}
+                                  @jakarta.validation.constraints.Pattern(regexp="TIMED|HOST") String closeMode,
+                                  @jakarta.validation.constraints.Pattern(regexp="LINEAR|EXPONENTIAL") String stepType,
+                                  @jakarta.validation.constraints.Pattern(regexp="HIGHEST_BID") String disputeMethod,
+                                  @jakarta.validation.constraints.Pattern(regexp="SKIP") String noBidAction,
+                                  @NotNull @Size(max=100) List<@NotNull @Valid AuctionLot> lots) {
+        public AuctionSettings {
+            if (closeMode == null) closeMode = "TIMED";
+            if (stepType == null) stepType = "LINEAR";
+            if (disputeMethod == null) disputeMethod = "HIGHEST_BID";
+            if (noBidAction == null) noBidAction = "SKIP";
+        }
+        public AuctionSettings(int seconds, int minimumStep, int extensionSeconds, List<AuctionLot> lots) {
+            this(seconds, minimumStep, extensionSeconds, "TIMED", "LINEAR", "HIGHEST_BID", "SKIP", lots);
+        }
+    }
     public record Stage(@NotNull UUID id, @NotBlank String type, @NotBlank @Size(max = 200) String title, String deckId,
                         @Valid QuizSettings quiz, @Valid MarketSettings market, @Valid JeopardySettings jeopardy,
                         @Valid AuctionSettings auction) {

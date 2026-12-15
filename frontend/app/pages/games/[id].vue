@@ -394,8 +394,14 @@ async function addMarket() {
 
 async function addAuction() {
   if (!game.value || stageDirty.value) return
-  const stage: GameStage = { id: crypto.randomUUID(), type: 'AUCTION', title: 'Аукцион', auction: { seconds: 60, minimumStep: 10, extensionSeconds: 0, lots: [] } }
-  await save({ ...game.value, stages: [...game.value.stages, stage] })
+  const stage: GameStage = { id: crypto.randomUUID(), type: 'AUCTION', title: 'Аукцион', auction: { seconds: 60, minimumStep: 10, extensionSeconds: 0, closeMode: 'TIMED', stepType: 'LINEAR', disputeMethod: 'HIGHEST_BID', noBidAction: 'SKIP', lots: [] } }
+  if (await save({ ...game.value, stages: [...game.value.stages, stage] })) {
+    const saved = serverGame.value?.stages.find(item => item.id === stage.id)
+    if (saved) { editingStage.value = stage.id; stageForm.value = JSON.parse(JSON.stringify(saved)) as GameStage }
+  }
+}
+function addAuctionLot() {
+  stageForm.value?.auction?.lots.push({ id: crypto.randomUUID(), title: '', description: '', reward: '', startPrice: 100, imageId: null })
 }
 function editStage(stage: GameStage) {
   if (stageDirty.value) { error.value = 'Сначала сохраните настройки этапа.'; return }
@@ -408,6 +414,7 @@ async function saveStageSettings(close = true) {
   if (!game.value || !stageForm.value) return
   const form = stageForm.value
   const numeric = form.quiz ? [form.quiz.seconds, form.quiz.points, form.quiz.speedBonus, form.quiz.wrongPenalty] : form.market ? [form.market.seconds, form.market.minBet, form.market.maxBet, form.market.noWinnersAmount, form.market.noBetsAmount] : []
+  if (form.auction && (!Number.isInteger(form.auction.seconds) || form.auction.seconds < 1 || form.auction.seconds > 3600 || !Number.isInteger(form.auction.minimumStep) || form.auction.minimumStep < 1 || form.auction.minimumStep > 1000000 || !Number.isInteger(form.auction.extensionSeconds) || form.auction.extensionSeconds < 0 || form.auction.extensionSeconds > 3600 || form.auction.lots.some(lot => !Number.isInteger(lot.startPrice) || lot.startPrice < 0 || lot.startPrice > 1000000000))) { if (close) error.value = 'Проверьте время торгов, шаг, продление и начальные цены лотов.'; return }
   if (form.jeopardy && (!Number.isInteger(form.jeopardy.seconds) || form.jeopardy.seconds < 1 || form.jeopardy.seconds > 3600 || (form.jeopardy.wrongPenalty !== null && (!Number.isInteger(form.jeopardy.wrongPenalty) || form.jeopardy.wrongPenalty < 0 || form.jeopardy.wrongPenalty > 1000000)) || !Number.isInteger(form.jeopardy.manualBonusPercent ?? 100) || (form.jeopardy.manualBonusPercent ?? 100) < 100 || (form.jeopardy.manualBonusPercent ?? 100) > 1000)) { if (close) error.value = 'Проверьте время, штраф и коэффициент ответа.'; return }
   if (numeric.some(value => !Number.isInteger(value) || value < 0 || value > 1000000) || (form.quiz && (form.quiz.seconds < 1 || form.quiz.seconds > 3600)) || (form.market && (form.market.seconds < 1 || form.market.seconds > 3600 || form.market.minBet > form.market.maxBet))) { if (close) error.value = 'Проверьте время и диапазон ставок или баллов.'; return }
   if (await save({ ...game.value, stages: game.value.stages.map(stage => stage.id === form.id ? form : stage) })) {
@@ -602,18 +609,36 @@ function drop(id: string, event: DragEvent) {
                   <label v-if="stageForm.market.noBets !== 'NONE'">Сумма на игрока<UInput v-model.number="stageForm.market.noBetsAmount" class="settings-input" type="number" min="0" max="1000000" required /></label>
                 </template>
                 <template v-if="stageForm.auction">
-                  <label>Время торгов, сек.<UInput v-model.number="stageForm.auction.seconds" type="number" min="1" max="3600" required /></label>
+                  <label>Завершение торгов
+                    <USelect v-model="stageForm.auction.closeMode" :options="[{ label: 'По таймеру', value: 'TIMED' }, { label: 'Решением ведущего (без таймера)', value: 'HOST' }]" />
+                  </label>
+                  <label>Повышение шага
+                    <USelect v-model="stageForm.auction.stepType" :options="[{ label: 'Линейное', value: 'LINEAR' }, { label: 'Экспоненциальное (шаг удваивается)', value: 'EXPONENTIAL' }]" />
+                  </label>
                   <label>Минимальный шаг<UInput v-model.number="stageForm.auction.minimumStep" type="number" min="1" max="1000000" required /></label>
-                  <label>Продление после ставки, сек.<UInput v-model.number="stageForm.auction.extensionSeconds" type="number" min="0" max="3600" required /></label>
-                  <div v-for="(lot, lotIndex) in stageForm.auction.lots" :key="lot.id" class="space-y-2 border border-divider p-3 sm:col-span-2">
-                    <label class="block">Название лота<UInput v-model="lot.title" maxlength="200" /></label>
-                    <label class="block">Описание<UTextarea v-model="lot.description" maxlength="1000" /></label>
-                    <label class="block">Награда<UInput v-model="lot.reward" maxlength="500" /></label>
-                    <label class="block">Начальная цена<UInput v-model.number="lot.startPrice" type="number" min="1" max="1000000" /></label>
-                    <button type="button" class="editor-control" :disabled="lotIndex === 0" @click="stageForm.auction.lots.splice(lotIndex - 1, 0, stageForm.auction.lots.splice(lotIndex, 1)[0]!)">Выше</button>
-                    <button type="button" class="editor-control text-danger" @click="stageForm.auction.lots.splice(lotIndex, 1)">Удалить лот</button>
+                  <template v-if="stageForm.auction.closeMode === 'TIMED'">
+                    <label>Время торгов, сек.<UInput v-model.number="stageForm.auction.seconds" type="number" min="1" max="3600" required /></label>
+                    <label>Продление, если ставка сделана в последние, сек.<UInput v-model.number="stageForm.auction.extensionSeconds" type="number" min="0" max="3600" required /></label>
+                  </template>
+                  <div class="sm:col-span-2 space-y-1 text-sm text-muted">
+                    <p>Первая ставка не ниже начальной цены. Каждая следующая — не меньше текущей плюс шаг; лидер может повысить и свою ставку. Ставка не может превышать баланс игрока.</p>
+                    <p v-if="stageForm.auction.closeMode === 'TIMED'">После ставки в последние указанные секунды торги продлеваются на это же время. Ноль отключает продление.</p>
+                    <p v-else>Торги закрывает ведущий в любой момент; таймера и продления нет.</p>
+                    <p>Побеждает всегда наибольшая принятая ставка. Если ставок не было, лот пропускается.</p>
                   </div>
-                  <button type="button" class="editor-control sm:col-span-2" @click="stageForm.auction.lots.push({ id: crypto.randomUUID(), title: '', description: '', reward: '', startPrice: 100 })">Добавить лот</button>
+                  <div v-for="(lot, lotIndex) in stageForm.auction.lots" :key="lot.id" class="space-y-2 border border-divider p-3 sm:col-span-2">
+                    <label class="block">Название лота<UInput v-model="lot.title" maxlength="200" placeholder="Например, «Ужин с ведущим»" /></label>
+                    <label class="block">Описание<UTextarea v-model="lot.description" maxlength="1000" /></label>
+                    <label class="block">Награда или эффект<UInput v-model="lot.reward" maxlength="500" placeholder="Что получит победитель" /></label>
+                    <label class="block">Начальная цена<UInput v-model.number="lot.startPrice" type="number" min="0" max="1000000000" required /></label>
+                    <MediaUpload :path="`/api/events/${route.params.id}/images`" :image-id="lot.imageId" @update:image-id="lot.imageId = $event" />
+                    <div class="flex flex-wrap gap-2">
+                      <button type="button" class="editor-control" :disabled="lotIndex === 0" @click="stageForm.auction.lots.splice(lotIndex - 1, 0, stageForm.auction.lots.splice(lotIndex, 1)[0]!)">Выше</button>
+                      <button type="button" class="editor-control" :disabled="lotIndex === stageForm.auction.lots.length - 1" @click="stageForm.auction.lots.splice(lotIndex + 1, 0, stageForm.auction.lots.splice(lotIndex, 1)[0]!)">Ниже</button>
+                      <button type="button" class="editor-control text-danger" @click="stageForm.auction.lots.splice(lotIndex, 1)">Удалить лот</button>
+                    </div>
+                  </div>
+                  <button type="button" class="editor-control sm:col-span-2" @click="addAuctionLot">Добавить лот</button>
                 </template>
                 <p class="text-sm text-muted sm:col-span-2" role="status">{{ stageDirty ? 'Ожидаем сохранения изменений…' : 'Настройки сохранены.' }}</p>
                 <button v-if="stageDirty" type="button" class="editor-control sm:col-span-2" @click="stageForm = JSON.parse(JSON.stringify(stage))">Отменить изменения настроек</button>

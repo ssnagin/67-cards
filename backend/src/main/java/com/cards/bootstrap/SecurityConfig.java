@@ -31,6 +31,8 @@ public class SecurityConfig {
     .requestMatchers(HttpMethod.GET, "/api/lobby/{id}").permitAll()
     .requestMatchers(HttpMethod.GET, "/api/lobby/{id}/game").permitAll()
     .requestMatchers(HttpMethod.GET, "/api/lobby/{id}/game/jeopardy").permitAll()
+    .requestMatchers(HttpMethod.GET, "/api/lobby/{id}/game/auction").permitAll()
+    .requestMatchers(HttpMethod.POST, "/api/lobby/{id}/game/auction/bid").permitAll()
     .requestMatchers(HttpMethod.POST, "/api/lobby/{id}/game/jeopardy/ready", "/api/lobby/{id}/game/jeopardy/answer").permitAll()
     .requestMatchers(HttpMethod.GET, "/api/lobby/{id}/game/images/{imageId}").permitAll()
     .requestMatchers(HttpMethod.POST, "/api/lobby/{id}/game/answer", "/api/lobby/{id}/game/bet").permitAll()

@@ -26,6 +26,8 @@ import org.testcontainers.utility.DockerImageName;
 import tools.jackson.databind.json.JsonMapper;
 
 import javax.crypto.spec.SecretKeySpec;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -811,6 +813,146 @@ class LobbyPostgresTest {
         assertThat(db.queryForObject("SELECT sum(amount) FROM game_score_entries WHERE player_id=?", Long.class, a.playerId())).isEqualTo(160L);
         assertThat(db.queryForObject("SELECT sum(amount) FROM game_score_entries WHERE player_id=?", Long.class, b.playerId())).isEqualTo(40L);
         assertThat(db.queryForObject("SELECT count(*) FROM game_score_entries WHERE kind='MARKET'", Integer.class)).isEqualTo(2);
+    }
+
+    private UUID auctionEvent(GameModels.AuctionSettings settings) {
+        return auctionEvent(settings, 100);
+    }
+
+    private UUID auctionEvent(GameModels.AuctionSettings settings, int initialBalance) {
+        UUID event = UUID.randomUUID();
+        var stage = new GameModels.Stage(UUID.randomUUID(), "AUCTION", "Аукцион", null, null, null, null, settings);
+        games.save(event, owner, new GameModels.SaveRequest("Аукцион", 0L, List.of(stage), initialBalance));
+        games.publish(event, owner, 1);
+        return event;
+    }
+
+    @Test
+    void timedAuctionValidatesBidsExtendsOnlyNearDeadlineAndChargesOnce() {
+        UUID imageId = UUID.randomUUID();
+        var lot = new GameModels.AuctionLot(UUID.randomUUID(), "Лот", "Описание", "Награда", 50, imageId);
+        var settings = new GameModels.AuctionSettings(60, 10, 15, "TIMED", "LINEAR", "HIGHEST_BID", "SKIP", List.of(lot));
+        UUID event = auctionEvent(settings);
+        var lobby = lobbies.open(event, owner);
+        var a = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        var b = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Борис", null), UUID.randomUUID(), joinSecret());
+        var started = play.start(lobby.id(), owner);
+        assertThat(started.type()).isEqualTo("AUCTION");
+        assertThat(started.phase()).isEqualTo("PREPARING");
+        assertThat(play.guestView(lobby.id(), a.token()).image()).isEqualTo(new PlayService.ImageRef("events/" + event, imageId));
+        var ready = play.auctionHost(lobby.id(), owner);
+        db.update("UPDATE game_rounds SET deadline=clock_timestamp()+(deadline-opened_at), opened_at=clock_timestamp()-interval '1 millisecond' WHERE id=?", started.roundId());
+        ready = play.auctionHost(lobby.id(), owner);
+        assertThat(ready.phase()).isEqualTo("OPEN");
+        assertThat(ready.lot().imageId()).isEqualTo(imageId);
+        assertThat(ready.minimumBid()).isEqualTo(50);
+        assertThat(ready.deadline()).isNotNull();
+        Instant firstDeadline = ready.deadline();
+
+        UUID firstCommand = UUID.randomUUID();
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.auctionBid(lobby.id(), a.token(), started.roundId(), UUID.randomUUID(), 49));
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.auctionBid(lobby.id(), a.token(), started.roundId(), UUID.randomUUID(), 101));
+        var first = play.auctionBid(lobby.id(), a.token(), started.roundId(), firstCommand, 50);
+        assertThat(first.leaderId()).isEqualTo(a.playerId());
+        assertThat(first.minimumBid()).isEqualTo(60);
+        assertThat(first.balance()).isEqualTo(100);
+        assertThat(first.myBid()).isEqualTo(50);
+        // Early bids do not move a deadline that is farther away than the extension window.
+        assertThat(first.deadline()).isEqualTo(firstDeadline);
+        assertThat(play.auctionBid(lobby.id(), a.token(), started.roundId(), firstCommand, 50).bids()).isEmpty();
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.auctionBid(lobby.id(), a.token(), started.roundId(), firstCommand, 60));
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.adjust(lobby.id(), owner, UUID.randomUUID(), a.playerId(), -51, "Коррекция"));
+        assertThat(play.adjust(lobby.id(), owner, UUID.randomUUID(), a.playerId(), -1, "Коррекция").scores()).hasSize(2);
+
+        // Move the lot into the last 15 seconds: the next bid extends it to a full window from now.
+        db.update("UPDATE game_rounds SET deadline=clock_timestamp()+interval '5 seconds' WHERE id=?", started.roundId());
+        Instant beforeBid = db.queryForObject("SELECT clock_timestamp()", Timestamp.class).toInstant();
+        var second = play.auctionBid(lobby.id(), b.token(), started.roundId(), UUID.randomUUID(), 60);
+        assertThat(second.leaderId()).isEqualTo(b.playerId());
+        assertThat(second.minimumBid()).isEqualTo(70);
+        assertThat(second.deadline()).isAfter(beforeBid.plusSeconds(13));
+        assertThat(second.deadline()).isAfter(beforeBid.plusSeconds(5));
+        // The leader may raise their own bid.
+        assertThat(play.auctionBid(lobby.id(), a.token(), started.roundId(), UUID.randomUUID(), 70).leaderId()).isEqualTo(a.playerId());
+        var top = play.auctionBid(lobby.id(), b.token(), started.roundId(), UUID.randomUUID(), 80);
+        assertThat(top.leaderName()).isEqualTo("Борис");
+
+        var result = play.auctionClose(lobby.id(), owner, started.roundId());
+        assertThat(result.phase()).isEqualTo("RESULT");
+        assertThat(result.winnerId()).isEqualTo(b.playerId());
+        assertThat(result.winningBid()).isEqualTo(80L);
+        assertThat(db.queryForObject("SELECT sum(amount) FROM game_score_entries WHERE player_id=? AND kind='AUCTION'", Long.class, b.playerId())).isEqualTo(-80L);
+        assertThat(db.queryForObject("SELECT sum(amount) FROM game_score_entries WHERE player_id=?", Long.class, a.playerId())).isEqualTo(99L);
+        // Repeating close neither changes the winner nor charges again.
+        var repeated = play.auctionClose(lobby.id(), owner, started.roundId());
+        assertThat(repeated.winnerId()).isEqualTo(b.playerId());
+        assertThat(db.queryForObject("SELECT count(*) FROM game_score_entries WHERE kind='AUCTION'", Integer.class)).isEqualTo(1);
+        assertThat(play.next(lobby.id(), owner, started.roundId()).status()).isEqualTo("FINISHED");
+        assertThat(db.queryForObject("SELECT count(*) FROM game_auction_bids WHERE round_id=?", Integer.class, started.roundId())).isEqualTo(4);
+    }
+
+    @Test
+    void hostClosedAuctionHasNoTimerAndTheHighestBidAlwaysWins() {
+        var lot = new GameModels.AuctionLot(UUID.randomUUID(), "Лот", "", "Приз", 100);
+        var settings = new GameModels.AuctionSettings(60, 10, 15, "HOST", "EXPONENTIAL", "HIGHEST_BID", "SKIP", List.of(lot));
+        UUID event = auctionEvent(settings, 500);
+        var lobby = lobbies.open(event, owner);
+        var a = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        var b = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Борис", null), UUID.randomUUID(), joinSecret());
+        var started = play.start(lobby.id(), owner);
+        db.update("UPDATE game_rounds SET opened_at=clock_timestamp()-interval '1 millisecond' WHERE id=?", started.roundId());
+        var ready = play.auctionHost(lobby.id(), owner);
+        assertThat(ready.phase()).isEqualTo("OPEN");
+        assertThat(ready.closeMode()).isEqualTo("HOST");
+        assertThat(ready.deadline()).isNull();
+        assertThat(ready.minimumBid()).isEqualTo(100);
+        assertThat(play.auctionBid(lobby.id(), a.token(), started.roundId(), UUID.randomUUID(), 100).minimumBid()).isEqualTo(110);
+        assertThat(play.auctionBid(lobby.id(), b.token(), started.roundId(), UUID.randomUUID(), 110).minimumBid()).isEqualTo(130);
+        assertThat(play.auctionBid(lobby.id(), b.token(), started.roundId(), UUID.randomUUID(), 130).minimumBid()).isEqualTo(170);
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.auctionBid(lobby.id(), a.token(), started.roundId(), UUID.randomUUID(), 169));
+        play.auctionBid(lobby.id(), a.token(), started.roundId(), UUID.randomUUID(), 170);
+        var hostState = play.auctionHost(lobby.id(), owner);
+        assertThat(hostState.currentBid()).isEqualTo(170L);
+        assertThat(hostState.bids()).hasSize(4);
+        // The generic round endpoint cannot close an auction behind the host's back.
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.closeRound(lobby.id(), owner, started.roundId()));
+        var resolved = play.auctionClose(lobby.id(), owner, started.roundId());
+        assertThat(resolved.winnerId()).isEqualTo(a.playerId());
+        assertThat(resolved.winningBid()).isEqualTo(170L);
+        assertThat(db.queryForObject("SELECT sum(amount) FROM game_score_entries WHERE player_id=?", Long.class, a.playerId())).isEqualTo(330L);
+        assertThat(db.queryForObject("SELECT sum(amount) FROM game_score_entries WHERE player_id=?", Long.class, b.playerId())).isEqualTo(500L);
+        var repeated = play.auctionClose(lobby.id(), owner, started.roundId());
+        assertThat(repeated.winnerId()).isEqualTo(a.playerId());
+        assertThat(db.queryForObject("SELECT count(*) FROM game_score_entries WHERE kind='AUCTION'", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void auctionWithoutBidsSkipsLotAndMovesToTheNextOne() {
+        var first = new GameModels.AuctionLot(UUID.randomUUID(), "Первый", "", "Приз", 10);
+        var second = new GameModels.AuctionLot(UUID.randomUUID(), "Второй", "", "Приз", 20);
+        var settings = new GameModels.AuctionSettings(60, 10, 0, "TIMED", "LINEAR", "HIGHEST_BID", "SKIP", List.of(first, second));
+        UUID event = auctionEvent(settings);
+        var lobby = lobbies.open(event, owner);
+        var guest = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        var started = play.start(lobby.id(), owner);
+        db.update("UPDATE game_rounds SET opened_at=clock_timestamp()-interval '1 millisecond' WHERE id=?", started.roundId());
+        play.auctionHost(lobby.id(), owner);
+        var firstResult = play.auctionClose(lobby.id(), owner, started.roundId());
+        assertThat(firstResult.phase()).isEqualTo("RESULT");
+        assertThat(firstResult.winnerId()).isNull();
+        assertThat(db.queryForObject("SELECT count(*) FROM game_score_entries WHERE kind='AUCTION'", Integer.class)).isZero();
+        var secondRound = play.next(lobby.id(), owner, started.roundId());
+        assertThat(secondRound.roundId()).isNotEqualTo(started.roundId());
+        assertThat(secondRound.phase()).isEqualTo("PREPARING");
+        db.update("UPDATE game_rounds SET opened_at=clock_timestamp()-interval '1 millisecond' WHERE id=?", secondRound.roundId());
+        var secondState = play.auctionGuest(lobby.id(), guest.token());
+        assertThat(secondState.lot().title()).isEqualTo("Второй");
+        // Expiry closes a timed lot without bids automatically on the next read.
+        db.update("UPDATE game_rounds SET deadline=clock_timestamp()-interval '1 second' WHERE id=?", secondRound.roundId());
+        var expired = play.auctionHost(lobby.id(), owner);
+        assertThat(expired.phase()).isEqualTo("RESULT");
+        assertThat(expired.winnerId()).isNull();
+        assertThat(play.next(lobby.id(), owner, secondRound.roundId()).status()).isEqualTo("FINISHED");
     }
 
     @Test
