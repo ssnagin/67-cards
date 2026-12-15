@@ -1,4 +1,17 @@
 services:
+  garage:
+    image: dxflrs/garage:v2.6.0
+    command: ["/garage", "server", "--single-node"]
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?Set GARAGE_RPC_SECRET in credentials.env}
+    ports:
+      - "127.0.0.1:${GARAGE_PORT:-3900}:3900"
+    volumes:
+      - ./garage.toml:/etc/garage.toml:ro
+      - garage_meta:/var/lib/garage/meta
+      - garage_data:/var/lib/garage/data
+    restart: always
+
   redis-db:
     image: redis:8.10.1-alpine
     container_name: redis_container
@@ -106,5 +119,7 @@ services:
 #    restart: on-failure
 
 volumes:
+  garage_meta:
+  garage_data:
   postgres_data:
   mongo_data:

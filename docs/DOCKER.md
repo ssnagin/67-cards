@@ -33,9 +33,19 @@ docker compose --env-file credentials.env logs --tail=100 spring-app
 
 ## Сервисы и подключения
 
+Garage запускается в односерверном режиме. Перед запуском добавьте в
+`credentials.env` значение `GARAGE_RPC_SECRET`, созданное командой
+`openssl rand -hex 32`. Метаданные и объекты сохраняются в томах
+`garage_meta` и `garage_data`. Для доступа к S3 создайте бакет и ключ через
+`docker compose --env-file credentials.env exec garage /garage` согласно
+[руководству Garage](https://garagehq.deuxfleurs.fr/documentation/quick-start/).
+Backend пока не подключён к S3. Одна копия данных не обеспечивает
+отказоустойчивость, поэтому необходимы внешние резервные копии.
+
 | Сервис | Адрес с хоста | Адрес в сети Compose |
 |---|---|---|
 | Backend | `127.0.0.1:16768` | `spring-app:8080` |
+| Garage S3 | `127.0.0.1:3900` по умолчанию | `garage:3900` |
 | PostgreSQL | `127.0.0.1:5432` по умолчанию | `postgresql:5432` |
 | MongoDB | `127.0.0.1:27017` по умолчанию | `mongo:27017` |
 | Redis | `127.0.0.1:6379` по умолчанию | `redis-db:6379` |
