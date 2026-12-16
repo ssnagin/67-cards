@@ -33,24 +33,35 @@ const inviteUrl = computed(() => {
   url.searchParams.set('inviteId', session.value.inviteId)
   return url.toString()
 })
+function pollInterval() {
+  return session.value?.status === 'RUNNING' ? 1000 : 3000
+}
 async function poll() {
   const current = ++generation
   const id = String(route.params.id)
   try {
-    const result = await api.request(apiEndpoints.sessions.get(id))
-    if (current !== generation) return
-    session.value = result
-    if (result.status === 'RUNNING' || result.status === 'FINISHED') {
+    // During play the game endpoint already carries the session status, so the lobby snapshot is skipped.
+    if (session.value && (session.value.status === 'RUNNING' || session.value.status === 'FINISHED')) {
       const state = await api.request(apiEndpoints.sessions.game(id))
       if (current !== generation) return
       game.value = state
-    } else game.value = undefined
+      session.value = { ...session.value, status: state.status }
+    } else {
+      const result = await api.request(apiEndpoints.sessions.get(id))
+      if (current !== generation) return
+      session.value = result
+      if (result.status === 'RUNNING' || result.status === 'FINISHED') {
+        const state = await api.request(apiEndpoints.sessions.game(id))
+        if (current !== generation) return
+        game.value = state
+      } else game.value = undefined
+    }
     error.value = ''
   } catch {
     if (current !== generation) return
     error.value = 'Не удалось обновить лобби. Проверьте соединение и права доступа; показанные данные могут устареть.'
   } finally {
-    if (current === generation) { loading.value = false; if (session.value?.status !== 'CLOSED') timer = setTimeout(poll, 3000) }
+    if (current === generation) { loading.value = false; if (session.value?.status !== 'CLOSED') timer = setTimeout(poll, pollInterval()) }
   }
 }
 async function startGame() {
@@ -65,14 +76,14 @@ async function startGame() {
     session.value = { ...session.value, status: result.status }
     error.value = ''
   } catch (failure) { if (current === generation) error.value = (failure as { data?: { message?: string } }).data?.message || 'Не удалось начать игру. Повторите попытку.' }
-  finally { starting.value = false; if (current === generation) timer = setTimeout(poll, 3000) }
+  finally { starting.value = false; if (current === generation) timer = setTimeout(poll, pollInterval()) }
 }
 function updateGame(state: GameView) {
   generation++
   clearTimeout(timer)
   game.value = state
   if (session.value) session.value = { ...session.value, status: state.status }
-  timer = setTimeout(poll, 1000)
+  timer = setTimeout(poll, pollInterval())
 }
 async function closeLobby() {
   if (!session.value || closing.value) return

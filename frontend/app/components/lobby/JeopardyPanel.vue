@@ -21,7 +21,13 @@ let clock: ReturnType<typeof setInterval> | undefined
 watch(() => props.game.serverNow, value => { clockOffset.value = Date.parse(value) - Date.now() }, { immediate: true })
 const opensIn = computed(() => props.game.opensAt ? Math.max(0, Math.ceil((Date.parse(props.game.opensAt) - now.value - clockOffset.value) / 1000)) : 0)
 const closesIn = computed(() => props.game.deadline ? Math.max(0, Math.ceil((Date.parse(props.game.deadline) - now.value - clockOffset.value) / 1000)) : 0)
-const matchingGame = computed(() => state.value?.roundId === props.game.roundId && state.value?.phase === props.game.phase)
+const matchingGame = computed(() => {
+  const current = state.value
+  if (!current || current.roundId !== props.game.roundId || !props.game.phase) return false
+  if (current.phase === props.game.phase) return true
+  // The question snapshot arrives with the game poll before this panel's field refresh completes.
+  return current.phase === 'PREPARING' && ['OPEN', 'AWAIT_RESULT', 'RESULT'].includes(props.game.phase)
+})
 const boardRows = computed(() => makeBoardRows(state.value?.categories ?? []))
 let generation = 0
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -46,18 +52,30 @@ async function refresh() {
 }
 onMounted(() => { clock = setInterval(() => { now.value = Date.now() }, 250); void refresh() })
 onBeforeUnmount(() => { stopped = true; generation++; clearTimeout(timer); clearInterval(clock) })
-watch(() => props.game.roundId, () => { readyPosition.value = null; confirmation.value = null; confirmClose.value = false; state.value = undefined; void refresh() })
+watch([() => props.game.roundId, () => props.game.phase], ([roundId, phase], [previousRound, previousPhase]) => {
+  if (roundId !== previousRound) { readyPosition.value = null; confirmation.value = null; confirmClose.value = false; state.value = undefined; backgroundRefresh(); return }
+  if (phase && phase !== previousPhase) backgroundRefresh()
+})
+// The command response is applied immediately; the panel state follows in the background so
+// the clicked control never waits for an extra round trip.
+function applyPhase(phase: string | null | undefined) {
+  if (phase && state.value) state.value = { ...state.value, phase }
+}
+function backgroundRefresh() {
+  clearTimeout(timer)
+  void refresh()
+}
 async function closeRound() {
   if (!state.value || busy.value || props.disconnected) return
   busy.value = true
-  try { emit('updated', await api.request(apiEndpoints.sessions.closeRound(props.sessionId), { body: { roundId: state.value.roundId } })); confirmClose.value = false; await refresh() }
+  try { const game = await api.request(apiEndpoints.sessions.closeRound(props.sessionId), { body: { roundId: state.value.roundId } }); emit('updated', game); applyPhase(game.phase); confirmClose.value = false; backgroundRefresh() }
   catch (failure) { error.value = (failure as { data?: { message?: string } }).data?.message || 'Не удалось закрыть приём готовности.' }
   finally { busy.value = false }
 }
 async function select(questionId: string) {
   if (!state.value || busy.value || props.disconnected) return
   busy.value = true
-  try { emit('updated', await api.request(apiEndpoints.sessions.jeopardySelect(props.sessionId), { body: { roundId: state.value.roundId, questionId } })); clearTimeout(timer); await refresh() }
+  try { const game = await api.request(apiEndpoints.sessions.jeopardySelect(props.sessionId), { body: { roundId: state.value.roundId, questionId } }); emit('updated', game); applyPhase(game.phase); backgroundRefresh() }
   catch (failure) { error.value = (failure as { data?: { message?: string } }).data?.message || 'Не удалось выбрать вопрос.' }
   finally { busy.value = false }
 }
@@ -65,21 +83,21 @@ async function ready() {
   if (!state.value || busy.value || props.disconnected) return
   busy.value = true
   const roundId = state.value.roundId
-  try { const receipt = await api.request(apiEndpoints.lobby.jeopardyReady(props.sessionId), { body: { roundId }, headers: { 'X-Player-Token': props.token ?? '' } }); if (props.game.roundId === roundId) readyPosition.value = receipt.position; clearTimeout(timer); await refresh() }
+  try { const receipt = await api.request(apiEndpoints.lobby.jeopardyReady(props.sessionId), { body: { roundId }, headers: { 'X-Player-Token': props.token ?? '' } }); if (props.game.roundId === roundId) readyPosition.value = receipt.position; backgroundRefresh() }
   catch (failure) { error.value = (failure as { data?: { message?: string } }).data?.message || 'Не удалось подтвердить готовность. Повторите.' }
   finally { busy.value = false }
 }
 async function next() {
   if (!state.value || busy.value || props.disconnected) return
   busy.value = true
-  try { emit('updated', await api.request(apiEndpoints.sessions.next(props.sessionId), { body: { roundId: state.value.roundId } })); clearTimeout(timer); await refresh() }
+  try { const game = await api.request(apiEndpoints.sessions.next(props.sessionId), { body: { roundId: state.value.roundId } }); emit('updated', game); applyPhase(game.phase); backgroundRefresh() }
   catch (failure) { error.value = (failure as { data?: { message?: string } }).data?.message || 'Не удалось перейти дальше.' }
   finally { busy.value = false }
 }
 async function judge() {
   if (!state.value || confirmation.value === null || busy.value || props.disconnected) return
   busy.value = true
-  try { emit('updated', await api.request(apiEndpoints.sessions.jeopardyJudge(props.sessionId), { body: { roundId: state.value.roundId, correct: confirmation.value, respondentId: state.value.respondentId } })); confirmation.value = null; clearTimeout(timer); await refresh() }
+  try { const game = await api.request(apiEndpoints.sessions.jeopardyJudge(props.sessionId), { body: { roundId: state.value.roundId, correct: confirmation.value, respondentId: state.value.respondentId } }); emit('updated', game); applyPhase(game.phase); confirmation.value = null; backgroundRefresh() }
   catch (failure) { error.value = (failure as { data?: { message?: string } }).data?.message || 'Не удалось сохранить оценку.' }
   finally { busy.value = false }
 }
@@ -115,8 +133,8 @@ async function judge() {
           <button v-if="!confirmClose" type="button" class="min-h-11 text-link underline" :disabled="busy || disconnected" @click="confirmClose = true">Закрыть приём готовности</button>
           <div v-else class="rounded-control border border-divider p-3" role="group" aria-label="Подтверждение закрытия приёма"><p>Закрыть приём готовности? Игроки больше не смогут нажать «Готов» для этого вопроса.</p><button type="button" class="mr-3 min-h-11 underline" :disabled="busy || disconnected" @click="closeRound">Закрыть приём</button><button type="button" class="min-h-11 underline" :disabled="busy" @click="confirmClose = false">Отмена</button></div>
         </div>
-        <p v-if="state.phase === 'PREPARING' && matchingGame" class="mt-3 text-muted" role="timer">Приготовьтесь: вопрос откроется примерно через {{ opensIn }} сек.</p>
-        <p v-if="state.phase === 'OPEN' && matchingGame" class="mt-3 text-muted" role="timer">До закрытия готовности примерно {{ closesIn }} сек.</p>
+        <p v-if="game.phase === 'PREPARING' && matchingGame && opensIn > 0" class="mt-3 text-muted" role="timer">Приготовьтесь: вопрос откроется примерно через {{ opensIn }} сек.</p>
+        <p v-if="game.phase === 'OPEN' && matchingGame" class="mt-3 text-muted" role="timer">До закрытия готовности примерно {{ closesIn }} сек.</p>
         <p v-if="state.respondentName" class="mt-3" role="status">Отвечает: {{ state.respondentName }}</p>
         <p v-if="readyPosition !== null" class="mt-3" role="status">Готовность принята. Позиция: {{ readyPosition }}.</p>
         <button v-if="!host && state.phase === 'OPEN' && readyPosition === null" type="button" class="mt-3 min-h-11 rounded-control bg-brand-primary px-4 disabled:opacity-50" :disabled="busy || disconnected" @click="ready">Готов</button>

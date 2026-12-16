@@ -956,6 +956,31 @@ class LobbyPostgresTest {
     }
 
     @Test
+    void stateReadsDoNotWaitForTheSessionRowLock() throws Exception {
+        var lobby = openPublishedRoom();
+        var guest = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        play.start(lobby.id(), owner);
+        try (var connection = db.getDataSource().getConnection()) {
+            connection.setAutoCommit(false);
+            try (var statement = connection.prepareStatement("SELECT status FROM game_sessions WHERE id=? FOR UPDATE")) {
+                statement.setObject(1, lobby.id());
+                try (var rows = statement.executeQuery()) { assertThat(rows.next()).isTrue(); }
+            }
+            try (var executor = Executors.newSingleThreadExecutor()) {
+                long started = System.nanoTime();
+                var hostFuture = executor.submit(() -> play.hostView(lobby.id(), owner));
+                var guestFuture = executor.submit(() -> play.guestView(lobby.id(), guest.token()));
+                assertThat(hostFuture.get(2, TimeUnit.SECONDS).type()).isEqualTo("QUIZ");
+                assertThat(guestFuture.get(2, TimeUnit.SECONDS).type()).isEqualTo("QUIZ");
+                long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+                assertThat(elapsedMs).isLessThan(1000);
+            } finally {
+                connection.rollback();
+            }
+        }
+    }
+
+    @Test
     void simultaneousDifferentAnswersAcceptOnlyOne() throws Exception {
         var lobby = openPublishedRoom();
         var request = new LobbyModels.JoinRequest(lobby.code(), "Игрок", null);

@@ -6,18 +6,76 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
-/** Server-authoritative rounds. All commands take the same session row lock. */
+/** Server-authoritative rounds. Commands take the session row lock; ordinary reads use a snapshot without it. */
 @Service
 public class PlayService {
     private final JdbcTemplate db;
     private final ObjectMapper json;
-    public PlayService(JdbcTemplate db, ObjectMapper json) { this.db = db; this.json = json; }
+    private final TransactionTemplate readTx;
+    private final TransactionTemplate writeTx;
+    public PlayService(JdbcTemplate db, ObjectMapper json) {
+        this.db = db;
+        this.json = json;
+        var dataSource = db.getDataSource();
+        if (dataSource == null) {
+            readTx = null;
+            writeTx = null;
+        } else {
+            var manager = new JdbcTransactionManager(dataSource);
+            readTx = new TransactionTemplate(manager);
+            readTx.setReadOnly(true);
+            readTx.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+            writeTx = new TransactionTemplate(manager);
+        }
+    }
+
+    /** Read-only requests never wait for the room lock unless a deadline actually needs settling. */
+    private <T> T inRead(Supplier<T> action) {
+        return readTx == null ? action.get() : readTx.execute(status -> action.get());
+    }
+
+    private void settleLocked(UUID session) {
+        Runnable settle = () -> {
+            Session locked = lock(session);
+            if (locked.status().equals("RUNNING")) settleDue(session);
+        };
+        if (writeTx == null) settle.run();
+        else writeTx.executeWithoutResult(status -> settle.run());
+    }
+
+    private boolean needsSettlement(UUID session) {
+        return Boolean.TRUE.equals(db.queryForObject("""
+            SELECT EXISTS (
+              SELECT 1 FROM game_sessions s
+              JOIN game_rounds r ON r.id=(SELECT r2.id FROM game_rounds r2 WHERE r2.session_id=s.id ORDER BY r2.sequence_no DESC LIMIT 1)
+              JOIN event_version_stages st ON st.id=r.stage_id
+              WHERE s.id=? AND s.status='RUNNING' AND (
+                (r.phase='PREPARING' AND r.opened_at <= clock_timestamp())
+                OR (r.phase='OPEN' AND (
+                  (st.type='AUCTION' AND r.deadline IS NOT NULL AND r.deadline <= clock_timestamp()
+                    AND EXISTS (SELECT 1 FROM event_version_auction_settings c WHERE c.stage_id=r.stage_id AND c.close_mode='TIMED'))
+                  OR (st.type='JEOPARDY' AND r.deadline IS NOT NULL AND r.deadline <= clock_timestamp())
+                  OR (st.type IN ('QUIZ','MARKET') AND r.question_id IS NULL AND r.deadline IS NOT NULL AND r.deadline <= clock_timestamp())
+                  OR (st.type='QUIZ' AND r.question_id IS NOT NULL AND (
+                    (r.deadline IS NOT NULL AND r.deadline <= clock_timestamp())
+                    OR (SELECT count(*) FROM game_quiz_answers a JOIN session_players p ON p.id=a.player_id WHERE a.round_id=r.id AND p.kicked_at IS NULL AND p.left_at IS NULL)
+                       >= (SELECT count(*) FROM session_players p WHERE p.session_id=s.id AND p.kicked_at IS NULL AND p.left_at IS NULL)
+                  ))
+                ))
+              )
+            )
+            """, Boolean.class, session));
+    }
 
     public record Option(int position, String text) {}
     public record PlayerScore(UUID id, String name, long balance, long change) {}
@@ -91,11 +149,10 @@ public class PlayService {
             (rs, row) -> new Adjustment(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getLong(4), rs.getLong(5), rs.getString(6), rs.getTimestamp(7).toInstant()), id);
     }
 
-    @Transactional
     public View hostView(UUID id, long owner) {
-        Session session = hostLock(id, owner);
-        if (session.status().equals("RUNNING")) settleDue(id);
-        return view(id, null);
+        Session session = hostSession(id, owner);
+        if (session.status().equals("RUNNING") && needsSettlement(id)) settleLocked(id);
+        return inRead(() -> view(id, null));
     }
 
     @Transactional
@@ -118,13 +175,59 @@ public class PlayService {
         return db.queryForObject("SELECT auto_advance_seconds, auto_advance_delay FROM game_sessions WHERE id=?", (rs, row) -> new AutoAdvance(rs.getObject(1, Integer.class), rs.getInt(2)), id);
     }
 
-    @Transactional
     public View guestView(UUID id, String token) {
-        Session session = lock(id);
+        Session session = session(id, false);
         UUID player = player(id, token);
         if (session.status().equals("CLOSED") || session.status().equals("EXPIRED")) throw new LobbyException(HttpStatus.GONE, "Игра закрыта");
-        settleDue(id);
-        return view(id, player);
+        if (session.status().equals("RUNNING") && needsSettlement(id)) settleLocked(id);
+        return inRead(() -> view(id, player));
+    }
+
+    public ImageRef hostImage(UUID id, long owner, UUID imageId) {
+        Session session = hostSession(id, owner);
+        if (session.status().equals("RUNNING") && needsSettlement(id)) settleLocked(id);
+        return inRead(() -> requireImage(id, imageId));
+    }
+
+    public ImageRef guestImage(UUID id, String token, UUID imageId) {
+        Session session = session(id, false);
+        player(id, token);
+        if (session.status().equals("CLOSED") || session.status().equals("EXPIRED")) throw new LobbyException(HttpStatus.GONE, "Игра закрыта");
+        if (session.status().equals("RUNNING") && needsSettlement(id)) settleLocked(id);
+        return inRead(() -> requireImage(id, imageId));
+    }
+
+    private ImageRef requireImage(UUID sessionId, UUID imageId) {
+        ImageRef available = currentImage(sessionId);
+        if (available == null || !available.id().equals(imageId)) throw new com.cards.commons.web.NotFoundException("Изображение недоступно");
+        return available;
+    }
+
+    /** Mirrors the image visibility rules of view() without loading scores, questions or board data. */
+    private ImageRef currentImage(UUID sessionId) {
+        Session session = session(sessionId, false);
+        if (session.status().equals("FINISHED") || session.status().equals("CLOSED") || session.status().equals("EXPIRED")) return null;
+        Round round = current(sessionId);
+        if (round == null) return null;
+        String type = stageType(round);
+        if (type.equals("JEOPARDY") && round.phase().equals("BOARD")) return null;
+        if (type.equals("AUCTION")) {
+            return db.query("""
+                SELECT l.image_id, s.event_id FROM game_rounds r
+                JOIN game_auction_rounds ar ON ar.round_id=r.id
+                JOIN event_version_auction_lots l ON l.stage_id=ar.stage_id AND l.id=ar.lot_id
+                JOIN game_sessions s ON s.id=r.session_id
+                WHERE r.id=? AND l.image_id IS NOT NULL
+                """, (rs, row) -> new ImageRef("events/" + rs.getObject(2, UUID.class), rs.getObject(1, UUID.class)), round.id()).stream().findFirst().orElse(null);
+        }
+        if (round.phase().equals("PREPARING")) return null;
+        if (round.questionId() != null) {
+            if (!round.phase().equals("RESULT")) return null;
+            return db.query("SELECT image_id, source_deck_id FROM event_version_questions WHERE id=? AND image_id IS NOT NULL AND source_deck_id IS NOT NULL",
+                (rs, row) -> new ImageRef("decks/" + rs.getString(2), rs.getObject(1, UUID.class)), round.questionId()).stream().findFirst().orElse(null);
+        }
+        return db.query("SELECT m.image_id, s.event_id FROM event_version_market_settings m JOIN game_sessions s ON s.id=? WHERE m.stage_id=? AND m.image_id IS NOT NULL",
+            (rs, row) -> new ImageRef("events/" + rs.getObject(2, UUID.class), rs.getObject(1, UUID.class)), sessionId, round.stageId()).stream().findFirst().orElse(null);
     }
 
     @Transactional
@@ -388,19 +491,18 @@ public class PlayService {
         db.update("INSERT INTO game_auction_rounds(round_id,stage_id,lot_id) VALUES (?,?,?)", round, stage, lot);
     }
 
-    @Transactional
     public AuctionState auctionHost(UUID session, long owner) {
-        Session opened = hostLock(session, owner);
-        if (opened.status().equals("RUNNING")) settleDue(session);
-        return auctionState(session, null);
+        Session opened = hostSession(session, owner);
+        if (opened.status().equals("RUNNING") && needsSettlement(session)) settleLocked(session);
+        return inRead(() -> auctionState(session, null));
     }
 
-    @Transactional
     public AuctionState auctionGuest(UUID session, String token) {
-        lockRunning(session);
+        Session opened = session(session, false);
+        if (!opened.status().equals("RUNNING")) throw conflict("Игра не идёт");
         UUID playerId = player(session, token);
-        settleDue(session);
-        return auctionState(session, playerId);
+        if (needsSettlement(session)) settleLocked(session);
+        return inRead(() -> auctionState(session, playerId));
     }
 
     @Transactional
@@ -577,15 +679,26 @@ public class PlayService {
     private UUID currentRespondent(UUID round) {
         return db.query("SELECT b.player_id FROM game_jeopardy_presses b JOIN session_players p ON p.id=b.player_id WHERE b.round_id=? AND p.left_at IS NULL AND p.kicked_at IS NULL AND NOT EXISTS (SELECT 1 FROM game_jeopardy_answers a WHERE a.round_id=b.round_id AND a.player_id=b.player_id) ORDER BY b.position LIMIT 1", (rs, row) -> rs.getObject(1, UUID.class), round).stream().findFirst().orElse(null);
     }
-    @Transactional
-    public JeopardyState jeopardyDisplay(UUID id, long owner) { Session session = hostLock(id, owner); if (session.status().equals("RUNNING")) settleDue(id); return jeopardyState(id, false, null); }
+    public JeopardyState jeopardyDisplay(UUID id, long owner) {
+        Session session = hostSession(id, owner);
+        if (session.status().equals("RUNNING") && needsSettlement(id)) settleLocked(id);
+        return inRead(() -> jeopardyState(id, false, null));
+    }
     private String questionAnswerMode(Round round) {
         return "MANUAL";
     }
-    @Transactional
-    public JeopardyState jeopardyHost(UUID id, long owner) { Session session = hostLock(id, owner); if (session.status().equals("RUNNING")) settleDue(id); return jeopardyState(id, true, null); }
-    @Transactional
-    public JeopardyState jeopardyGuest(UUID id, String token) { Session session = lock(id); UUID player = player(id, token); if (session.status().equals("CLOSED") || session.status().equals("EXPIRED")) throw conflict("Игра закрыта"); if (session.status().equals("RUNNING")) settleDue(id); return jeopardyState(id, false, player); }
+    public JeopardyState jeopardyHost(UUID id, long owner) {
+        Session session = hostSession(id, owner);
+        if (session.status().equals("RUNNING") && needsSettlement(id)) settleLocked(id);
+        return inRead(() -> jeopardyState(id, true, null));
+    }
+    public JeopardyState jeopardyGuest(UUID id, String token) {
+        Session session = session(id, false);
+        UUID player = player(id, token);
+        if (session.status().equals("CLOSED") || session.status().equals("EXPIRED")) throw conflict("Игра закрыта");
+        if (session.status().equals("RUNNING") && needsSettlement(id)) settleLocked(id);
+        return inRead(() -> jeopardyState(id, false, player));
+    }
     private JeopardyState jeopardyState(UUID id, boolean host, UUID player) {
         Round round = current(id);
         if (round == null || !stageType(round).equals("JEOPARDY")) throw conflict("Сейчас не «Своя игра»");
@@ -622,9 +735,16 @@ public class PlayService {
 
     private Session hostLock(UUID id, long owner) {
         Session session = lock(id);
-        int found = db.queryForObject("SELECT count(*)::integer FROM game_sessions s JOIN events e ON e.id=s.event_id WHERE s.id=? AND e.owner_id=?", Integer.class, id, owner);
-        if (found == 0) throw new LobbyException(HttpStatus.NOT_FOUND, "Игра не найдена");
+        if (!ownsGame(id, owner)) throw new LobbyException(HttpStatus.NOT_FOUND, "Игра не найдена");
         return session;
+    }
+    private Session hostSession(UUID id, long owner) {
+        Session session = session(id, false);
+        if (!ownsGame(id, owner)) throw new LobbyException(HttpStatus.NOT_FOUND, "Игра не найдена");
+        return session;
+    }
+    private boolean ownsGame(UUID id, long owner) {
+        return db.queryForObject("SELECT count(*)::integer FROM game_sessions s JOIN events e ON e.id=s.event_id WHERE s.id=? AND e.owner_id=?", Integer.class, id, owner) > 0;
     }
     private Session lock(UUID id) { return session(id, true); }
     private Session lockRunning(UUID id) { Session s = lock(id); if (!s.status().equals("RUNNING")) throw conflict("Игра не идёт"); return s; }

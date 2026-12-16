@@ -69,6 +69,7 @@ const clockOffset = ref(0)
 let clock: ReturnType<typeof setInterval> | undefined
 let openTimer: ReturnType<typeof setTimeout> | undefined
 let fetchingOpen = false
+let disposed = false
 let generation = 0
 const seconds = computed(() => props.game.deadline ? Math.max(0, Math.ceil((Date.parse(props.game.deadline) - now.value - clockOffset.value) / 1000)) : 0)
 const countdown = computed(() => props.game.opensAt ? Math.max(0, Math.ceil((Date.parse(props.game.opensAt) - now.value - clockOffset.value) / 1000)) : 0)
@@ -77,19 +78,23 @@ watch(() => props.game.serverNow, value => { clockOffset.value = Date.parse(valu
 const blocks = computed(() => Array.isArray(props.game.question) ? props.game.question as ContentBlock[] : [])
 watch(() => props.game.roundId, () => { selectedAnswers.value = []; generation++; error.value = ''; confirmation.value = null; confirmRoundEnd.value = false; betA.value = props.game.betA; betB.value = props.game.betB }, { immediate: true })
 async function fetchAtStart() {
-  if (fetchingOpen || props.game.phase !== 'PREPARING' || countdown.value > 0 || props.disconnected) return
-  const current = generation
+  if (fetchingOpen || disposed || props.game.phase !== 'PREPARING' || countdown.value > 0 || props.disconnected) return
+  const roundId = props.game.roundId
   fetchingOpen = true
   try {
     const result = props.host
       ? await api.request(apiEndpoints.sessions.game(props.sessionId))
       : await api.request(apiEndpoints.lobby.game(props.sessionId), { headers: { 'X-Player-Token': props.token ?? '' } })
-    if (current !== generation) return
-    error.value = ''
-    emit('updated', result)
-    if (result.phase === 'PREPARING') openTimer = setTimeout(() => { void fetchAtStart() }, 150)
+    if (disposed || props.game.roundId !== roundId) return
+    // A periodic poll can return an older PREPARING snapshot after another request already opened the question.
+    const stale = result.phase === 'PREPARING' && props.game.phase !== 'PREPARING'
+    if (!stale) {
+      error.value = ''
+      emit('updated', result)
+    }
+    if (result.phase === 'PREPARING' && !stale) openTimer = setTimeout(() => { void fetchAtStart() }, 150)
   } catch {
-    if (current === generation) { error.value = 'Не удалось получить вопрос. Повторяем подключение.'; openTimer = setTimeout(() => { void fetchAtStart() }, 1000) }
+    if (!disposed && props.game.roundId === roundId) { error.value = 'Не удалось получить вопрос. Повторяем подключение.'; openTimer = setTimeout(() => { void fetchAtStart() }, 1000) }
   } finally { fetchingOpen = false }
 }
 watch([() => props.game.phase, countdown, () => props.disconnected], () => {
@@ -105,7 +110,7 @@ onMounted(() => {
     void loadAdjustments()
   }
   clock = setInterval(() => { now.value = Date.now() }, 50) })
-onBeforeUnmount(() => { generation++; clearInterval(clock); clearTimeout(openTimer) })
+onBeforeUnmount(() => { disposed = true; generation++; clearInterval(clock); clearTimeout(openTimer) })
 async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve', option = 0, amount = 0) {
   const roundId = props.game.roundId
   if (!roundId || busy.value || props.disconnected) return
