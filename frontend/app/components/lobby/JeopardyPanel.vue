@@ -2,6 +2,7 @@
 import BlocksView from '~/components/content/BlocksView.vue'
 import MediaImage from '~/components/content/MediaImage.vue'
 import { boardRows as makeBoardRows, boardQuestion } from '~/utils/content/jeopardy-board.mjs'
+import StatusBadge from '~/components/ui/StatusBadge.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type GameView, type JeopardyView } from '~/utils/apiEndpoints'
 import type { ContentBlock } from '~/types/content/card'
@@ -104,49 +105,81 @@ async function judge() {
 </script>
 
 <template>
-  <section class="rounded-control bg-surface p-5" aria-label="Своя игра">
-    <h2 class="text-xl font-semibold">{{ game.stageTitle }} · Своя игра</h2>
-    <p v-if="error" role="alert" class="mt-2 text-danger">{{ error }}</p>
-    <p v-if="!state" role="status" class="mt-3 text-muted">Загружаем поле…</p>
+  <section class="retro-panel" aria-label="Своя игра">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 class="heading-display text-xl">{{ game.stageTitle }} · Своя игра</h2>
+      <StatusBadge tone="terracotta">{{ state?.phase === 'BOARD' ? 'Поле' : state?.phase === 'RESULT' ? 'Итог вопроса' : state?.phase === 'PREPARING' ? 'Отсчёт' : 'Вопрос' }}</StatusBadge>
+    </div>
+    <p v-if="error" role="alert" class="mt-3 break-words rounded-control border-2 border-danger/40 bg-red-50 px-3 py-2 text-sm font-semibold text-danger">{{ error }}</p>
+    <p v-if="!state" class="mt-3 flex items-center gap-2 text-muted" role="status"><span class="skeleton h-4 w-4 !rounded-full" /> Загружаем поле…</p>
     <template v-else>
-      <div v-if="state.phase === 'BOARD'" class="mt-3 space-y-3">
-        <p>{{ host ? 'Выберите вопрос.' : 'Ведущий выбирает вопрос.' }}</p>
-        <div class="overflow-x-auto" tabindex="0" aria-label="Игровое поле. Прокрутите для просмотра всех категорий">
-          <div class="grid min-w-max gap-2 pb-2" :style="{ gridTemplateColumns: `5rem repeat(${state.categories.length}, minmax(9rem, 11rem))` }">
-            <div class="flex h-20 items-center justify-center text-sm text-muted">Баллы</div>
-            <h3 v-for="category in state.categories" :key="category.id" class="flex h-20 items-center justify-center overflow-y-auto break-words bg-raised p-3 text-center font-semibold">{{ category.title }}</h3>
+      <div v-if="state.phase === 'BOARD'" class="mt-4 space-y-3">
+        <p class="text-sm font-semibold text-muted">{{ host ? 'Выберите вопрос на поле.' : 'Ведущий выбирает вопрос.' }}</p>
+        <div class="overflow-x-auto rounded-control border-2 border-divider bg-surface p-3" tabindex="0" aria-label="Игровое поле. Прокрутите для просмотра всех категорий">
+          <div class="grid min-w-max gap-2 pb-1" :style="{ gridTemplateColumns: `5rem repeat(${state.categories.length}, minmax(9rem, 11rem))` }">
+            <div class="flex h-20 items-center justify-center font-display text-sm text-muted">Баллы</div>
+            <h3 v-for="category in state.categories" :key="category.id" class="flex h-20 items-center justify-center overflow-y-auto break-words rounded-control border-2 border-navy-700 bg-navy-600 p-3 text-center font-display text-base font-normal text-peach-100">{{ category.title }}</h3>
             <template v-for="row in boardRows" :key="`${row.points}-${row.index}`">
-              <span class="flex min-h-14 items-center justify-center border border-divider px-2 font-semibold">{{ row.points }}</span>
+              <span class="flex min-h-14 items-center justify-center px-2 font-display text-base font-bold text-brand-primary">{{ row.points }}</span>
               <template v-for="category in state.categories" :key="category.id">
-                <button v-if="boardQuestion(category, row)" type="button" class="min-h-14 rounded-control border border-divider bg-canvas px-3 py-2 text-center text-lg font-semibold text-link focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50" :disabled="!host || boardQuestion(category, row)!.played || busy || disconnected" :aria-label="`${category.title}, ${row.points} баллов${boardQuestion(category, row)!.played ? ', сыграно' : ''}`" @click="select(boardQuestion(category, row)!.id)">{{ boardQuestion(category, row)!.played ? '✓ Сыграно' : '?' }}</button>
-                <span v-else class="min-h-14" aria-label="Вопрос отсутствует" />
+                <button
+                  v-if="boardQuestion(category, row)"
+                  type="button"
+                  class="min-h-14 rounded-control border-2 border-divider bg-peach-100 px-3 py-2 text-center font-display text-lg text-navy-700 shadow-retro-sm transition-all duration-150 hover:-translate-y-0.5 hover:border-brand-primary hover:bg-orange-100 hover:shadow-retro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:shadow-retro-sm"
+                  :disabled="!host || boardQuestion(category, row)!.played || busy || disconnected"
+                  :aria-label="`${category.title}, ${row.points} баллов${boardQuestion(category, row)!.played ? ', сыграно' : ''}`"
+                  @click="select(boardQuestion(category, row)!.id)"
+                >{{ boardQuestion(category, row)!.played ? '✓ Сыграно' : '?' }}</button>
+                <span v-else class="min-h-14 rounded-control border-2 border-dashed border-divider" aria-label="Вопрос отсутствует" />
               </template>
             </template>
           </div>
         </div>
       </div>
       <template v-else>
-        <BlocksView v-if="matchingGame && Array.isArray(game.question)" :blocks="game.question as ContentBlock[]" emphasis class="mt-3" />
-        <p v-if="!host && state.respondentId && state.phase !== 'RESULT'" class="mt-3 text-muted">Игрок отвечает устно. Ведущий оценит ответ.</p>
-        <p v-if="!matchingGame" class="mt-3 text-muted" role="status">Обновляем вопрос…</p>
+        <div class="mt-4 rounded-control border-2 border-divider bg-raised p-4">
+          <BlocksView v-if="matchingGame && Array.isArray(game.question)" :blocks="game.question as ContentBlock[]" emphasis />
+          <p v-if="!matchingGame" class="text-muted" role="status">Обновляем вопрос…</p>
+          <MediaImage v-if="matchingGame && state.phase === 'RESULT' && game.image" class="mt-3" :path="host ? `/api/sessions/${sessionId}/game/images/${game.image.id}` : `/api/lobby/${sessionId}/game/images/${game.image.id}`" :player-token="host ? undefined : token" alt="Изображение ответа" />
+        </div>
+        <p v-if="!host && state.respondentId && state.phase !== 'RESULT'" class="mt-3 text-sm font-semibold text-muted">Игрок отвечает устно. Ведущий оценит ответ.</p>
+        <p v-if="game.phase === 'PREPARING' && matchingGame && opensIn > 0" class="mt-3 text-sm font-semibold text-teal-700" role="timer">Приготовьтесь: вопрос откроется примерно через {{ opensIn }} сек.</p>
+        <p v-if="game.phase === 'OPEN' && matchingGame" class="mt-3 text-sm font-semibold text-teal-700" role="timer">До закрытия готовности примерно {{ closesIn }} сек.</p>
+        <p v-if="state.respondentName" class="mt-3 text-lg font-bold" role="status">Отвечает: {{ state.respondentName }}</p>
+        <p v-if="readyPosition !== null" class="mt-3 rounded-control border-2 border-sage-400 bg-sage-50 px-3 py-2 text-sm font-bold text-sage-800" role="status">✓ Готовность принята. Ваша позиция: {{ readyPosition }}.</p>
+        <button v-if="!host && state.phase === 'OPEN' && readyPosition === null" type="button" class="btn-primary mt-4 !min-h-14 !px-8 !text-lg" :disabled="busy || disconnected" @click="ready">Готов!</button>
+
         <div v-if="host && state.phase === 'OPEN'" class="mt-3">
-          <button v-if="!confirmClose" type="button" class="min-h-11 text-link underline" :disabled="busy || disconnected" @click="confirmClose = true">Закрыть приём готовности</button>
-          <div v-else class="rounded-control border border-divider p-3" role="group" aria-label="Подтверждение закрытия приёма"><p>Закрыть приём готовности? Игроки больше не смогут нажать «Готов» для этого вопроса.</p><button type="button" class="mr-3 min-h-11 underline" :disabled="busy || disconnected" @click="closeRound">Закрыть приём</button><button type="button" class="min-h-11 underline" :disabled="busy" @click="confirmClose = false">Отмена</button></div>
+          <button v-if="!confirmClose" type="button" class="btn-danger" :disabled="busy || disconnected" @click="confirmClose = true">Закрыть приём готовности</button>
+          <div v-else class="rounded-control border-2 border-danger/40 bg-red-50 p-4" role="group" aria-label="Подтверждение закрытия приёма">
+            <p class="text-sm font-semibold">Закрыть приём готовности? Игроки больше не смогут нажать «Готов» для этого вопроса.</p>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <button type="button" class="btn-danger-solid" :disabled="busy || disconnected" @click="closeRound">{{ busy ? 'Закрываем…' : 'Закрыть приём' }}</button>
+              <button type="button" class="btn-ghost" :disabled="busy" @click="confirmClose = false">Отмена</button>
+            </div>
+          </div>
         </div>
-        <p v-if="game.phase === 'PREPARING' && matchingGame && opensIn > 0" class="mt-3 text-muted" role="timer">Приготовьтесь: вопрос откроется примерно через {{ opensIn }} сек.</p>
-        <p v-if="game.phase === 'OPEN' && matchingGame" class="mt-3 text-muted" role="timer">До закрытия готовности примерно {{ closesIn }} сек.</p>
-        <p v-if="state.respondentName" class="mt-3" role="status">Отвечает: {{ state.respondentName }}</p>
-        <p v-if="readyPosition !== null" class="mt-3" role="status">Готовность принята. Позиция: {{ readyPosition }}.</p>
-        <button v-if="!host && state.phase === 'OPEN' && readyPosition === null" type="button" class="mt-3 min-h-11 rounded-control bg-brand-primary px-4 disabled:opacity-50" :disabled="busy || disconnected" @click="ready">Готов</button>
+
         <div v-if="host && ((state.respondentId && state.answerMode === 'MANUAL') || (!state.respondentId && state.phase === 'AWAIT_RESULT')) && state.phase !== 'RESULT'" class="mt-3">
-          <p>{{ state.respondentId ? 'Оцените ответ участника.' : 'Никто не нажал «Готов». Завершите вопрос.' }}</p>
-          <button v-if="state.respondentId" type="button" class="mr-3 min-h-11 text-link underline" :disabled="busy || disconnected" @click="confirmation = true">Ответ верный</button><button type="button" class="min-h-11 text-danger underline" :disabled="busy || disconnected" @click="confirmation = false">{{ state.respondentId ? 'Ответ неверный' : 'Завершить вопрос' }}</button>
-          <div v-if="confirmation !== null" class="rounded-control border border-divider p-3"><p>{{ state.respondentId ? `Зафиксировать оценку «${confirmation ? 'верно' : 'неверно'}»? Баллы будут изменены.` : 'Завершить вопрос без ответившего? Баллы не изменятся.' }}</p><button type="button" class="mr-3 min-h-11 underline" :disabled="busy || disconnected" @click="judge">Подтвердить</button><button type="button" class="min-h-11 underline" @click="confirmation = null">Отмена</button></div>
+          <p class="text-sm font-semibold">{{ state.respondentId ? 'Оцените ответ участника.' : 'Никто не нажал «Готов». Завершите вопрос.' }}</p>
+          <div class="mt-2 flex flex-wrap gap-2">
+            <button v-if="state.respondentId" type="button" class="btn-primary" :disabled="busy || disconnected" @click="confirmation = true">Ответ верный</button>
+            <button type="button" class="btn-danger" :disabled="busy || disconnected" @click="confirmation = false">{{ state.respondentId ? 'Ответ неверный' : 'Завершить вопрос' }}</button>
+          </div>
+          <div v-if="confirmation !== null" class="mt-3 rounded-control border-2 border-divider bg-surface p-4">
+            <p class="text-sm font-semibold">{{ state.respondentId ? `Зафиксировать оценку «${confirmation ? 'верно' : 'неверно'}»? Баллы будут изменены.` : 'Завершить вопрос без ответившего? Баллы не изменятся.' }}</p>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <button type="button" class="btn-primary" :disabled="busy || disconnected" @click="judge">{{ busy ? 'Сохраняем…' : 'Подтвердить' }}</button>
+              <button type="button" class="btn-ghost" :disabled="busy" @click="confirmation = null">Отмена</button>
+            </div>
+          </div>
         </div>
-        <p v-if="state.phase === 'RESULT'" class="mt-3" role="status">{{ !state.respondentId ? 'Никто не ответил' : state.correct === null ? 'Вопрос завершён' : state.correct ? '✓ Ответ верный' : '✕ Ответ неверный' }}</p>
-        <MediaImage v-if="matchingGame && state.phase === 'RESULT' && game.image" :path="host ? `/api/sessions/${sessionId}/game/images/${game.image.id}` : `/api/lobby/${sessionId}/game/images/${game.image.id}`" :player-token="host ? undefined : token" alt="Изображение ответа" />
-        <button v-if="host && state.phase === 'RESULT'" type="button" class="mt-4 min-h-11 rounded-control bg-brand-primary px-4 disabled:opacity-50" :disabled="busy || disconnected" @click="next">Далее</button>
-        <BlocksView v-if="(host || state.phase === 'RESULT') && Array.isArray(state.answer)" :blocks="state.answer as ContentBlock[]" class="mt-3" />
+
+        <p v-if="state.phase === 'RESULT'" class="mt-3 rounded-control border-2 px-4 py-3 text-lg font-bold" :class="state.correct === false ? 'border-danger/40 bg-red-50 text-danger' : 'border-sage-400 bg-sage-50 text-sage-800'" role="status">{{ !state.respondentId ? 'Никто не ответил' : state.correct === null ? 'Вопрос завершён' : state.correct ? '✓ Ответ верный' : '✕ Ответ неверный' }}</p>
+        <div v-if="host && state.phase === 'RESULT'" class="mt-4">
+          <button type="button" class="btn-primary" :disabled="busy || disconnected" @click="next">Далее</button>
+        </div>
+        <BlocksView v-if="(host || state.phase === 'RESULT') && Array.isArray(state.answer)" :blocks="state.answer as ContentBlock[]" class="mt-3 rounded-control border-2 border-divider bg-surface p-4" />
       </template>
     </template>
   </section>

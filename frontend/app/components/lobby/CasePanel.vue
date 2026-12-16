@@ -74,19 +74,19 @@ onBeforeUnmount(() => { stopped = true; generation++; clearTimeout(timer); clear
 </script>
 
 <template>
-  <section class="rounded-control bg-surface p-5" aria-label="Кейс">
-    <h2 class="break-words text-xl font-semibold">{{ state?.stageTitle || 'Кейс' }}</h2>
-    <p v-if="error" role="alert" class="mt-2 text-danger">{{ error }}</p>
+  <section class="retro-panel" aria-label="Кейс">
+    <h2 class="heading-display break-words text-xl">{{ state?.stageTitle || 'Кейс' }}</h2>
+    <p v-if="error" role="alert" class="mt-3 rounded-control border-2 border-danger/40 bg-red-50 px-3 py-2 text-sm font-semibold text-danger">{{ error }}</p>
     <p v-if="!state" class="mt-3 text-muted" role="status">Загружаем кейс…</p>
     <template v-else>
-      <p v-if="disconnected" class="mt-2 text-warning" role="status">Связь потеряна. Данные могут устареть.</p>
+      <p v-if="disconnected" class="mt-3 rounded-control border-2 border-orange-300 bg-orange-50 px-3 py-2 text-sm font-semibold text-orange-800" role="status">Связь потеряна. Данные могут устареть.</p>
       <template v-if="state.phase !== 'RESULT'">
         <CaseBox state="idle" class="mt-2" />
         <p v-if="state.launchMode === 'HOST'" class="mt-3 text-lg" role="status">{{ host ? 'Игроки готовы. Запустите кейс, когда будете готовы.' : 'Ведущий запускает кейс…' }}</p>
         <p v-else class="mt-3 text-lg" role="status">{{ countdown > 0 ? `Кейс запустится через ${countdown} сек.` : 'Запускаем кейс…' }}</p>
         <div v-if="host && !display && state.launchMode === 'HOST'" class="mt-3">
           <UButton v-if="!confirmSpin" :disabled="busy || disconnected" @click="confirmSpin = true">Запустить кейс</UButton>
-          <div v-else class="rounded-control border border-divider p-3" role="group" aria-label="Подтверждение запуска кейса">
+          <div v-else class="rounded-control border-2 border-divider bg-raised p-4" role="group" aria-label="Подтверждение запуска кейса">
             <p>Запустить кейс? Каждый игрок получит свой случайный сектор, баллы изменятся без возможности отмены.</p>
             <UButton class="mt-2" :disabled="busy || disconnected" @click="spin">{{ busy ? 'Запускаем…' : 'Запустить' }}</UButton>
             <UButton class="mt-2" variant="ghost" :disabled="busy" @click="confirmSpin = false">Отмена</UButton>
@@ -112,7 +112,7 @@ onBeforeUnmount(() => { stopped = true; generation++; clearTimeout(timer); clear
           <template v-if="host || display">
             <p v-if="!state.results.length" class="mt-3 text-muted">Нет результатов: в раунде не было активных игроков.</p>
             <ul v-else class="mt-4 space-y-2">
-              <li v-for="result in state.results" :key="result.playerId" class="rounded-control bg-raised p-3">
+              <li v-for="result in state.results" :key="result.playerId" class="rounded-control border-2 border-divider bg-raised p-3">
                 <p class="break-words font-semibold">{{ result.playerName }} — {{ result.sectorTitle }}</p>
                 <p class="mt-1">Эффект: {{ resultEffect(result) }}</p>
                 <p class="mt-1">Изменение: <span class="tabular-nums">{{ signed(result.change) }} баллов</span><span v-if="result.change !== result.baseAmount" class="text-muted"> (с учётом модификатора)</span> · баланс {{ result.balance }}</p>

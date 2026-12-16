@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import LobbyPlayers from '~/components/lobby/LobbyPlayers.vue'
 import GamePanel from '~/components/lobby/GamePanel.vue'
+import BrandLogo from '~/components/brand/BrandLogo.vue'
+import InlineAlert from '~/components/ui/InlineAlert.vue'
+import AppIcon from '~/components/base/AppIcon.vue'
 import { useApi } from '~/composables/api/useApi'
 import useAppAuth from '~/composables/auth/useAppAuth'
 import { apiEndpoints } from '~/utils/apiEndpoints'
@@ -215,26 +218,89 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
 </script>
 
 <template>
-  <main class="min-h-dvh bg-canvas px-4 py-8 font-sans text-content">
-    <div class="mx-auto max-w-xl">
-      <h1 class="text-3xl font-semibold">{{ session ? 'Лобби игрока' : 'Вход в игру' }}</h1>
-      <p v-if="error" class="mt-4 text-danger" role="alert">{{ error }}</p>
+  <main class="relative min-h-dvh overflow-hidden bg-canvas px-4 py-6 font-sans text-content sm:py-10">
+    <!-- Декоративные ретро-карточки на фоне -->
+    <span class="pointer-events-none absolute -left-8 top-16 hidden h-28 w-20 sm:block -rotate-12 rounded-2xl border-4 border-terracotta-300 bg-surface shadow-retro" aria-hidden="true" />
+    <span class="pointer-events-none absolute -right-6 top-40 hidden h-32 w-24 sm:block rotate-12 rounded-2xl border-4 border-teal-300 bg-surface shadow-retro" aria-hidden="true" />
+    <span class="pointer-events-none absolute bottom-10 left-1/2 hidden h-24 w-20 sm:block -rotate-6 rounded-2xl border-4 border-orange-300 bg-surface shadow-retro opacity-70" aria-hidden="true" />
+
+    <div class="relative mx-auto flex min-h-[calc(100dvh-3rem)] w-full max-w-xl flex-col">
+      <div class="flex justify-center"><BrandLogo to="/join" /></div>
+
       <template v-if="session">
-        <p v-if="session.status !== 'RUNNING' && session.status !== 'FINISHED'" class="my-5 text-muted" role="status">{{ session.status === 'CLOSED' ? 'Лобби закрыто.' : session.status === 'KICKED' ? 'Вы удалены из лобби.' : session.status ? 'Ожидайте ведущего.' : 'Восстанавливаем подключение…' }}</p>
-        <LobbyPlayers v-if="session.status === 'LOBBY'" :players="session.players" />
-        <GamePanel v-if="game && (session.status === 'RUNNING' || session.status === 'FINISHED')" :session-id="session.id" :game="game" :token="token" :disconnected="!!error" @updated="updateGame" />
-        <button type="button" class="mt-4 min-h-11 text-link underline disabled:opacity-50" :disabled="pending" @click="returnToJoin">{{ pending ? 'Выходим…' : expired ? 'Вернуться ко входу' : 'Выйти из лобби' }}</button>
+        <div class="mt-6 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p class="eyebrow">67 Cards · игра</p>
+            <h1 class="heading-display mt-1 text-3xl sm:text-4xl">Лобби игрока</h1>
+          </div>
+          <button type="button" class="btn-ghost" :disabled="pending" @click="returnToJoin">
+            <AppIcon name="arrow-left" :size="15" /> {{ pending ? 'Выходим…' : expired ? 'Вернуться ко входу' : 'Выйти из лобби' }}
+          </button>
+        </div>
+
+        <InlineAlert v-if="error" tone="error" class="mt-4">{{ error }}</InlineAlert>
+
+        <div v-if="session.status !== 'RUNNING' && session.status !== 'FINISHED'" class="mt-4">
+          <InlineAlert :tone="session.status === 'CLOSED' || session.status === 'KICKED' ? 'warning' : 'info'">
+            {{ session.status === 'CLOSED' ? 'Лобби закрыто ведущим.' : session.status === 'KICKED' ? 'Ведущий удалил вас из лобби.' : session.status ? 'Ожидайте начала игры — ведущий скоро запустит её.' : 'Восстанавливаем подключение…' }}
+          </InlineAlert>
+        </div>
+
+        <div class="mt-4 space-y-4">
+          <LobbyPlayers v-if="session.status === 'LOBBY'" :players="session.players" />
+          <GamePanel v-if="game && (session.status === 'RUNNING' || session.status === 'FINISHED')" :session-id="session.id" :game="game" :token="token" :disconnected="!!error" @updated="updateGame" />
+        </div>
       </template>
-      <form v-else class="mt-6 space-y-4 rounded-control bg-surface p-5" @submit.prevent="join">
-        <label class="block">Код игры<input v-model="code" inputmode="numeric" autocomplete="off" maxlength="6" :disabled="pending || !!attempt" class="mt-2 block min-h-11 w-full rounded-control border border-divider bg-canvas px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"></label>
-        <p v-if="signedIn" class="text-muted">Вы войдёте как {{ auth.user.value?.username }}.</p>
-        <p v-else-if="!identityReady" class="text-muted" role="status">Проверяем профиль…</p>
-        <label v-else class="block">Ваше имя<input v-model="name" autocomplete="nickname" maxlength="80" :disabled="pending || !!attempt" class="mt-2 block min-h-11 w-full rounded-control border border-divider bg-canvas px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"></label>
-        <p v-if="attempt" class="text-sm text-muted">Данные входа сохранены. Перед изменением мы проверим, не был ли вход уже принят.</p>
-        <button v-if="!identityReady" type="button" class="min-h-11 text-link underline" @click="initializeIdentity">Повторить проверку профиля</button>
-        <button type="submit" :disabled="pending || !identityReady" class="min-h-11 rounded-control bg-brand-primary px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50">{{ pending ? 'Подключаем…' : attempt ? 'Повторить вход' : 'Войти в игру' }}</button>
-        <button v-if="attempt" type="button" :disabled="pending" class="ml-3 min-h-11 text-link underline" @click="resetAttempt">Изменить данные</button>
-      </form>
+
+      <template v-else>
+        <div class="mt-6 text-center">
+          <p class="eyebrow">Вход по коду</p>
+          <h1 class="heading-display mt-1 text-4xl sm:text-5xl">Вход в игру</h1>
+          <p class="mx-auto mt-3 max-w-sm text-[15px] leading-6 text-muted">Введите шестизначный код с экрана ведущего — или откройте ссылку из QR-кода.</p>
+        </div>
+
+        <form class="retro-panel mt-6 space-y-5 !shadow-retro-lg" @submit.prevent="join">
+          <InlineAlert v-if="error" tone="error">{{ error }}</InlineAlert>
+
+          <label class="block">
+            <span class="text-sm font-bold">Код игры</span>
+            <input
+              v-model="code"
+              inputmode="numeric"
+              autocomplete="off"
+              maxlength="6"
+              placeholder="000000"
+              :disabled="pending || !!attempt"
+              class="retro-field mt-1.5 text-center font-display text-[32px] tracking-[0.28em] placeholder:text-muted/50 sm:text-[38px]"
+              aria-describedby="join-code-hint"
+            >
+            <span id="join-code-hint" class="mt-1.5 block text-xs text-muted">Шесть цифр, например 482 913</span>
+          </label>
+
+          <div v-if="signedIn" class="flex items-center gap-3 rounded-control border-2 border-sage-300 bg-sage-50 px-4 py-3 text-sm font-semibold text-sage-800">
+            <span class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-navy-600 text-xs font-bold text-peach-100" aria-hidden="true">{{ (auth.user.value?.username ?? '?').slice(0, 2).toUpperCase() }}</span>
+            <span>Вы войдёте как <strong class="break-words">{{ auth.user.value?.username }}</strong></span>
+          </div>
+          <p v-else-if="!identityReady" class="flex items-center gap-2 text-sm text-muted" role="status"><span class="skeleton h-4 w-4 !rounded-full" /> Проверяем профиль…</p>
+          <label v-else class="block">
+            <span class="text-sm font-bold">Ваше имя</span>
+            <input v-model="name" autocomplete="nickname" maxlength="80" placeholder="Как вас объявить" :disabled="pending || !!attempt" class="retro-field mt-1.5">
+            <span class="mt-1.5 block text-xs text-muted">Имя увидят ведущий и остальные игроки. Можно войти под своим именем или гостем.</span>
+          </label>
+
+          <div v-if="attempt" class="rounded-control border-2 border-orange-300 bg-orange-50 px-4 py-3 text-sm leading-5 text-orange-800" role="status">
+            Данные входа сохранены. Перед изменением мы проверим, не был ли вход уже принят.
+          </div>
+
+          <div class="flex flex-col gap-2">
+            <button v-if="!identityReady" type="button" class="link self-start text-sm" @click="initializeIdentity">Повторить проверку профиля</button>
+            <button type="submit" :disabled="pending || !identityReady" class="btn-primary w-full !min-h-12 !text-base">
+              <AppIcon name="play" :size="16" /> {{ pending ? 'Подключаем…' : attempt ? 'Повторить вход' : 'Войти в игру' }}
+            </button>
+            <button v-if="attempt" type="button" :disabled="pending" class="btn-ghost" @click="resetAttempt">Изменить данные</button>
+          </div>
+        </form>
+      </template>
     </div>
   </main>
 </template>

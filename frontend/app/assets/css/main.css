@@ -5,43 +5,53 @@
 @tailwind utilities;
 
 /*
-  Токены дизайна из 01_Design.figcraft (коллекция «Dashboard · Dark Neon Editorial»).
-  Имена CSS-переменных — семантические, значения берутся из макета, а не придумываются.
+  Светлая ретро-тема 67 Cards.
+  Сырые цвета палитры — в :root, семантические токены используются утилитами Tailwind
+  (bg-surface, text-content, border-divider, bg-brand-primary и т.д.).
 */
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 
-  /* Поверхности и фон */
-  --color-canvas: #0a0712;   /* фон страницы */
-  --color-surface: #151020;  /* карточки, шапка */
-  --color-raised: #211832;   /* приподнятые контролы, меню */
+  /* Ретро-палитра */
+  --terracotta: #D95F3E;
+  --orange: #F29849;
+  --peach: #FCD6A6;
+  --sage: #7BAAA3;
+  --teal: #338E9B;
+  --navy: #1C4D71;
+
+  /* Фон и поверхности */
+  --color-canvas: #FBF1E2;
+  --color-surface: #FFF9F0;
+  --color-raised: #F6E2C4;
 
   /* Границы */
-  --color-divider: #3a2c52;
+  --color-divider: #DFC29C;
   --color-card-divider: color-mix(in srgb, var(--color-divider) 85%, transparent);
 
   /* Текст */
-  --color-text: #f8f5ff;
-  --color-muted: #a79db7;
-  --color-link: #d1bbff;
+  --color-text: #163A56;
+  --color-muted: #58696F;
+  --color-link: #1F6E7C;
 
-  /* Акценты */
-  --color-primary: #7c3aed;        /* основное действие */
-  --color-primary-hover: #8848f7;  /* наведение на primary */
-  --color-blue: #3b82f6;           /* live, avatar */
-  --color-magenta: #f43f7f;        /* редкий эмоциональный акцент */
+  /* Акценты и действия (производные от палитры, прошедшие проверку контраста) */
+  --color-primary: #B94B30;
+  --color-primary-hover: #A03E26;
+  --color-accent: #D95F3E;
+  --color-secondary: #338E9B;
+  --color-blue: #1C4D71;
+  --color-magenta: #B94B30;
 
   /* Состояния */
-  --color-focus: #c7acff;          /* focus-visible */
-  --color-danger: #ff5c75;         /* ошибка, опасное действие */
-  --color-warning: #ffc857;        /* предупреждение */
+  --color-focus: #1F6E7C;
+  --color-danger: #B3261E;
+  --color-warning: #A65E10;
 
-  /* Радиусы: панели 0, контролы 2 px (из Radius/Card и Radius/Control) */
-  --radius-control: 2px;
+  --radius-control: 0.75rem;
 }
 
-/* Одинаковый разделитель вопроса и ответа при редактировании и просмотре. */
+/* Разделитель карточек в редакторе (совместимость с Tiptap-рендером). */
 .tiptap hr,
 .tiptap-render hr,
 .card-side-divider {
@@ -51,10 +61,130 @@
 }
 
 @layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+  }
+
   body {
     background-color: var(--color-canvas);
+    /* Деликатный «бумажный» паттерн: точки и тёплое пятно сверху. */
+    background-image:
+      radial-gradient(circle at 12% -10%, rgba(252, 214, 166, 0.55), transparent 45%),
+      radial-gradient(circle at 92% 4%, rgba(123, 170, 163, 0.22), transparent 38%),
+      radial-gradient(rgba(28, 77, 113, 0.11) 1px, transparent 1px);
+    background-size: auto, auto, 22px 22px;
+    background-attachment: fixed;
     color: var(--color-text);
-    font-family: 'Onest', sans-serif;
+    font-family: 'Golos Text', 'Onest', sans-serif;
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: var(--peach);
+    color: var(--color-text);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+    }
+  }
+}
+
+@layer components {
+  /* Типографика */
+  .heading-display {
+    @apply font-display tracking-tight text-content;
+  }
+
+  .eyebrow {
+    @apply text-xs font-bold uppercase tracking-[0.18em] text-muted;
+  }
+
+  /* Поверхности */
+  .retro-card {
+    @apply rounded-card border border-divider bg-surface shadow-retro;
+  }
+
+  .retro-card-hover {
+    @apply rounded-card border border-divider bg-surface shadow-retro transition-all duration-200 hover:-translate-y-1 hover:border-brand-primary hover:shadow-retro-hover;
+  }
+
+  .retro-panel {
+    @apply rounded-card border-2 border-divider bg-surface p-5 shadow-retro sm:p-6;
+  }
+
+  /* Кнопки: единые hover/focus/active-состояния с «импактным» подъёмом и жёсткой тенью. */
+  .btn {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-control px-4 py-2.5 text-sm font-semibold leading-5 transition-all duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-control bg-brand-primary px-4 py-2.5 text-sm font-semibold leading-5 text-white shadow-retro-sm transition-all duration-150 hover:-translate-y-0.5 hover:bg-brand-primary-hover hover:shadow-retro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:translate-y-0 active:shadow-none disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-secondary {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-control border-2 border-navy-600 bg-surface px-4 py-2.5 text-sm font-semibold leading-5 text-navy-700 shadow-retro-sm transition-all duration-150 hover:-translate-y-0.5 hover:bg-peach-100 hover:shadow-retro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:translate-y-0 active:shadow-none disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-ghost {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-control px-3 py-2 text-sm font-semibold leading-5 text-content transition-colors duration-150 hover:bg-raised focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:bg-peach-200/70 disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-danger {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-control border-2 border-danger bg-surface px-4 py-2.5 text-sm font-semibold leading-5 text-danger shadow-retro-sm transition-all duration-150 hover:-translate-y-0.5 hover:bg-danger hover:text-white hover:shadow-retro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:translate-y-0 active:shadow-none disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-danger-solid {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-control bg-danger px-4 py-2.5 text-sm font-semibold leading-5 text-white shadow-retro-sm transition-all duration-150 hover:-translate-y-0.5 hover:brightness-110 hover:shadow-retro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:translate-y-0 active:shadow-none disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .icon-btn {
+    @apply inline-grid h-11 w-11 shrink-0 place-items-center rounded-control border border-transparent text-muted transition-all duration-150 hover:border-divider hover:bg-raised hover:text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:scale-95 disabled:pointer-events-none disabled:opacity-40;
+  }
+
+  /* Поля ввода (нативные и обёртки) */
+  .retro-field {
+    @apply min-h-11 w-full rounded-control border-2 border-divider bg-surface px-3.5 py-2.5 text-[15px] leading-5 text-content placeholder:text-muted transition-colors duration-150 hover:border-navy-300 focus-visible:border-teal-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/35 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  /* Бейджи/пилюли */
+  .badge {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-divider bg-surface px-2.5 py-1 text-xs font-bold leading-4 text-content;
+  }
+
+  .badge-terracotta { @apply border-terracotta-200 bg-terracotta-50 text-terracotta-700; }
+  .badge-teal { @apply border-teal-200 bg-teal-50 text-teal-700; }
+  .badge-sage { @apply border-sage-200 bg-sage-50 text-sage-800; }
+  .badge-orange { @apply border-orange-200 bg-orange-50 text-orange-800; }
+  .badge-navy { @apply border-navy-200 bg-navy-50 text-navy-700; }
+
+  /* Ссылки */
+  .link {
+    @apply font-semibold text-link underline decoration-2 underline-offset-4 transition-colors hover:text-teal-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus;
+  }
+
+  /* Пунктирная заглушка / пустое состояние */
+  .empty-state {
+    @apply flex flex-col items-center justify-center gap-3 rounded-card border-2 border-dashed border-divider bg-surface px-6 py-10 text-center;
+  }
+
+  /* Скелетон */
+  .skeleton {
+    @apply rounded-control bg-[linear-gradient(90deg,var(--color-raised)_25%,var(--color-surface)_50%,var(--color-raised)_75%)] bg-[length:200%_100%] motion-safe:animate-shimmer;
   }
 }

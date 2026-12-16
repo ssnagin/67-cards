@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import MediaImage from '~/components/content/MediaImage.vue'
+import StatusBadge from '~/components/ui/StatusBadge.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type AuctionView } from '~/utils/apiEndpoints'
 
@@ -188,73 +189,86 @@ async function close() {
 </script>
 
 <template>
-  <section class="rounded-control bg-surface p-5" aria-label="Аукцион">
-    <h2 class="text-xl font-semibold">Аукцион</h2>
-    <p v-if="error" role="alert" class="mt-3 break-words text-danger">{{ error }}</p>
-    <p v-if="notice" role="status" class="mt-3">{{ notice }}</p>
-    <p v-if="!auction" role="status">Загружаем лот…</p>
+  <section class="retro-panel" aria-label="Аукцион">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 class="heading-display text-xl">Аукцион</h2>
+      <StatusBadge tone="navy">{{ auction?.phase === 'RESULT' ? 'Итог лота' : auction?.phase === 'PREPARING' ? 'Отсчёт' : 'Торги' }}</StatusBadge>
+    </div>
+    <p v-if="error" role="alert" class="mt-3 break-words rounded-control border-2 border-danger/40 bg-red-50 px-3 py-2 text-sm font-semibold text-danger">{{ error }}</p>
+    <p v-if="notice" role="status" class="mt-3 text-sm font-semibold text-teal-700">{{ notice }}</p>
+    <p v-if="!auction" class="mt-3 flex items-center gap-2 text-muted" role="status"><span class="skeleton h-4 w-4 !rounded-full" /> Загружаем лот…</p>
     <template v-else>
-      <h3 class="mt-3 break-words text-lg font-semibold">{{ auction.lot.title || 'Лот без названия' }}</h3>
-      <p v-if="auction.lot.description" class="mt-2 whitespace-pre-wrap break-words">{{ auction.lot.description }}</p>
-      <p class="mt-2 break-words"><span class="text-muted">Награда или эффект:</span> {{ auction.lot.reward || 'не указаны' }}</p>
-      <MediaImage v-if="auction.lot.imageId" :path="host ? `/api/sessions/${sessionId}/game/images/${auction.lot.imageId}` : `/api/lobby/${sessionId}/game/images/${auction.lot.imageId}`" :player-token="host ? undefined : token" alt="Изображение лота" />
+      <div class="mt-4 rounded-control border-2 border-divider bg-raised p-4">
+        <StatusBadge tone="orange">Лот</StatusBadge>
+        <h3 class="heading-display mt-2 break-words text-lg">{{ auction.lot.title || 'Лот без названия' }}</h3>
+        <p v-if="auction.lot.description" class="mt-2 whitespace-pre-wrap break-words text-sm leading-6">{{ auction.lot.description }}</p>
+        <p class="mt-2 break-words text-sm"><span class="text-muted">Награда или эффект:</span> {{ auction.lot.reward || 'не указаны' }}</p>
+        <MediaImage v-if="auction.lot.imageId" class="mt-2" :path="host ? `/api/sessions/${sessionId}/game/images/${auction.lot.imageId}` : `/api/lobby/${sessionId}/game/images/${auction.lot.imageId}`" :player-token="host ? undefined : token" alt="Изображение лота" />
+      </div>
 
-      <p v-if="auction.phase === 'PREPARING'" class="mt-3 text-muted" role="status">Приготовьтесь: торги откроются через {{ opensIn }} сек.</p>
-      <p v-else-if="auction.phase === 'OPEN' && auction.closeMode === 'TIMED' && remainingMs > 0" class="mt-3 text-muted" aria-live="off">До завершения торгов: примерно {{ remainingSeconds }} сек.</p>
-      <p v-else-if="auction.phase === 'OPEN' && auction.closeMode === 'TIMED'" class="mt-3 text-muted" role="status">Время вышло. Ожидаем подтверждения сервера.</p>
-      <p v-else-if="auction.phase === 'OPEN' && host" class="mt-3 text-muted" role="status">Торги идут. Завершите их, когда будете готовы.</p>
+      <p v-if="auction.phase === 'PREPARING'" class="mt-3 text-sm font-semibold text-teal-700" role="status">Приготовьтесь: торги откроются через {{ opensIn }} сек.</p>
+      <p v-else-if="auction.phase === 'OPEN' && auction.closeMode === 'TIMED' && remainingMs > 0" class="mt-3 text-sm font-semibold text-teal-700" aria-live="off">До завершения торгов: примерно {{ remainingSeconds }} сек.</p>
+      <p v-else-if="auction.phase === 'OPEN' && auction.closeMode === 'TIMED'" class="mt-3 text-sm font-semibold text-orange-700" role="status">Время вышло. Ожидаем подтверждения сервера.</p>
+      <p v-else-if="auction.phase === 'OPEN' && host" class="mt-3 text-sm text-muted" role="status">Торги идут. Завершите их, когда будете готовы.</p>
 
-      <p class="mt-3 break-words">Начальная цена: {{ auction.lot.startPrice }} баллов</p>
-      <p class="mt-1 break-words">Текущая ставка: {{ auction.currentBid ?? 'пока нет' }}</p>
-      <p v-if="auction.leaderName" class="mt-1 break-words">Лидирует: {{ auction.leaderName }}</p>
-      <p v-if="auction.phase !== 'RESULT' && auction.closeMode === 'TIMED'" class="text-sm text-muted">Шаг ставки задан настройками лота; сервер проверяет минимальную следующую сумму.</p>
+      <dl class="mt-4 grid gap-2 text-sm sm:grid-cols-3">
+        <div class="rounded-control border-2 border-divider bg-surface px-3 py-2"><dt class="text-xs font-semibold uppercase tracking-wider text-muted">Начальная цена</dt><dd class="mt-0.5 text-lg font-bold tabular-nums">{{ auction.lot.startPrice }} баллов</dd></div>
+        <div class="rounded-control border-2 border-divider bg-surface px-3 py-2"><dt class="text-xs font-semibold uppercase tracking-wider text-muted">Текущая ставка</dt><dd class="mt-0.5 text-lg font-bold tabular-nums">{{ auction.currentBid ?? 'пока нет' }}</dd></div>
+        <div class="rounded-control border-2 border-divider bg-surface px-3 py-2"><dt class="text-xs font-semibold uppercase tracking-wider text-muted">Лидирует</dt><dd class="mt-0.5 break-words text-lg font-bold">{{ auction.leaderName ?? '—' }}</dd></div>
+      </dl>
+      <p v-if="auction.phase !== 'RESULT' && auction.closeMode === 'TIMED'" class="mt-2 text-xs text-muted">Минимальную следующую ставку проверяет сервер.</p>
 
       <template v-if="!host">
-        <p v-if="auction.balance !== null" class="mt-2 text-muted">Ваш баланс: {{ auction.balance }} баллов</p>
-        <p class="mt-1 break-words">Минимальная следующая ставка: {{ auction.minimumBid }} баллов</p>
-        <p v-if="auction.myBid !== null" class="mt-1 break-words">Ваша лучшая ставка: {{ auction.myBid }} баллов</p>
-        <p v-if="auction.phase === 'OPEN' && leading" class="mt-2 text-link" role="status">✓ Вы лидируете. Можно повысить свою ставку.</p>
-        <p v-else-if="outbid" class="mt-2 text-warning" role="status">Вашу ставку перебили. Следующая минимальная — {{ auction.minimumBid }} баллов.</p>
-        <form v-if="openEnough" class="mt-3 space-y-2" novalidate @submit.prevent="bid">
-          <label class="block">Сумма ставки, баллов
-            <input v-model.number="amount" type="number" inputmode="numeric" step="1" :min="auction.minimumBid" :max="auction.balance ?? undefined" :disabled="pending || disconnected" :aria-invalid="!!amountError" :aria-describedby="amountError ? 'auction-amount-error' : undefined" class="mt-1 min-h-11 w-full rounded-control border border-divider bg-canvas px-3">
+        <div class="mt-4 flex flex-wrap gap-2 text-sm">
+          <span v-if="auction.balance !== null" class="badge badge-sage">Баланс: {{ auction.balance }}</span>
+          <span class="badge badge-navy">Минимум: {{ auction.minimumBid }}</span>
+          <span v-if="auction.myBid !== null" class="badge">Ваша ставка: {{ auction.myBid }}</span>
+        </div>
+        <p v-if="auction.phase === 'OPEN' && leading" class="mt-3 rounded-control border-2 border-sage-400 bg-sage-50 px-3 py-2 text-sm font-bold text-sage-800" role="status">✓ Вы лидируете. Можно повысить свою ставку.</p>
+        <p v-else-if="outbid" class="mt-3 rounded-control border-2 border-orange-300 bg-orange-50 px-3 py-2 text-sm font-bold text-orange-800" role="status">! Вашу ставку перебили. Следующая минимальная — {{ auction.minimumBid }} баллов.</p>
+        <form v-if="openEnough" class="mt-4 space-y-2" novalidate @submit.prevent="bid">
+          <label class="block text-sm font-semibold">Сумма ставки, баллов
+            <input v-model.number="amount" type="number" inputmode="numeric" step="1" :min="auction.minimumBid" :max="auction.balance ?? undefined" :disabled="pending || disconnected" :aria-invalid="!!amountError" :aria-describedby="amountError ? 'auction-amount-error' : undefined" class="retro-field mt-1">
           </label>
-          <p v-if="amountError" id="auction-amount-error" class="text-sm text-danger" role="alert">{{ amountError }}</p>
+          <p v-if="amountError" id="auction-amount-error" class="text-sm font-semibold text-danger" role="alert">{{ amountError }}</p>
           <p v-else class="text-sm text-muted">Не меньше {{ auction.minimumBid }}<template v-if="auction.balance !== null"> и не больше вашего баланса {{ auction.balance }}</template>.</p>
           <div class="flex flex-wrap gap-2">
-            <button type="button" class="min-h-11 rounded-control border border-divider px-3 disabled:opacity-50" :disabled="pending || disconnected" @click="amount = auction.minimumBid">Минимум</button>
-            <button v-if="attempt && attempt.amount === amount" type="submit" :disabled="pending || disconnected" class="min-h-11 rounded-control bg-brand-primary px-4 disabled:opacity-50">{{ pending ? 'Отправляем…' : 'Повторить ставку' }}</button>
-            <button v-else type="submit" :disabled="!canSubmit" class="min-h-11 rounded-control bg-brand-primary px-4 disabled:opacity-50">{{ pending ? 'Отправляем…' : 'Сделать ставку' }}</button>
+            <button type="button" class="btn-secondary !min-h-11 !px-3" :disabled="pending || disconnected" @click="amount = auction.minimumBid">Минимум</button>
+            <button v-if="attempt && attempt.amount === amount" type="submit" :disabled="pending || disconnected" class="btn-primary">{{ pending ? 'Отправляем…' : 'Повторить ставку' }}</button>
+            <button v-else type="submit" :disabled="!canSubmit" class="btn-primary">{{ pending ? 'Отправляем…' : 'Сделать ставку' }}</button>
           </div>
         </form>
       </template>
 
-      <div v-if="host && openEnough" class="mt-4 space-y-3">
+      <div v-if="host && openEnough" class="mt-4 space-y-3 border-t-2 border-dashed border-divider pt-4">
         <div v-if="auction.bids.length" class="space-y-2">
-          <p class="font-semibold">Принятые ставки</p>
+          <p class="font-bold">Принятые ставки</p>
           <p class="text-sm text-muted">Побеждает наибольшая ставка.</p>
-          <ul class="max-h-64 space-y-1 overflow-y-auto">
-            <li v-for="entry in auction.bids" :key="entry.id" class="break-words rounded-control border border-divider px-3 py-2">
-              {{ entry.playerName }} — {{ entry.amount }} баллов
+          <ul class="max-h-64 space-y-1.5 overflow-y-auto">
+            <li v-for="entry in auction.bids" :key="entry.id" class="flex flex-wrap items-center justify-between gap-2 break-words rounded-control border-2 border-divider bg-surface px-3 py-2 text-sm">
+              <span class="min-w-0 break-words font-semibold">{{ entry.playerName }}</span>
+              <span class="shrink-0 font-bold tabular-nums">{{ entry.amount }} баллов</span>
             </li>
           </ul>
         </div>
-        <p v-else class="text-muted">Принятых ставок нет.</p>
-        <button v-if="!confirmClose" type="button" class="min-h-11 text-danger underline disabled:opacity-50" :disabled="pending || disconnected" @click="confirmClose = true">Завершить торги</button>
-        <div v-else role="group" aria-label="Подтверждение завершения торгов" class="rounded-control border border-divider p-3">
-          <p v-if="leadingBid">Завершить торги? Победитель — <strong class="break-words">{{ leadingBid.playerName }}</strong> с наибольшей ставкой <strong>{{ leadingBid.amount }}</strong> баллов, с него спишется эта сумма. Отменить результат нельзя.</p>
-          <p v-else>Завершить торги? Ставок нет — лот будет пропущен, баллы ни с кого не спишутся.</p>
-          <button type="button" class="mr-4 mt-2 min-h-11 text-danger underline disabled:opacity-50" :disabled="pending || disconnected" @click="close">{{ pending ? 'Завершаем…' : leadingBid ? 'Завершить и списать' : 'Пропустить лот' }}</button>
-          <button type="button" class="mt-2 min-h-11 underline" :disabled="pending" @click="confirmClose = false">Отмена</button>
+        <p v-else class="text-sm text-muted">Принятых ставок нет.</p>
+        <button v-if="!confirmClose" type="button" class="btn-danger" :disabled="pending || disconnected" @click="confirmClose = true">Завершить торги</button>
+        <div v-else role="group" aria-label="Подтверждение завершения торгов" class="rounded-control border-2 border-danger/40 bg-red-50 p-4">
+          <p v-if="leadingBid" class="text-sm leading-6">Завершить торги? Победитель — <strong class="break-words">{{ leadingBid.playerName }}</strong> с наибольшей ставкой <strong>{{ leadingBid.amount }}</strong> баллов, с него спишется эта сумма. Отменить результат нельзя.</p>
+          <p v-else class="text-sm leading-6">Завершить торги? Ставок нет — лот будет пропущен, баллы ни с кого не спишутся.</p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button type="button" class="btn-danger-solid" :disabled="pending || disconnected" @click="close">{{ pending ? 'Завершаем…' : leadingBid ? 'Завершить и списать' : 'Пропустить лот' }}</button>
+            <button type="button" class="btn-ghost" :disabled="pending" @click="confirmClose = false">Отмена</button>
+          </div>
         </div>
       </div>
 
-      <div v-if="auction.phase === 'RESULT'" class="mt-4 rounded-control bg-raised p-4" role="status">
+      <div v-if="auction.phase === 'RESULT'" class="mt-4 rounded-control border-2 border-divider bg-raised p-4" role="status">
         <template v-if="auction.winnerName">
-          <p class="break-words">Победитель: <strong>{{ auction.winnerName }}</strong></p>
-          <p v-if="auction.winningBid !== null" class="mt-1">Оплачено: {{ auction.winningBid }} баллов</p>
-          <p class="mt-1 break-words">Награда: {{ auction.lot.reward || 'не указана' }}</p>
-          <p v-if="!host && auction.viewerId && auction.winnerId === auction.viewerId" class="mt-2 text-link">✓ Вы победили в этом лоте.</p>
+          <p class="break-words text-lg">Победитель: <strong>{{ auction.winnerName }}</strong></p>
+          <p v-if="auction.winningBid !== null" class="mt-1 text-sm">Оплачено: <strong>{{ auction.winningBid }}</strong> баллов</p>
+          <p class="mt-1 break-words text-sm">Награда: {{ auction.lot.reward || 'не указана' }}</p>
+          <p v-if="!host && auction.viewerId && auction.winnerId === auction.viewerId" class="mt-2 font-bold text-sage-700">✓ Вы победили в этом лоте.</p>
           <p v-else-if="!host && auction.myBid !== null" class="mt-2 text-muted">✕ Ваша ставка не победила.</p>
         </template>
         <p v-else>Ставок не было — лот пропущен.</p>

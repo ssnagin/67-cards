@@ -33,12 +33,19 @@ import icon30 from '~/assets/icons/solid/bold.svg?raw'
 import icon31 from '~/assets/icons/solid/italic.svg?raw'
 import icon32 from '~/assets/icons/solid/link.svg?raw'
 import icon33 from '~/assets/icons/solid/strikethrough.svg?raw'
+import icon34 from '~/assets/icons/solid/chart.svg?raw'
+import icon35 from '~/assets/icons/solid/coins.svg?raw'
+import icon36 from '~/assets/icons/solid/gavel.svg?raw'
+import icon37 from '~/assets/icons/solid/users.svg?raw'
+import icon38 from '~/assets/icons/solid/dice.svg?raw'
+import icon39 from '~/assets/icons/solid/ranking-star.svg?raw'
 
 export type IconName =
   | 'cards' | 'chevron-down' | 'chevron-up' | 'clock' | 'arrow-right' | 'arrow-left' | 'sliders'
   | 'ellipsis-vertical' | 'image' | 'lock' | 'eye' | 'check' | 'logout' | 'user' | 'plus' | 'trash' | 'pen'
   | 'help' | 'table' | 'sync' | 'warning' | 'xmark' | 'list' | 'grip' | 'play'
   | 'settings' | 'heading' | 'paragraph' | 'list-ordered' | 'divider' | 'bold' | 'italic' | 'link' | 'strike'
+  | 'chart' | 'coins' | 'gavel' | 'users' | 'dice' | 'ranking'
 
 // SVG-файлы Font Awesome включены в сборку и не зависят от загрузки webfont.
 const icons: Record<IconName, string> = {
@@ -76,6 +83,12 @@ const icons: Record<IconName, string> = {
   italic: icon31,
   link: icon32,
   strike: icon33,
+  chart: icon34,
+  coins: icon35,
+  gavel: icon36,
+  users: icon37,
+  dice: icon38,
+  ranking: icon39,
 }
 const props = defineProps<{ name: IconName; size?: number }>()
 const size = computed(() => props.size ?? 24)

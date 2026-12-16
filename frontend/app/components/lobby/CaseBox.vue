@@ -27,7 +27,7 @@ defineProps<{ state?: 'idle' | 'spinning' | 'open'; tone?: 'positive' | 'negativ
 <style scoped>
 .case-stage {
   --case-font: 0.85rem;
-  --case-accent: var(--color-link);
+  --case-accent: var(--orange);
   position: relative;
   display: grid;
   place-items: center;
@@ -41,7 +41,7 @@ defineProps<{ state?: 'idle' | 'spinning' | 'open'; tone?: 'positive' | 'negativ
 .case-stage--display { --case-font: 2.2rem; }
 .case-stage--positive { --case-accent: var(--color-warning); }
 .case-stage--negative { --case-accent: var(--color-danger); }
-.case-stage--neutral { --case-accent: var(--color-link); }
+.case-stage--neutral { --case-accent: var(--orange); }
 
 .case-box {
   position: relative;
@@ -57,7 +57,7 @@ defineProps<{ state?: 'idle' | 'spinning' | 'open'; tone?: 'positive' | 'negativ
   overflow: hidden;
   border: 0.14em solid rgba(255, 255, 255, 0.24);
   border-radius: 0.9em;
-  background: linear-gradient(160deg, #8b5cf6 0%, #5b21b6 55%, #34116d 100%);
+  background: linear-gradient(160deg, #E37B5A 0%, #B94B30 55%, #7A2F1C 100%);
   box-shadow: inset 0 0.12em 0 rgba(255, 255, 255, 0.28), 0 0.9em 2.2em rgba(0, 0, 0, 0.45);
 }
 .case-body__light {
@@ -73,7 +73,7 @@ defineProps<{ state?: 'idle' | 'spinning' | 'open'; tone?: 'positive' | 'negativ
   left: 50%;
   width: 1.7em;
   transform: translateX(-50%);
-  background: linear-gradient(90deg, #e2a93a 0%, #ffe08a 50%, #d99a2b 100%);
+  background: linear-gradient(90deg, #FCD6A6 0%, #FFF1D8 50%, #F29849 100%);
   box-shadow: 0 0 0.6em rgba(0, 0, 0, 0.25);
 }
 .case-body__mark {
@@ -82,11 +82,11 @@ defineProps<{ state?: 'idle' | 'spinning' | 'open'; tone?: 'positive' | 'negativ
   z-index: 1;
   display: grid;
   place-items: center;
-  font-family: 'Unbounded', sans-serif;
+  font-family: 'Russo One', sans-serif;
   font-size: 2.3em;
   font-weight: 800;
   line-height: 1;
-  color: #2a1454;
+  color: #163A56;
 }
 .case-lid {
   position: absolute;
@@ -97,7 +97,7 @@ defineProps<{ state?: 'idle' | 'spinning' | 'open'; tone?: 'positive' | 'negativ
   height: 1.95em;
   border: 0.14em solid rgba(255, 255, 255, 0.3);
   border-radius: 0.85em;
-  background: linear-gradient(160deg, #b49bff 0%, #7c3aed 45%, #5b21b6 100%);
+  background: linear-gradient(160deg, #F9B473 0%, #F29849 45%, #B8651A 100%);
   box-shadow: inset 0 0.12em 0 rgba(255, 255, 255, 0.35), 0 0.35em 0.8em rgba(0, 0, 0, 0.3);
   transform-origin: 50% 100%;
   transform-style: preserve-3d;
@@ -109,7 +109,7 @@ defineProps<{ state?: 'idle' | 'spinning' | 'open'; tone?: 'positive' | 'negativ
   left: 50%;
   width: 1.7em;
   transform: translateX(-50%);
-  background: linear-gradient(90deg, #e2a93a 0%, #ffe08a 50%, #d99a2b 100%);
+  background: linear-gradient(90deg, #FCD6A6 0%, #FFF1D8 50%, #F29849 100%);
   opacity: 0.95;
 }
 .case-shadow {

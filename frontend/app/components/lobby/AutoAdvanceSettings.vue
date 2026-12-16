@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AppIcon from '~/components/base/AppIcon.vue'
+import InlineAlert from '~/components/ui/InlineAlert.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints } from '~/utils/apiEndpoints'
 const props = defineProps<{ sessionId: string }>()
@@ -25,13 +27,72 @@ async function save(value: number | null) {
 onMounted(load)
 </script>
 <template>
-  <section class="my-4 rounded-control border border-divider bg-surface p-4" aria-label="Автоматический переход">
-    <label class="flex min-h-11 items-center gap-2"><input type="checkbox" :checked="seconds !== null" :disabled="loading" @change="save(($event.target as HTMLInputElement).checked ? delay : null)"> Автоматически переходить после ответа</label>
-    <div class="flex flex-wrap items-center gap-3">
-      <label>Задержка, сек. <input v-model.number="delay" type="number" min="3" max="120" class="min-h-11 w-20 border border-divider bg-canvas px-2"></label>
-      <button type="button" class="min-h-11 text-link underline disabled:opacity-50" :disabled="loading || delay === savedDelay" @click="save(seconds === null ? null : delay)">Применить</button>
+  <section
+    class="retro-panel"
+    aria-label="Автоматический переход"
+    :aria-busy="loading"
+  >
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex min-w-0 items-center gap-3">
+        <span
+          class="grid h-11 w-11 shrink-0 place-items-center rounded-control border-2 border-divider bg-raised text-teal-700 shadow-retro-sm"
+          aria-hidden="true"
+        >
+          <AppIcon name="clock" :size="20" />
+        </span>
+        <div class="min-w-0">
+          <p class="eyebrow">Настройка раунда</p>
+          <h2 class="heading-display text-xl leading-tight">Автоматический переход</h2>
+        </div>
+      </div>
+      <span v-if="loading" class="text-xs font-semibold text-muted" role="status">Обновляем…</span>
     </div>
-    <p class="text-sm text-muted">Переход можно остановить, сняв отметку. Результат рынка ведущий выбирает вручную.</p>
-    <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
+
+    <div class="mt-4 space-y-3">
+      <label
+        class="flex min-h-11 cursor-pointer items-center gap-3 rounded-control border-2 border-divider bg-canvas px-3.5 py-2.5 text-[15px] font-semibold leading-5 text-content transition-colors duration-150 hover:border-navy-300 focus-within:border-teal-500"
+        :class="loading ? 'cursor-not-allowed opacity-60' : ''"
+      >
+        <input
+          type="checkbox"
+          class="h-5 w-5 shrink-0 accent-teal-600"
+          :checked="seconds !== null"
+          :disabled="loading"
+          @change="save(($event.target as HTMLInputElement).checked ? delay : null)"
+        >
+        <span>Автоматически переходить после ответа</span>
+      </label>
+
+      <div class="flex flex-wrap items-end gap-3">
+        <label class="flex flex-col gap-1.5 text-sm font-semibold text-content">
+          <span>Задержка, сек.</span>
+          <input
+            v-model.number="delay"
+            type="number"
+            min="3"
+            max="120"
+            inputmode="numeric"
+            class="retro-field w-24 text-center font-display text-lg"
+            :disabled="loading"
+          >
+        </label>
+        <button
+          type="button"
+          class="btn-secondary"
+          :disabled="loading || delay === savedDelay"
+          @click="save(seconds === null ? null : delay)"
+        >
+          <AppIcon name="check" :size="15" />
+          Применить
+        </button>
+      </div>
+    </div>
+
+    <p class="mt-3 text-sm leading-6 text-muted">
+      Переход можно остановить, сняв отметку. Результат рынка ведущий выбирает вручную.
+    </p>
+    <InlineAlert v-if="error" tone="error" class="mt-3" title="Ошибка настройки перехода">
+      {{ error }}
+    </InlineAlert>
   </section>
 </template>

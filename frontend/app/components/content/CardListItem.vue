@@ -53,17 +53,20 @@ onBeforeUnmount(() => props.register?.(props.card.id, null))
        подсветка появляется только при наведении. Клик — перейти в редактирование. -->
   <article
     v-else
-    class="group relative -mx-4 min-w-0 rounded-control border border-transparent px-4 py-4 transition-colors"
-    :class="isReadOnly ? 'opacity-90' : 'cursor-text hover:bg-surface/50'"
+    class="group relative -mx-4 min-w-0 rounded-card border-2 border-transparent px-4 py-4 transition-all duration-150"
+    :class="isReadOnly ? '' : 'cursor-text hover:border-divider hover:bg-surface hover:shadow-retro-sm'"
     :role="isReadOnly ? undefined : 'button'"
     :tabindex="isReadOnly ? undefined : 0"
     @click="!isReadOnly && emit('activate', card.id)"
     @keydown.enter.prevent="!isReadOnly && emit('activate', card.id)"
     @keydown.space.prevent="!isReadOnly && emit('activate', card.id)"
   >
-    <span v-if="isReadOnly" class="absolute right-2 top-3 text-xs text-muted" title="Эта карточка содержит данные, которые нельзя редактировать">Только просмотр</span>
+    <span v-if="isReadOnly" class="badge badge-navy absolute right-2 top-3" title="Эта карточка содержит данные, которые нельзя редактировать">Только просмотр</span>
 
-    <p v-if="jeopardy" class="mb-2 text-sm text-muted">{{ categories?.find(category => category.id === card.categoryId)?.title ?? 'Без категории' }} · {{ card.points ?? 100 }} баллов</p>
+    <p v-if="jeopardy" class="mb-2 flex flex-wrap items-center gap-2 text-sm text-muted">
+      <span>{{ categories?.find(category => category.id === card.categoryId)?.title ?? 'Без категории' }}</span>
+      <span class="badge badge-orange">{{ card.points ?? 100 }} баллов</span>
+    </p>
     <div>
       <BlocksView :blocks="card.front?.blocks ?? []" />
       <MediaImage v-if="card.imageId" :path="`/api/decks/${card.deckId}/images/${card.imageId}`" alt="Изображение карточки" />
@@ -79,11 +82,11 @@ onBeforeUnmount(() => props.register?.(props.card.id, null))
     <button
       v-if="!isReadOnly"
       type="button"
-      class="absolute -right-1 -top-1 grid h-6 w-6 place-items-center rounded-full border border-divider bg-raised text-muted opacity-0 hover:text-danger focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus group-hover:opacity-100"
+      class="absolute -right-2 -top-2 grid h-8 w-8 place-items-center rounded-full border-2 border-divider bg-surface text-muted opacity-0 shadow-retro-sm transition-all duration-150 hover:border-danger hover:text-danger focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus group-hover:opacity-100 group-focus-within:opacity-100"
       :aria-label="'Удалить карточку'"
       @click.stop="emit('remove', card.id)"
     >
-      <AppIcon name="trash" :size="12" />
+      <AppIcon name="trash" :size="13" />
     </button>
   </article>
 </template>

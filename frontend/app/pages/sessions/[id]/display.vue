@@ -3,6 +3,8 @@ import BlocksView from '~/components/content/BlocksView.vue'
 import MediaImage from '~/components/content/MediaImage.vue'
 import RouletteWheel from '~/components/lobby/RouletteWheel.vue'
 import CaseBox from '~/components/lobby/CaseBox.vue'
+import BrandLogo from '~/components/brand/BrandLogo.vue'
+import StatusBadge from '~/components/ui/StatusBadge.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type HostLobbySession, type GameView, type JeopardyView, type AuctionView, type RouletteView, type CaseView } from '~/utils/apiEndpoints'
 import { boardRows, boardQuestion } from '~/utils/content/jeopardy-board.mjs'
@@ -80,18 +82,48 @@ onBeforeUnmount(() => { stopped = true; clearTimeout(timer); clearTimeout(roulet
 
 <template>
   <main class="presentation min-h-dvh bg-canvas px-6 py-8 text-content md:px-12 lg:px-20">
-    <p v-if="error" role="alert" class="mb-5 text-lg text-warning">{{ error }}</p>
+    <p v-if="error" role="alert" class="mx-auto mb-5 flex max-w-7xl items-center gap-3 rounded-control border-2 border-orange-300 bg-orange-50 px-4 py-3 text-lg font-semibold text-orange-800">
+      <span class="grid h-7 w-7 shrink-0 place-items-center rounded-full border-2 border-current text-sm" aria-hidden="true">!</span>
+      {{ error }}
+    </p>
     <p v-if="!session && !error" role="status" class="text-2xl text-muted">Загружаем игру…</p>
+
     <template v-if="session">
-      <section v-if="session.status === 'LOBBY'" class="mx-auto max-w-7xl text-center">
-        <p class="text-3xl text-muted">Присоединяйтесь к игре</p><h1 class="my-6 text-5xl font-bold md:text-7xl">{{ session.code }}</h1>
-        <p class="text-2xl">Игроки · {{ session.players.length }}</p><ul class="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-5"><li v-for="player in session.players" :key="player.id" class="break-words rounded-control bg-surface p-4 text-xl md:text-2xl">{{ player.name }}</li></ul>
+      <!-- Лобби -->
+      <section v-if="session.status === 'LOBBY'" class="mx-auto max-w-6xl text-center">
+        <div class="flex justify-center"><BrandLogo /></div>
+        <p class="eyebrow mt-8 !text-base">Присоединяйтесь к игре</p>
+        <div class="mx-auto mt-4 inline-block rounded-card border-4 border-navy-600 bg-surface px-8 py-5 shadow-retro-lg sm:px-16">
+          <p class="font-display text-6xl leading-none tracking-[0.16em] text-navy-700 sm:text-8xl">{{ session.code }}</p>
+        </div>
+        <p class="mt-6 text-2xl font-semibold">Игроки · {{ session.players.length }} <span class="font-normal text-muted">/ 30</span></p>
+        <ul v-if="session.players.length" class="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-5">
+          <li v-for="player in session.players" :key="player.id" class="break-words rounded-control border-2 border-divider bg-surface px-4 py-3 text-xl font-semibold shadow-retro-sm md:text-2xl">{{ player.name }}</li>
+        </ul>
+        <p v-else class="mt-6 text-xl text-muted">Игроки скоро появятся — покажите им код на экране.</p>
       </section>
-      <section v-else-if="game?.status === 'FINISHED'" class="mx-auto max-w-6xl text-center"><h1 class="text-5xl font-bold">Игра завершена</h1></section>
+
+      <!-- Финал -->
+      <section v-else-if="game?.status === 'FINISHED'" class="mx-auto max-w-6xl text-center">
+        <div class="flex justify-center"><BrandLogo /></div>
+        <p class="eyebrow mt-10 !text-lg">Мероприятие завершено</p>
+        <h1 class="heading-display mt-2 text-5xl md:text-7xl">Игра завершена</h1>
+      </section>
+
+      <!-- Текущий раунд -->
       <template v-else-if="game?.roundId">
-        <header class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4"><h1 class="break-words text-3xl font-semibold md:text-5xl">{{ game.stageTitle }}</h1><p v-if="game.phase === 'PREPARING' && readySeconds !== null" class="text-3xl tabular-nums" role="timer">Начало через {{ readySeconds }} сек.</p><p v-else-if="game.phase === 'OPEN' && seconds !== null" class="text-3xl tabular-nums" role="timer">{{ seconds }} сек.</p></header>
+        <header class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
+          <div class="min-w-0">
+            <p class="eyebrow !text-base">Этап</p>
+            <h1 class="heading-display mt-1 break-words text-3xl md:text-5xl">{{ game.stageTitle }}</h1>
+          </div>
+          <p v-if="game.phase === 'PREPARING' && readySeconds !== null" class="inline-flex items-center gap-2 rounded-full border-2 border-navy-600 bg-navy-600 px-5 py-2.5 font-display text-2xl tabular-nums text-peach-100 shadow-retro md:text-3xl" role="timer">Начало через {{ readySeconds }} сек.</p>
+          <p v-else-if="game.phase === 'OPEN' && seconds !== null" class="inline-flex items-center gap-2 rounded-full border-2 border-terracotta-700 bg-brand-primary px-5 py-2.5 font-display text-2xl tabular-nums text-white shadow-retro md:text-3xl" role="timer">{{ seconds }} сек.</p>
+        </header>
+
         <div class="mx-auto mt-8 flex min-h-[65dvh] max-w-7xl flex-col justify-center">
-          <section v-if="game.type === 'CASE' && matchingCase" aria-label="Кейс" class="rounded-control bg-surface p-8 text-center md:p-12">
+          <!-- Кейс -->
+          <section v-if="game.type === 'CASE' && matchingCase" aria-label="Кейс" class="retro-panel text-center md:p-12">
             <template v-if="matchingCase.phase !== 'RESULT'">
               <CaseBox state="idle" size="display" />
               <p class="mt-4 text-3xl" role="status">{{ matchingCase.launchMode === 'HOST' ? 'Ожидаем запуск кейса' : readySeconds ? `Кейс через ${readySeconds} сек.` : 'Запускаем кейс…' }}</p>
@@ -102,26 +134,88 @@ onBeforeUnmount(() => { stopped = true; clearTimeout(timer); clearTimeout(roulet
             </div>
             <div v-else class="case-reveal">
               <CaseBox state="open" :tone="caseTone" size="display" />
-              <h2 class="mt-6 text-3xl font-semibold">Результаты кейса</h2>
+              <h2 class="heading-display mt-6 text-3xl">Результаты кейса</h2>
               <p v-if="!matchingCase.results.length" class="mt-4 text-2xl text-muted">Нет результатов: в раунде не было активных игроков.</p>
               <ul v-else class="mt-6 grid gap-3 md:grid-cols-2">
-                <li v-for="result in matchingCase.results" :key="result.playerId" class="rounded-control bg-raised p-5 text-left text-2xl">
-                  <p class="break-words font-semibold">{{ result.playerName }} — {{ result.sectorTitle }}</p>
+                <li v-for="result in matchingCase.results" :key="result.playerId" class="rounded-control border-2 border-divider bg-raised p-5 text-left text-2xl">
+                  <p class="break-words font-bold">{{ result.playerName }} — {{ result.sectorTitle }}</p>
                   <p class="mt-1">{{ signedCase(result.change) }} баллов<span v-if="result.change !== result.baseAmount" class="text-muted"> (с учётом модификатора)</span> · баланс {{ result.balance }}</p>
                 </li>
               </ul>
             </div>
           </section>
-          <section v-else-if="game.type === 'ROULETTE' && matchingRoulette" aria-label="Рулетка"><RouletteWheel :result="matchingRoulette.result" /><p class="mt-5 text-center text-3xl" role="status">{{ matchingRoulette.result === null ? 'Приём ставок' : rouletteRevealed ? `Выпало: ${rouletteResult}` : 'Колесо вращается…' }}</p></section>
-          <section v-else-if="game.type === 'AUCTION' && matchingAuction" class="space-y-5 rounded-control bg-surface p-8 text-center"><h2 class="break-words text-4xl font-semibold">{{ matchingAuction.lot.title }}</h2><p v-if="matchingAuction.lot.description" class="whitespace-pre-wrap break-words text-2xl">{{ matchingAuction.lot.description }}</p><MediaImage v-if="matchingAuction.lot.imageId" class="mx-auto" :path="`/api/sessions/${session.id}/game/images/${matchingAuction.lot.imageId}`" alt="Изображение лота" /><p class="text-3xl">{{ matchingAuction.phase === 'RESULT' ? (matchingAuction.winnerName ? `Победитель: ${matchingAuction.winnerName} · ${matchingAuction.winningBid} баллов` : 'Ставок не было') : `Текущая ставка: ${matchingAuction.currentBid ?? 'пока нет'}` }}</p><p v-if="matchingAuction.leaderName && matchingAuction.phase !== 'RESULT'" class="text-2xl">Лидирует: {{ matchingAuction.leaderName }}</p></section>
-          <div v-else-if="matchingBoard?.phase === 'BOARD'" class="overflow-x-auto"><div class="grid min-w-max gap-3" :style="{ gridTemplateColumns: `7rem repeat(${matchingBoard.categories.length}, minmax(12rem, 1fr))` }"><span class="p-4 text-2xl">Баллы</span><strong v-for="category in matchingBoard.categories" :key="category.id" class="break-words rounded-control bg-surface p-4 text-center text-2xl">{{ category.title }}</strong><template v-for="row in boardRows(matchingBoard.categories)" :key="`${row.points}-${row.index}`"><strong class="p-4 text-2xl">{{ row.points }}</strong><span v-for="category in matchingBoard.categories" :key="category.id" class="rounded-control bg-raised p-5 text-center text-3xl">{{ boardQuestion(category, row)?.played ? '✓' : boardQuestion(category, row) ? '?' : '—' }}</span></template></div></div>
-          <section v-else-if="game.type !== 'ROULETTE' && game.type !== 'AUCTION' && game.type !== 'CASE' && game.phase !== 'PREPARING' && game.phase !== 'BOARD'" class="rounded-control bg-surface p-8 text-center md:p-12"><BlocksView v-if="Array.isArray(game.question)" :blocks="game.question as ContentBlock[]" emphasis class="presentation-question break-words" /><h2 v-else-if="typeof game.question === 'string'" class="break-words text-4xl font-semibold md:text-6xl">{{ game.question }}</h2><MediaImage v-if="game.image && (game.type === 'MARKET' || game.phase === 'RESULT')" class="mx-auto" :path="`/api/sessions/${session.id}/game/images/${game.image.id}`" alt="Изображение события или ответа" /><p v-if="game.type === 'MARKET' && game.pool !== null" class="mt-4 text-2xl text-muted">Банк: {{ game.pool }} баллов</p><ul v-if="game.options.length" class="mt-8 grid gap-3 md:grid-cols-2"><li v-for="option in game.options" :key="option.position" class="break-words rounded-control bg-raised p-6 text-3xl md:text-4xl">{{ option.text }} <span v-if="game.phase === 'RESULT' && (game.correctOptions?.includes(option.position) || game.correctOption === option.position)">✓</span></li></ul><p v-if="matchingBoard?.respondentName && game.phase !== 'RESULT'" class="mt-5 text-2xl">Отвечает: {{ matchingBoard.respondentName }}</p><p v-if="matchingBoard?.phase === 'RESULT'" class="mt-5 text-2xl">{{ matchingBoard.correct ? '✓ Ответ верный' : '✕ Ответ неверный' }}</p><BlocksView v-if="matchingBoard?.phase === 'RESULT' && Array.isArray(matchingBoard.answer)" :blocks="matchingBoard.answer as ContentBlock[]" class="mt-4 text-2xl" /></section>
+
+          <!-- Рулетка: сцена колеса Three.js не меняется, только оформление вокруг -->
+          <section v-else-if="game.type === 'ROULETTE' && matchingRoulette" aria-label="Рулетка" class="retro-panel text-center">
+            <RouletteWheel :result="matchingRoulette.result" />
+            <p class="mt-5 font-display text-3xl" role="status">{{ matchingRoulette.result === null ? 'Приём ставок' : rouletteRevealed ? `Выпало: ${rouletteResult}` : 'Колесо вращается…' }}</p>
+          </section>
+
+          <!-- Аукцион -->
+          <section v-else-if="game.type === 'AUCTION' && matchingAuction" class="retro-panel space-y-5 text-center md:p-12">
+            <StatusBadge tone="navy">Лот{{ matchingAuction.phase === 'RESULT' ? ' · итог' : '' }}</StatusBadge>
+            <h2 class="heading-display break-words text-4xl">{{ matchingAuction.lot.title }}</h2>
+            <p v-if="matchingAuction.lot.description" class="mx-auto max-w-4xl whitespace-pre-wrap break-words text-2xl leading-9">{{ matchingAuction.lot.description }}</p>
+            <MediaImage v-if="matchingAuction.lot.imageId" class="mx-auto" :path="`/api/sessions/${session.id}/game/images/${matchingAuction.lot.imageId}`" alt="Изображение лота" />
+            <p class="text-3xl font-semibold">{{ matchingAuction.phase === 'RESULT' ? (matchingAuction.winnerName ? `Победитель: ${matchingAuction.winnerName} · ${matchingAuction.winningBid} баллов` : 'Ставок не было') : `Текущая ставка: ${matchingAuction.currentBid ?? 'пока нет'}` }}</p>
+            <p v-if="matchingAuction.leaderName && matchingAuction.phase !== 'RESULT'" class="text-2xl text-teal-700">Лидирует: {{ matchingAuction.leaderName }}</p>
+          </section>
+
+          <!-- Поле «Своей игры» -->
+          <div v-else-if="matchingBoard?.phase === 'BOARD'" class="overflow-x-auto rounded-card border-2 border-divider bg-surface p-4 shadow-retro">
+            <div class="grid min-w-max gap-3" :style="{ gridTemplateColumns: `7rem repeat(${matchingBoard.categories.length}, minmax(12rem, 1fr))` }">
+              <span class="p-4 font-display text-2xl text-muted">Баллы</span>
+              <strong v-for="category in matchingBoard.categories" :key="category.id" class="break-words rounded-control border-2 border-navy-700 bg-navy-600 p-4 text-center font-display text-2xl font-normal text-peach-100">{{ category.title }}</strong>
+              <template v-for="row in boardRows(matchingBoard.categories)" :key="`${row.points}-${row.index}`">
+                <strong class="p-4 font-display text-2xl text-brand-primary">{{ row.points }}</strong>
+                <span v-for="category in matchingBoard.categories" :key="category.id" class="rounded-control border-2 border-divider bg-peach-100 p-5 text-center font-display text-3xl text-navy-700">{{ boardQuestion(category, row)?.played ? '✓' : boardQuestion(category, row) ? '?' : '—' }}</span>
+              </template>
+            </div>
+          </div>
+
+          <!-- Викторина, рынок, вопрос «Своей игры» -->
+          <section v-else-if="game.type !== 'ROULETTE' && game.type !== 'AUCTION' && game.type !== 'CASE' && game.phase !== 'PREPARING' && game.phase !== 'BOARD'" class="retro-panel p-8 text-center md:p-12">
+            <BlocksView v-if="Array.isArray(game.question)" :blocks="game.question as ContentBlock[]" emphasis class="presentation-question break-words" />
+            <h2 v-else-if="typeof game.question === 'string'" class="heading-display break-words text-4xl md:text-6xl">{{ game.question }}</h2>
+            <MediaImage v-if="game.image && (game.type === 'MARKET' || game.phase === 'RESULT')" class="mx-auto" :path="`/api/sessions/${session.id}/game/images/${game.image.id}`" alt="Изображение события или ответа" />
+            <p v-if="game.type === 'MARKET' && game.pool !== null" class="mt-4 inline-flex rounded-full border-2 border-divider bg-raised px-4 py-1.5 text-2xl font-semibold text-navy-700">Банк: {{ game.pool }} баллов</p>
+            <ul v-if="game.options.length" class="mt-8 grid gap-3 md:grid-cols-2">
+              <li v-for="option in game.options" :key="option.position" class="flex items-center justify-between gap-3 break-words rounded-control border-2 p-6 text-left text-3xl md:text-4xl" :class="game.phase === 'RESULT' && (game.correctOptions?.includes(option.position) || game.correctOption === option.position) ? 'border-sage-500 bg-sage-50 text-sage-900' : 'border-divider bg-raised'">
+                <span class="min-w-0 break-words">{{ option.text }}</span>
+                <span v-if="game.phase === 'RESULT' && (game.correctOptions?.includes(option.position) || game.correctOption === option.position)" class="shrink-0 text-4xl text-sage-700" aria-label="Верный вариант">✓</span>
+              </li>
+            </ul>
+            <p v-if="matchingBoard?.respondentName && game.phase !== 'RESULT'" class="mt-5 text-2xl">Отвечает: <strong>{{ matchingBoard.respondentName }}</strong></p>
+            <p v-if="matchingBoard?.phase === 'RESULT'" class="mt-5 text-2xl font-bold" :class="matchingBoard.correct ? 'text-sage-700' : 'text-danger'">{{ matchingBoard.correct ? '✓ Ответ верный' : '✕ Ответ неверный' }}</p>
+            <BlocksView v-if="matchingBoard?.phase === 'RESULT' && Array.isArray(matchingBoard.answer)" :blocks="matchingBoard.answer as ContentBlock[]" class="mt-4 text-2xl" />
+          </section>
+
           <p v-else-if="game.phase !== 'PREPARING'" class="text-center text-2xl text-muted" role="status">Обновляем состояние игры…</p>
         </div>
       </template>
+
       <p v-else class="text-3xl" role="status">Сессия завершена.</p>
-      <section v-if="game?.leaderDraw && game.phase === 'RESULT' && (game.type !== 'ROULETTE' || rouletteRevealed) && (game.type !== 'CASE' || caseRevealed)" class="mx-auto mt-8 max-w-6xl rounded-control bg-surface p-6 text-center text-2xl" role="status">{{ game.leaderDraw.playerName }} · выпало {{ game.leaderDraw.face }} из {{ game.leaderDraw.sides }}<br>{{ game.leaderDraw.applied ? `Баланс: ${game.leaderDraw.balanceBefore} → ${game.leaderDraw.balanceAfter}` : 'Баланс не изменился' }}</section>
-      <section v-if="game?.scores.length && (game.status === 'FINISHED' || (game.phase === 'RESULT' && (game.type !== 'ROULETTE' || rouletteRevealed) && (game.type !== 'CASE' || caseRevealed)))" class="mx-auto mt-10 max-w-6xl"><h2 class="text-center text-3xl font-semibold">Рейтинг</h2><ol class="mt-5 grid gap-3 md:grid-cols-2"><li v-for="(score, index) in game.scores" :key="score.id" class="flex justify-between gap-4 rounded-control bg-surface p-4 text-xl md:text-2xl"><span class="min-w-0 break-words">{{ index + 1 }}. {{ score.name }}</span><span class="shrink-0 tabular-nums">{{ score.balance }}<span v-if="game.phase === 'RESULT' && score.change" class="ml-2 text-sm">({{ score.change > 0 ? '+' : '' }}{{ score.change }})</span></span></li></ol></section>
+
+      <!-- Бросок кубика лидера -->
+      <section v-if="game?.leaderDraw && game.phase === 'RESULT' && (game.type !== 'ROULETTE' || rouletteRevealed) && (game.type !== 'CASE' || caseRevealed)" class="mx-auto mt-8 max-w-6xl rounded-card border-2 border-divider bg-surface p-6 text-center text-2xl shadow-retro" role="status">
+        <span class="mb-2 inline-grid h-16 w-16 place-items-center rounded-2xl border-2 border-navy-600 bg-peach-100 font-display text-4xl text-navy-700" aria-hidden="true">{{ ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'][game.leaderDraw.face - 1] }}</span>
+        <p class="font-bold">{{ game.leaderDraw.playerName }} · выпало {{ game.leaderDraw.face }} из {{ game.leaderDraw.sides }}</p>
+        <p class="mt-1">{{ game.leaderDraw.applied ? `Баланс: ${game.leaderDraw.balanceBefore} → ${game.leaderDraw.balanceAfter}` : 'Баланс не изменился' }}</p>
+      </section>
+
+      <!-- Рейтинг -->
+      <section v-if="game?.scores.length && (game.status === 'FINISHED' || (game.phase === 'RESULT' && (game.type !== 'ROULETTE' || rouletteRevealed) && (game.type !== 'CASE' || caseRevealed)))" class="mx-auto mt-10 max-w-6xl">
+        <h2 class="heading-display text-center text-3xl md:text-4xl">Рейтинг</h2>
+        <ol class="mt-5 grid gap-3 md:grid-cols-2">
+          <li v-for="(score, index) in game.scores" :key="score.id" class="flex items-center justify-between gap-4 rounded-control border-2 border-divider bg-surface p-4 text-xl shadow-retro-sm md:text-2xl">
+            <span class="flex min-w-0 items-center gap-3">
+              <span class="grid h-9 w-9 shrink-0 place-items-center rounded-full font-display text-base" :class="index === 0 ? 'bg-brand-primary text-white' : 'bg-raised text-navy-700'" aria-hidden="true">{{ index + 1 }}</span>
+              <span class="min-w-0 break-words">{{ score.name }}</span>
+            </span>
+            <span class="shrink-0 font-semibold tabular-nums">{{ score.balance }}<span v-if="game.phase === 'RESULT' && score.change" class="ml-2 text-sm font-normal text-muted">({{ score.change > 0 ? '+' : '' }}{{ score.change }})</span></span>
+          </li>
+        </ol>
+      </section>
     </template>
   </main>
 </template>

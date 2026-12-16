@@ -49,14 +49,14 @@ function move(offset: number) {
 </script>
 
 <template>
-  <section class="flex min-h-dvh flex-col px-6 py-5" :aria-label="quiz ? 'Предпросмотр викторины' : 'Тренировка карточек'">
-    <header class="flex justify-end"><button type="button" class="min-h-11 px-3 text-link focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @click="emit('close')">{{ quiz ? 'Закрыть предпросмотр' : 'Выйти из тренировки' }}</button></header>
+  <section class="flex min-h-dvh flex-col px-4 py-4 sm:px-6 sm:py-5" :aria-label="quiz ? 'Предпросмотр викторины' : 'Тренировка карточек'">
+    <header class="flex justify-end"><button type="button" class="btn-ghost" @click="emit('close')">{{ quiz ? 'Закрыть предпросмотр' : 'Выйти из тренировки' }}</button></header>
     <div class="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-5 pb-12">
-      <p v-if="!current" class="text-muted">В этой коллекции пока нет карточек.</p>
+      <p v-if="!current" class="empty-state text-muted">В этой коллекции пока нет карточек.</p>
       <template v-else>
-        <article class="space-y-5 bg-surface p-6 sm:p-10">
+        <article class="retro-panel space-y-5 !p-6 sm:!p-10">
           <div>
-            <h2 class="mb-3 text-sm text-muted">Вопрос</h2>
+            <h2 class="eyebrow mb-3">Вопрос</h2>
             <!-- eslint-disable-next-line vue/no-v-html -->
             <div class="rich-render" v-html="questionHtml" />
           </div>
@@ -66,31 +66,32 @@ function move(offset: number) {
                 <button
                   type="button"
                   :disabled="revealed"
-                  class="min-h-11 w-full rounded-control border border-divider px-4 py-2 text-left break-words hover:enabled:bg-raised focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+                  class="min-h-11 w-full rounded-control border-2 border-divider bg-surface px-4 py-2.5 text-left break-words transition-all duration-150 hover:enabled:-translate-y-0.5 hover:enabled:border-teal-400 hover:enabled:bg-peach-100 hover:enabled:shadow-retro-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-default"
+                  :class="revealed && correctOptions.includes(option.index) ? 'border-sage-500 bg-sage-50' : revealed && (option.index === selectedOption || selectedOptions.includes(option.index)) ? 'border-danger bg-red-50' : ''"
                   @click="answer(option.index)"
                 >
                   {{ option.text }}
-                  <span v-if="revealed && correctOptions.includes(option.index)" class="ml-2 text-link">✓ Правильный ответ</span>
-                  <span v-else-if="option.index === selectedOption || selectedOptions.includes(option.index)" class="ml-2 text-danger">✕ Ваш ответ</span>
+                  <span v-if="revealed && correctOptions.includes(option.index)" class="ml-2 font-semibold text-sage-800">✓ Правильный ответ</span>
+                  <span v-else-if="option.index === selectedOption || selectedOptions.includes(option.index)" class="ml-2 font-semibold text-danger">✕ Ваш ответ</span>
                 </button>
               </li>
             </ul>
             <UButton v-if="quizReady && current.answerRule === 'ALL' && !revealed" class="mt-3" :disabled="!selectedOptions.length" @click="reveal">Проверить ответ</UButton>
             <p v-if="!quizReady" class="text-muted">Для проверки ответа заполните хотя бы два варианта и отметьте правильный.</p>
-            <p v-if="revealed" role="status">{{ correctAnswer ? 'Верно!' : 'Неверно.' }}</p>
+            <p v-if="revealed" role="status" class="font-semibold" :class="correctAnswer ? 'text-sage-800' : 'text-danger'">{{ correctAnswer ? 'Верно!' : 'Неверно.' }}</p>
           </template>
-          <div v-if="revealed && !quiz" class="border-t border-divider pt-5">
-            <h2 class="mb-3 text-sm text-muted">Ответ</h2>
+          <div v-if="revealed && !quiz" class="border-t-2 border-divider pt-5">
+            <h2 class="eyebrow mb-3">Ответ</h2>
             <!-- eslint-disable-next-line vue/no-v-html -->
             <div class="rich-render" v-html="answerHtml" />
           </div>
           <MediaImage v-if="revealed && current.imageId" :path="`/api/decks/${current.deckId}/images/${current.imageId}`" alt="Изображение ответа" />
-          <button v-if="!quiz && !revealed" type="button" class="min-h-11 rounded-control bg-brand-primary px-4 font-semibold text-content" @click="reveal">Показать ответ</button>
+          <button v-if="!quiz && !revealed" type="button" class="btn-primary self-start" @click="reveal">Показать ответ</button>
         </article>
-        <nav class="flex justify-between" aria-label="Карточки"><button type="button" :disabled="index === 0" class="min-h-11 px-4 text-link disabled:opacity-50" @click="move(-1)">Назад</button><button type="button" :disabled="index === cards.length - 1" class="min-h-11 px-4 text-link disabled:opacity-50" @click="move(1)">Далее</button></nav>
+        <nav class="flex justify-between gap-2" aria-label="Карточки"><button type="button" :disabled="index === 0" class="btn-secondary" @click="move(-1)">Назад</button><button type="button" :disabled="index === cards.length - 1" class="btn-secondary" @click="move(1)">Далее</button></nav>
       </template>
     </div>
-    <footer class="mx-auto w-full max-w-3xl pb-3"><label for="training-progress" class="mb-2 block text-sm text-muted">Карточка {{ cards.length ? index + 1 : 0 }} из {{ cards.length }} · Изучено {{ progress }}</label><progress id="training-progress" class="h-2 w-full accent-brand-primary" :value="progress" :max="Math.max(1, cards.length)" /></footer>
+    <footer class="mx-auto w-full max-w-3xl pb-3"><label for="training-progress" class="mb-2 block text-sm font-medium text-muted">Карточка {{ cards.length ? index + 1 : 0 }} из {{ cards.length }} · Изучено {{ progress }}</label><progress id="training-progress" class="h-2 w-full accent-brand-primary" :value="progress" :max="Math.max(1, cards.length)" /></footer>
   </section>
 </template>
 

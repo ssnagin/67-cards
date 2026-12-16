@@ -16,6 +16,9 @@ const emit = defineEmits<{ 'sync-status': [status: 'saved' | 'saving' | 'dirty' 
 const imageDialog = ref<HTMLDialogElement | null>(null)
 function openImageDialog() { imageDialog.value?.showModal() }
 
+// @nuxt/ui v2: ретро-оформление полей задаём явно (important-утилиты побеждают дефолт).
+const retroFieldClass = '!min-h-11 !rounded-control !border-2 !border-divider !bg-surface !px-3.5 !py-2.5 !text-[15px] !leading-5 !text-content !shadow-none !ring-0 placeholder:!text-muted hover:!border-navy-300 focus:!border-teal-500 focus:!ring-2 focus:!ring-teal-500/35 disabled:!cursor-not-allowed disabled:!opacity-60'
+
 const { draft, dirty, error, saving, edit, dispose, flush } = useCardDraft(props.card, props.persist)
 
 // Единый документ карточки (ProseMirror JSON). get — из richText-блока или лениво из legacy;
@@ -72,32 +75,41 @@ defineExpose({ flush, isDirty: () => dirty.value })
 </script>
 
 <template>
-  <!-- Активная карточка: редактирование «как в Notion» — только подсвеченная рамка. -->
-  <article class="-mx-4 min-w-0 rounded-control border border-[color:color-mix(in_srgb,var(--color-focus)_60%,transparent)] bg-surface/30 px-4 py-4">
+  <!-- Активная карточка: редактирование «как в Notion» — светлая панель с акцентной рамкой. -->
+  <article class="-mx-4 min-w-0 rounded-card border-2 border-teal-400 bg-surface px-4 py-4 shadow-retro">
     <RichTextEditor v-model="doc" placeholder="Введите текст… (нажмите / для вставки блока)" @image="openImageDialog" />
     <button v-if="draft.imageId" type="button" class="block max-w-full rounded-control focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" aria-label="Изменить изображение ответа" @click="openImageDialog">
       <MediaImage :path="`/api/decks/${card.deckId}/images/${draft.imageId}`" alt="Изображение ответа" />
     </button>
     <Teleport to="body">
-      <dialog ref="imageDialog" aria-labelledby="card-image-title" class="w-[calc(100%-2rem)] max-w-md rounded-control border border-divider bg-surface p-6 text-content shadow-lg backdrop:bg-black/60">
+      <dialog ref="imageDialog" aria-labelledby="card-image-title" class="w-[calc(100%-2rem)] max-w-md rounded-card border-2 border-divider bg-surface p-6 text-content shadow-retro-lg backdrop:bg-navy-950/55">
         <div class="flex items-center justify-between gap-4">
-          <h2 id="card-image-title" class="text-lg font-semibold">Изображение ответа</h2>
-          <button type="button" class="min-h-11 min-w-11 text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" aria-label="Закрыть" @click="imageDialog?.close()">×</button>
+          <h2 id="card-image-title" class="heading-display text-lg">Изображение ответа</h2>
+          <button type="button" class="icon-btn -mr-1" aria-label="Закрыть" @click="imageDialog?.close()">×</button>
         </div>
         <MediaUpload :path="`/api/decks/${card.deckId}/images`" :image-id="draft.imageId" @update:image-id="updateImage" />
       </dialog>
     </Teleport>
-    <div v-if="jeopardy" class="mt-4 grid gap-3 sm:grid-cols-2"><label>Категория <USelectMenu :model-value="draft.categoryId ?? ''" :options="(categories ?? []).map(category => ({ label: category.title, value: category.id }))" value-attribute="value" searchable searchable-placeholder="Поиск категории" placeholder="Выберите категорию" @update:model-value="changeCategory" /></label><label>Стоимость вопроса <UInput :model-value="draft.points ?? 100" type="number" min="1" max="1000000" @update:model-value="changePoints" /></label></div>
-    <fieldset v-if="quiz && !jeopardy" class="mt-4 border-t border-divider pt-4">
-      <legend class="text-sm font-semibold text-content">Варианты ответа</legend>
-      <p class="mb-2 text-sm text-muted">{{ jeopardy ? 'Необязательно. Отметьте все правильные варианты.' : 'Отметьте все правильные варианты.' }}</p>
-      <div v-for="(option, index) in draft.quizOptions ?? ['', '']" :key="index" class="flex items-center gap-2">
+    <div v-if="jeopardy" class="mt-4 grid gap-3 rounded-control border-2 border-dashed border-divider bg-canvas p-3 sm:grid-cols-[minmax(0,1fr)_180px]">
+      <label class="block min-w-0 text-sm font-semibold text-content">
+        <span class="mb-1.5 block">Категория</span>
+        <USelectMenu class="w-full" :select-class="retroFieldClass" :model-value="draft.categoryId ?? ''" :options="(categories ?? []).map(category => ({ label: category.title, value: category.id }))" value-attribute="value" searchable searchable-placeholder="Поиск категории" placeholder="Выберите категорию" @update:model-value="changeCategory" />
+      </label>
+      <label class="block text-sm font-semibold text-content">
+        <span class="mb-1.5 block">Стоимость вопроса</span>
+        <UInput class="w-full" :input-class="retroFieldClass" :model-value="draft.points ?? 100" type="number" min="1" max="1000000" @update:model-value="changePoints" />
+      </label>
+    </div>
+    <fieldset v-if="quiz && !jeopardy" class="mt-4 border-t-2 border-divider pt-4">
+      <legend class="eyebrow">Варианты ответа</legend>
+      <p class="mb-3 mt-1 text-sm text-muted">Отметьте все правильные варианты.</p>
+      <div v-for="(option, index) in draft.quizOptions ?? ['', '']" :key="index" class="mb-2 flex items-center gap-2">
         <UCheckbox :id="`correct-${card.id}-${index}`" :model-value="(draft.correctOptions ?? (draft.correctOption == null ? [] : [draft.correctOption])).includes(index)" :aria-label="`Правильный вариант ${index + 1}`" @update:model-value="toggleCorrect(index, $event)" />
-        <UInput :model-value="option" :aria-label="`Вариант ответа ${index + 1}`" class="w-full" size="lg" @update:model-value="updateOption(index, $event)" />
+        <UInput :model-value="option" :aria-label="`Вариант ответа ${index + 1}`" class="w-full" :input-class="retroFieldClass" size="lg" @update:model-value="updateOption(index, $event)" />
         <UButton type="button" color="red" variant="ghost" :aria-label="`Удалить вариант ${index + 1}`" @click="removeOption(index)">Удалить</UButton>
       </div>
       <UButton type="button" variant="ghost" @click="addOption">Добавить вариант</UButton>
-      <label class="mt-3 block text-sm">Правило проверки <USelect :model-value="draft.answerRule ?? 'ANY'" :options="[{ label: 'Достаточно одного правильного', value: 'ANY' }, { label: 'Нужно выбрать все правильные', value: 'ALL' }]" @update:model-value="changeRule" /></label>
+      <label class="mt-3 block text-sm font-semibold text-content">Правило проверки <USelect class="mt-1.5" :select-class="retroFieldClass" :model-value="draft.answerRule ?? 'ANY'" :options="[{ label: 'Достаточно одного правильного', value: 'ANY' }, { label: 'Нужно выбрать все правильные', value: 'ALL' }]" @update:model-value="changeRule" /></label>
     </fieldset>
 
   </article>

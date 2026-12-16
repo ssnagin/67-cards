@@ -6,6 +6,8 @@ import AuctionPanel from '~/components/lobby/AuctionPanel.vue'
 import RoulettePanel from '~/components/lobby/RoulettePanel.vue'
 import CasePanel from '~/components/lobby/CasePanel.vue'
 import AnimatedBalance from '~/components/lobby/AnimatedBalance.vue'
+import AppIcon from '~/components/base/AppIcon.vue'
+import StatusBadge from '~/components/ui/StatusBadge.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type GameView, type ScoreAdjustment } from '~/utils/apiEndpoints'
 import type { ContentBlock } from '~/types/content/card'
@@ -136,101 +138,173 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve', opt
 
 <template>
   <section class="my-6 space-y-4" aria-label="Игровая сессия">
-    <p v-if="disconnected" class="text-warning" role="status">Связь потеряна. Данные могут устареть; действия временно недоступны.</p>
-    <p v-if="error" class="text-danger" role="alert">{{ error }}</p>
-    <section v-if="game.leaderDraw" :key="game.roundId ?? 'draw'" class="draw-result rounded-control border border-divider bg-surface p-5" aria-label="Результат броска кубика" role="status">
-      <h2 class="text-xl font-semibold">Бросок для лидера</h2>
-      <span class="draw-die" aria-hidden="true">{{ ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'][game.leaderDraw.face - 1] }}</span>
-      <p class="mt-2 break-words">{{ game.leaderDraw.playerName }} · выпало {{ game.leaderDraw.face }} из {{ game.leaderDraw.sides }}</p>
-      <p class="mt-2">{{ game.leaderDraw.applied ? `Баланс уменьшен: ${game.leaderDraw.balanceBefore} → ${game.leaderDraw.balanceAfter}` : `Баланс не изменился: ${game.leaderDraw.balanceAfter}` }}</p>
+    <div v-if="disconnected" class="rounded-control border-2 border-orange-300 bg-orange-50 px-4 py-3 text-sm font-semibold text-orange-800" role="status">
+      <span aria-hidden="true">! </span>Связь потеряна. Данные могут устареть; действия временно недоступны.
+    </div>
+    <div v-if="error" class="rounded-control border-2 border-danger/40 bg-red-50 px-4 py-3 text-sm font-semibold text-danger" role="alert">
+      <span aria-hidden="true">✕ </span>{{ error }}
+    </div>
+
+    <!-- Бросок кубика для лидера -->
+    <section v-if="game.leaderDraw" :key="game.roundId ?? 'draw'" class="draw-result rounded-card border-2 border-navy-600 bg-peach-100 p-5 text-center shadow-retro" aria-label="Результат броска кубика" role="status">
+      <h2 class="heading-display text-xl">Бросок для лидера</h2>
+      <span class="draw-die my-2 inline-grid h-16 w-16 place-items-center rounded-2xl border-2 border-navy-600 bg-surface font-display text-4xl text-navy-700" aria-hidden="true">{{ ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'][game.leaderDraw.face - 1] }}</span>
+      <p class="break-words font-bold">{{ game.leaderDraw.playerName }} · выпало {{ game.leaderDraw.face }} из {{ game.leaderDraw.sides }}</p>
+      <p class="mt-1 text-sm">{{ game.leaderDraw.applied ? `Баланс уменьшен: ${game.leaderDraw.balanceBefore} → ${game.leaderDraw.balanceAfter}` : `Баланс не изменился: ${game.leaderDraw.balanceAfter}` }}</p>
     </section>
+
     <CasePanel v-if="game.type === 'CASE' && game.roundId && game.status !== 'FINISHED'" :session-id="sessionId" :host="host" :token="token" :disconnected="disconnected" />
     <RoulettePanel v-else-if="game.type === 'ROULETTE' && game.roundId && game.status !== 'FINISHED'" :session-id="sessionId" :host="host" :token="token" :disconnected="disconnected" />
     <AuctionPanel v-else-if="game.type === 'AUCTION' && game.roundId && game.status !== 'FINISHED'" :session-id="sessionId" :host="host" :token="token" :disconnected="disconnected" />
     <JeopardyPanel v-else-if="game.type === 'JEOPARDY' && game.status !== 'FINISHED'" :session-id="sessionId" :game="game" :host="host" :token="token" :disconnected="disconnected" @updated="emit('updated', $event)" />
+
     <template v-if="game.status === 'FINISHED'">
-      <h2 class="text-2xl font-semibold">Игра завершена</h2>
-      <p v-if="game.scores.length">Победители: {{ game.scores.filter(item => item.balance === game.scores[0]?.balance).map(item => item.name).join(', ') }}</p>
-      <p>Итоговый рейтинг</p>
+      <div class="retro-panel text-center">
+        <span class="mx-auto grid h-14 w-14 place-items-center rounded-2xl border-2 border-orange-300 bg-orange-50 text-orange-700" aria-hidden="true"><AppIcon name="ranking" :size="24" /></span>
+        <h2 class="heading-display mt-3 text-2xl">Игра завершена</h2>
+        <p v-if="game.scores.length" class="mt-2 break-words text-lg font-bold text-sage-800">Победители: {{ game.scores.filter(item => item.balance === game.scores[0]?.balance).map(item => item.name).join(', ') }}</p>
+        <p class="mt-1 text-sm text-muted">Итоговый рейтинг — ниже.</p>
+      </div>
     </template>
-    <button v-else-if="(game.type === 'AUCTION' || game.type === 'ROULETTE' || game.type === 'CASE') && game.roundId && game.phase === 'RESULT' && host" type="button" class="mt-4 min-h-11 rounded-control bg-brand-primary px-4" :disabled="busy || disconnected" @click="action('next')">Далее</button>
+
+    <button v-else-if="(game.type === 'AUCTION' || game.type === 'ROULETTE' || game.type === 'CASE') && game.roundId && game.phase === 'RESULT' && host" type="button" class="btn-primary" :disabled="busy || disconnected" @click="action('next')">Далее</button>
+
     <template v-else-if="game.type !== 'JEOPARDY' && game.type !== 'AUCTION' && game.type !== 'ROULETTE' && game.type !== 'CASE' && game.roundId && game.phase === 'RESULT'">
-      <section class="rounded-control bg-surface p-5" aria-label="Результат раунда" role="status">
-        <p class="text-sm text-muted">{{ game.stageTitle }} · Результат</p>
-        <h2 class="mt-3 text-xl font-semibold">{{ game.type === 'QUIZ' ? 'Ответ раскрыт' : 'Исход определён' }}</h2>
-        <p class="mt-2 break-words">✓ Правильный {{ game.type === 'QUIZ' ? 'ответ' : 'исход' }} — {{ game.options.filter(option => game.correctOptions?.includes(option.position) || option.position === game.correctOption).map(option => option.text).join(', ') }}</p>
-        <p v-if="!host && game.type === 'QUIZ'" class="mt-2">{{ game.chosenOption === null ? 'Вы не ответили' : (game.answerRule === 'ALL' ? JSON.stringify(game.chosenOptions?.slice().sort()) === JSON.stringify(game.correctOptions?.slice().sort()) : game.correctOptions?.includes(game.chosenOption)) ? '✓ Вы ответили верно' : '✕ Вы ответили неверно' }}</p>
-        <MediaImage v-if="game.image" :path="host ? `/api/sessions/${sessionId}/game/images/${game.image.id}` : `/api/lobby/${sessionId}/game/images/${game.image.id}`" :player-token="host ? undefined : token" :alt="game.type === 'QUIZ' ? 'Изображение ответа' : 'Изображение события'" />
-        <button v-if="host" type="button" class="mt-4 min-h-11 rounded-control bg-brand-primary px-4 font-semibold disabled:opacity-50" :disabled="busy || disconnected" @click="action('next')">Далее</button>
+      <section class="retro-panel" aria-label="Результат раунда" role="status">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="eyebrow">{{ game.stageTitle }} · Результат</p>
+          <StatusBadge tone="sage">Раунд завершён</StatusBadge>
+        </div>
+        <h2 class="heading-display mt-3 text-xl">{{ game.type === 'QUIZ' ? 'Ответ раскрыт' : 'Исход определён' }}</h2>
+        <p class="mt-3 break-words rounded-control border-2 border-sage-400 bg-sage-50 px-4 py-3 font-semibold text-sage-900">✓ Правильный {{ game.type === 'QUIZ' ? 'ответ' : 'исход' }} — {{ game.options.filter(option => game.correctOptions?.includes(option.position) || option.position === game.correctOption).map(option => option.text).join(', ') }}</p>
+        <p v-if="!host && game.type === 'QUIZ'" class="mt-3 font-semibold">{{ game.chosenOption === null ? 'Вы не ответили' : (game.answerRule === 'ALL' ? JSON.stringify(game.chosenOptions?.slice().sort()) === JSON.stringify(game.correctOptions?.slice().sort()) : game.correctOptions?.includes(game.chosenOption)) ? '✓ Вы ответили верно' : '✕ Вы ответили неверно' }}</p>
+        <MediaImage v-if="game.image" class="mt-3" :path="host ? `/api/sessions/${sessionId}/game/images/${game.image.id}` : `/api/lobby/${sessionId}/game/images/${game.image.id}`" :player-token="host ? undefined : token" :alt="game.type === 'QUIZ' ? 'Изображение ответа' : 'Изображение события'" />
+        <button v-if="host" type="button" class="btn-primary mt-4" :disabled="busy || disconnected" @click="action('next')">Далее</button>
       </section>
     </template>
+
     <template v-else-if="game.type !== 'JEOPARDY' && game.type !== 'AUCTION' && game.type !== 'ROULETTE' && game.type !== 'CASE' && game.roundId">
-      <div class="rounded-control bg-surface p-5">
-        <p class="text-sm text-muted">{{ game.stageTitle }} · {{ game.type === 'QUIZ' ? 'Викторина' : 'Рынок прогнозов' }}</p>
+      <div class="retro-panel">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="eyebrow">{{ game.stageTitle }} · {{ game.type === 'QUIZ' ? 'Викторина' : 'Рынок прогнозов' }}</p>
+          <StatusBadge :tone="game.phase === 'PREPARING' ? 'navy' : game.phase === 'OPEN' ? 'teal' : 'orange'">{{ game.phase === 'PREPARING' ? 'Отсчёт' : game.phase === 'OPEN' ? 'Идёт раунд' : game.phase === 'AWAIT_RESULT' ? 'Ожидание ведущего' : 'Результат' }}</StatusBadge>
+        </div>
         <p v-if="game.phase === 'PREPARING'" class="mt-3 text-muted">Вопрос появится после отсчёта.</p>
         <BlocksView v-else-if="game.type === 'QUIZ'" :blocks="blocks" emphasis class="mt-3" />
-        <h2 v-else class="mt-3 break-words text-xl font-semibold">{{ game.question }}</h2>
-        <MediaImage v-if="game.image && game.phase !== 'PREPARING'" :path="host ? `/api/sessions/${sessionId}/game/images/${game.image.id}` : `/api/lobby/${sessionId}/game/images/${game.image.id}`" :player-token="host ? undefined : token" :alt="game.type === 'QUIZ' ? 'Изображение ответа' : 'Изображение события'" />
-        <p v-if="game.phase === 'PREPARING' && countdown > 0" class="mt-3 text-muted" role="status">Приготовьтесь: начало через {{ countdown }} сек.</p>
-        <p v-else-if="accepting" class="mt-3 text-muted" role="status">До закрытия: примерно {{ seconds }} сек.</p>
-        <p v-else-if="game.phase === 'AWAIT_RESULT'" class="mt-3 text-muted" role="status">Ставки закрыты. Ожидаем решение ведущего.</p>
-        <p v-else class="mt-3 text-muted" role="status">Раунд завершён.</p>
-        <p v-if="game.type === 'MARKET' && game.pool !== null" class="mt-2 text-sm text-muted">Банк: {{ game.pool }} баллов</p>
-        <p v-if="!host && game.type === 'MARKET' && game.availableBalance !== null" class="mt-2 text-sm text-muted">Доступно для ставок: {{ game.availableBalance }} баллов</p>
+        <h2 v-else class="mt-3 break-words text-xl font-bold">{{ game.question }}</h2>
+        <MediaImage v-if="game.image && game.phase !== 'PREPARING'" class="mt-3" :path="host ? `/api/sessions/${sessionId}/game/images/${game.image.id}` : `/api/lobby/${sessionId}/game/images/${game.image.id}`" :player-token="host ? undefined : token" :alt="game.type === 'QUIZ' ? 'Изображение ответа' : 'Изображение события'" />
+
+        <p v-if="game.phase === 'PREPARING' && countdown > 0" class="mt-3 inline-flex rounded-full border-2 border-navy-600 bg-navy-600 px-4 py-1.5 text-sm font-bold text-peach-100" role="status">Приготовьтесь: начало через {{ countdown }} сек.</p>
+        <p v-else-if="accepting" class="mt-3 inline-flex rounded-full border-2 border-terracotta-600 bg-brand-primary px-4 py-1.5 text-sm font-bold text-white" role="timer">До закрытия: примерно {{ seconds }} сек.</p>
+        <p v-else-if="game.phase === 'AWAIT_RESULT'" class="mt-3 text-sm font-semibold text-orange-800" role="status">Ставки закрыты. Ожидаем решение ведущего.</p>
+        <p v-else class="mt-3 text-sm font-semibold text-muted" role="status">Раунд завершён.</p>
+
+        <div v-if="game.type === 'MARKET'" class="mt-3 flex flex-wrap gap-2 text-sm">
+          <span v-if="game.pool !== null" class="badge badge-orange">Банк: {{ game.pool }} баллов</span>
+          <span v-if="!host && game.availableBalance !== null" class="badge badge-sage">Доступно: {{ game.availableBalance }} баллов</span>
+        </div>
+
         <ul class="mt-4 space-y-2">
-          <li v-for="option in game.options" :key="option.position" class="rounded-control bg-raised p-3">
+          <li v-for="option in game.options" :key="option.position" class="rounded-control border-2 p-3" :class="game.type === 'QUIZ' && game.phase === 'RESULT' && (game.correctOptions?.includes(option.position) || game.correctOption === option.position) ? 'border-sage-400 bg-sage-50' : 'border-divider bg-raised'">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="min-w-0 break-words">{{ option.text }} <span v-if="game.phase === 'RESULT' && (game.correctOptions?.includes(option.position) || game.correctOption === option.position)" class="text-link">✓ Верный исход</span><span v-else-if="game.phase === 'RESULT' && game.chosenOption === option.position" class="text-danger">✕ Ваш ответ</span></span>
+              <span class="min-w-0 break-words font-semibold">
+                {{ option.text }}
+                <span v-if="game.phase === 'RESULT' && (game.correctOptions?.includes(option.position) || game.correctOption === option.position)" class="ml-1 font-bold text-sage-700">✓ Верный исход</span>
+                <span v-else-if="game.phase === 'RESULT' && game.chosenOption === option.position" class="ml-1 font-bold text-danger">✕ Ваш ответ</span>
+              </span>
               <UCheckbox v-if="!host && game.type === 'QUIZ' && game.answerRule === 'ALL' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" :model-value="selectedAnswers.includes(option.position)" :disabled="busy || disconnected || !accepting || game.chosenOption !== null" :aria-label="`Выбрать ${option.text}`" @update:model-value="toggleAnswer(option.position, $event)" />
-              <button v-if="!host && game.type === 'QUIZ' && game.answerRule !== 'ALL' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" type="button" class="min-h-11 rounded-control bg-brand-primary px-4 font-semibold disabled:opacity-50" :disabled="busy || disconnected || !accepting || game.chosenOption !== null" @click="action('answer', option.position)">{{ game.chosenOption === option.position ? 'Ответ принят' : 'Ответить' }}</button>
-              <button v-if="host && game.type === 'MARKET' && game.phase === 'AWAIT_RESULT'" type="button" class="min-h-11 text-link underline disabled:opacity-50" :disabled="busy || disconnected" @click="confirmation = option.position">Выбрать исход</button>
+              <button v-if="!host && game.type === 'QUIZ' && game.answerRule !== 'ALL' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" type="button" class="btn-primary !px-4" :disabled="busy || disconnected || !accepting || game.chosenOption !== null" @click="action('answer', option.position)">{{ game.chosenOption === option.position ? 'Ответ принят ✓' : 'Ответить' }}</button>
+              <button v-if="host && game.type === 'MARKET' && game.phase === 'AWAIT_RESULT'" type="button" class="btn-secondary !min-h-10 !px-3 !py-1.5" :disabled="busy || disconnected" @click="confirmation = option.position">Выбрать исход</button>
             </div>
             <form v-if="!host && game.type === 'MARKET' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" class="mt-3 flex flex-wrap items-end gap-2" @submit.prevent="action('bet', option.position, option.position === 0 ? betA : betB)">
-              <label class="text-sm">Ставка<input v-if="option.position === 0" v-model.number="betA" type="number" min="0" :max="game.maxBet" required :disabled="busy || disconnected || (!game.allowChange && game.betA > 0)" class="ml-2 min-h-11 w-28 rounded-control border border-divider bg-canvas px-2"><input v-else v-model.number="betB" type="number" min="0" :max="game.maxBet" required :disabled="busy || disconnected || (!game.allowChange && game.betB > 0)" class="ml-2 min-h-11 w-28 rounded-control border border-divider bg-canvas px-2"></label>
-              <button type="submit" :disabled="busy || disconnected || !accepting || (!game.allowChange && (option.position === 0 ? game.betA > 0 : game.betB > 0))" class="min-h-11 rounded-control bg-brand-primary px-3 disabled:opacity-50">Поставить</button>
-              <span class="text-sm text-muted">Принято: {{ option.position === 0 ? game.betA : game.betB }} · от {{ game.minBet }} до {{ game.maxBet }}</span>
+              <label class="text-sm font-semibold">Ставка
+                <input v-if="option.position === 0" v-model.number="betA" type="number" min="0" :max="game.maxBet" required :disabled="busy || disconnected || (!game.allowChange && game.betA > 0)" class="retro-field ml-2 !inline-block !w-28 !min-h-10 !py-1.5">
+                <input v-else v-model.number="betB" type="number" min="0" :max="game.maxBet" required :disabled="busy || disconnected || (!game.allowChange && game.betB > 0)" class="retro-field ml-2 !inline-block !w-28 !min-h-10 !py-1.5">
+              </label>
+              <button type="submit" :disabled="busy || disconnected || !accepting || (!game.allowChange && (option.position === 0 ? game.betA > 0 : game.betB > 0))" class="btn-primary !min-h-10 !px-3 !py-1.5">Поставить</button>
+              <span class="text-xs text-muted">Принято: {{ option.position === 0 ? game.betA : game.betB }} · от {{ game.minBet }} до {{ game.maxBet }}</span>
             </form>
           </li>
         </ul>
-        <UButton v-if="!host && game.type === 'QUIZ' && game.answerRule === 'ALL' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" class="mt-4" :disabled="busy || disconnected || !accepting || !selectedAnswers.length || game.chosenOption !== null" @click="action('answer')">Ответить</UButton>
-        <div v-if="confirmation !== null" class="mt-4 rounded-control border border-divider p-3" role="group" aria-label="Подтвердить результат рынка">
-          <p>Зафиксировать исход «{{ game.options.find(item => item.position === confirmation)?.text }}»? Расчёт изменить нельзя.</p>
-          <button type="button" class="mr-4 min-h-11 text-link underline" :disabled="busy || disconnected" @click="action('resolve', confirmation)">Подтвердить</button>
-          <button type="button" class="min-h-11 text-muted underline" :disabled="busy" @click="confirmation = null">Отмена</button>
+
+        <button v-if="!host && game.type === 'QUIZ' && game.answerRule === 'ALL' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" type="button" class="btn-primary mt-4" :disabled="busy || disconnected || !accepting || !selectedAnswers.length || game.chosenOption !== null" @click="action('answer')">{{ busy ? 'Отправляем…' : 'Ответить' }}</button>
+
+        <div v-if="confirmation !== null" class="mt-4 rounded-control border-2 border-divider bg-surface p-4" role="group" aria-label="Подтвердить результат рынка">
+          <p class="text-sm font-semibold">Зафиксировать исход «{{ game.options.find(item => item.position === confirmation)?.text }}»? Расчёт изменить нельзя.</p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button type="button" class="btn-primary !min-h-10 !px-3 !py-1.5" :disabled="busy || disconnected" @click="action('resolve', confirmation)">{{ busy ? 'Сохраняем…' : 'Подтвердить' }}</button>
+            <button type="button" class="btn-ghost" :disabled="busy" @click="confirmation = null">Отмена</button>
+          </div>
         </div>
-        <div v-if="host" class="mt-4 flex flex-wrap gap-3">
-          <button v-if="game.phase === 'OPEN' && !confirmRoundEnd" type="button" class="min-h-11 text-link underline disabled:opacity-50" :disabled="busy || disconnected" @click="confirmRoundEnd = true">{{ game.type === 'MARKET' ? 'Закрыть приём ставок' : 'Завершить вопрос' }}</button>
-          <button v-if="game.phase === 'RESULT'" type="button" class="min-h-11 rounded-control bg-brand-primary px-4 font-semibold disabled:opacity-50" :disabled="busy || disconnected" @click="action('next')">Далее</button>
+
+        <div v-if="host" class="mt-4 flex flex-wrap gap-2">
+          <button v-if="game.phase === 'OPEN' && !confirmRoundEnd" type="button" class="btn-danger" :disabled="busy || disconnected" @click="confirmRoundEnd = true">{{ game.type === 'MARKET' ? 'Закрыть приём ставок' : 'Завершить вопрос' }}</button>
+          <button v-if="game.phase === 'RESULT'" type="button" class="btn-primary" :disabled="busy || disconnected" @click="action('next')">Далее</button>
         </div>
-        <div v-if="host && game.phase === 'OPEN' && confirmRoundEnd" class="mt-3 rounded-control border border-divider p-3" role="group" aria-label="Подтвердить завершение раунда">
-          <p>Завершить раунд сейчас? После этого игроки не смогут изменить или отправить действие.</p>
-          <button type="button" :disabled="busy || disconnected" class="mr-4 min-h-11 text-link underline" @click="action('close')">Завершить раунд</button><button type="button" :disabled="busy" class="min-h-11 text-muted underline" @click="confirmRoundEnd = false">Отмена</button>
+        <div v-if="host && game.phase === 'OPEN' && confirmRoundEnd" class="mt-3 rounded-control border-2 border-danger/40 bg-red-50 p-4" role="group" aria-label="Подтвердить завершение раунда">
+          <p class="text-sm font-semibold">Завершить раунд сейчас? После этого игроки не смогут изменить или отправить действие.</p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button type="button" :disabled="busy || disconnected" class="btn-danger-solid" @click="action('close')">{{ busy ? 'Завершаем…' : 'Завершить раунд' }}</button>
+            <button type="button" :disabled="busy" class="btn-ghost" @click="confirmRoundEnd = false">Отмена</button>
+          </div>
         </div>
       </div>
     </template>
-    <section v-if="host" class="rounded-control bg-surface p-5" aria-label="Корректировка баллов">
-      <h2 class="text-xl font-semibold">Корректировка баллов</h2>
-      <p v-if="adjustmentError" role="alert" class="mt-2 text-danger">{{ adjustmentError }}</p>
-      <p v-if="adjustmentNotice" role="status" class="mt-2">{{ adjustmentNotice }}</p>
-      <form v-if="game.status === 'RUNNING' && !confirmingAdjustment" class="mt-3 space-y-3" @submit.prevent="prepareAdjustment">
-        <label class="block">Игрок <select v-model="adjustmentPlayer" required class="block min-h-11 w-full rounded-control border border-divider bg-canvas px-2"><option value="" disabled>Выберите игрока</option><option v-for="score in game.scores" :key="score.id" :value="score.id">{{ score.name }} · {{ score.id.slice(0, 8) }} · {{ score.balance }} баллов</option></select></label>
-        <label class="block">Изменение баллов <input v-model.number="adjustmentAmount" type="number" min="-1000000000" max="1000000000" step="1" required class="block min-h-11 w-full rounded-control border border-divider bg-canvas px-2"></label>
-        <label class="block">Причина <input v-model="adjustmentReason" maxlength="500" required class="block min-h-11 w-full rounded-control border border-divider bg-canvas px-2"></label>
-        <button type="submit" :disabled="busy || disconnected || !adjustmentAmount || !adjustmentReason.trim()" class="min-h-11 rounded-control border border-danger px-4 text-danger disabled:opacity-50">Проверить изменение</button>
-      </form>
-      <div v-if="confirmingAdjustment && pendingAdjustment" class="mt-3 rounded-control border border-danger p-3" role="group" aria-label="Подтверждение корректировки">
-        <p>Изменить баланс игрока «{{ game.scores.find(score => score.id === pendingAdjustment?.playerId)?.name }}» на {{ pendingAdjustment.amount }}? Причина: {{ pendingAdjustment.reason }}. Запись нельзя удалить; исправление вносится отдельной корректировкой.</p>
-        <button type="button" :disabled="busy || disconnected" class="mr-4 min-h-11 text-danger underline" @click="sendAdjustment">Подтвердить или повторить</button>
-        <button v-if="!adjustmentUncertain" type="button" :disabled="busy" class="min-h-11 text-muted underline" @click="confirmingAdjustment = false; pendingAdjustment = null">Отмена</button>
-      </div>
-      <details class="mt-4" @toggle="loadAdjustments"><summary class="min-h-11 cursor-pointer">Журнал корректировок</summary>
-        <p v-if="!adjustments.length" class="text-muted">Корректировок пока нет.</p>
-        <ul v-else class="space-y-2"><li v-for="entry in adjustments" :key="entry.id" class="break-words">{{ entry.playerName }} · {{ entry.playerId.slice(0, 8) }}: {{ entry.amount > 0 ? '+' : '' }}{{ entry.amount }} · {{ entry.reason }} · автор {{ entry.authorId }} · {{ new Date(entry.createdAt).toLocaleString('ru-RU') }}</li></ul>
+
+    <!-- Корректировка баллов (только ведущий) -->
+    <section v-if="host" class="retro-panel" aria-label="Корректировка баллов">
+      <details>
+        <summary class="flex min-h-11 cursor-pointer flex-wrap items-center justify-between gap-2 text-lg font-bold">
+          <span class="heading-display text-lg">Корректировка баллов</span>
+          <span class="text-xs font-normal text-muted">вручную · с записью в журнал</span>
+        </summary>
+        <p v-if="adjustmentError" role="alert" class="mt-2 rounded-control border-2 border-danger/40 bg-red-50 px-3 py-2 text-sm font-semibold text-danger">{{ adjustmentError }}</p>
+        <p v-if="adjustmentNotice" role="status" class="mt-2 rounded-control border-2 border-sage-400 bg-sage-50 px-3 py-2 text-sm font-semibold text-sage-800">{{ adjustmentNotice }}</p>
+        <form v-if="game.status === 'RUNNING' && !confirmingAdjustment" class="mt-3 space-y-3" @submit.prevent="prepareAdjustment">
+          <label class="block text-sm font-semibold">Игрок
+            <select v-model="adjustmentPlayer" required class="retro-field mt-1">
+              <option value="" disabled>Выберите игрока</option>
+              <option v-for="score in game.scores" :key="score.id" :value="score.id">{{ score.name }} · {{ score.id.slice(0, 8) }} · {{ score.balance }} баллов</option>
+            </select>
+          </label>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="block text-sm font-semibold">Изменение баллов <span class="font-normal text-muted">(±)</span><input v-model.number="adjustmentAmount" type="number" min="-1000000000" max="1000000000" step="1" required class="retro-field mt-1"></label>
+            <label class="block text-sm font-semibold">Причина<input v-model="adjustmentReason" maxlength="500" required class="retro-field mt-1"></label>
+          </div>
+          <button type="submit" :disabled="busy || disconnected || !adjustmentAmount || !adjustmentReason.trim()" class="btn-secondary !border-danger/50 !text-danger">Проверить изменение</button>
+        </form>
+        <div v-if="confirmingAdjustment && pendingAdjustment" class="mt-3 rounded-control border-2 border-danger/40 bg-red-50 p-4" role="group" aria-label="Подтверждение корректировки">
+          <p class="text-sm leading-6">Изменить баланс игрока «{{ game.scores.find(score => score.id === pendingAdjustment?.playerId)?.name }}» на <strong>{{ pendingAdjustment.amount }}</strong>? Причина: {{ pendingAdjustment.reason }}. Запись нельзя удалить; исправление вносится отдельной корректировкой.</p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button type="button" :disabled="busy || disconnected" class="btn-danger-solid" @click="sendAdjustment">{{ busy ? 'Сохраняем…' : 'Подтвердить или повторить' }}</button>
+            <button v-if="!adjustmentUncertain" type="button" :disabled="busy" class="btn-ghost" @click="confirmingAdjustment = false; pendingAdjustment = null">Отмена</button>
+          </div>
+        </div>
+        <details class="mt-4" @toggle="loadAdjustments">
+          <summary class="min-h-11 cursor-pointer py-2 text-sm font-semibold">Журнал корректировок</summary>
+          <p v-if="!adjustments.length" class="text-sm text-muted">Корректировок пока нет.</p>
+          <ul v-else class="space-y-2">
+            <li v-for="entry in adjustments" :key="entry.id" class="break-words rounded-control border border-divider bg-surface px-3 py-2 text-sm">{{ entry.playerName }} · {{ entry.playerId.slice(0, 8) }}: <strong class="tabular-nums">{{ entry.amount > 0 ? '+' : '' }}{{ entry.amount }}</strong> · {{ entry.reason }} · автор {{ entry.authorId }} · {{ new Date(entry.createdAt).toLocaleString('ru-RU') }}</li>
+          </ul>
+        </details>
       </details>
     </section>
-    <section v-if="game.scores.length && (game.phase === 'RESULT' || game.status === 'FINISHED')" :key="game.roundId ?? 'final'" class="rounded-control bg-surface p-5" aria-label="Рейтинг игроков">
-      <h2 class="text-xl font-semibold">Рейтинг</h2>
-      <ol class="mt-3 space-y-2"><li v-for="score in game.scores" :key="score.id" class="flex justify-between gap-3 break-words"><span>{{ game.scores.findIndex(item => item.balance === score.balance) + 1 }}. {{ score.name }}<span v-if="game.scores.filter(item => item.name === score.name).length > 1" class="text-muted"> · {{ score.id.slice(0, 8) }}</span></span><span class="shrink-0"><span v-if="game.phase === 'RESULT' && typeof score.change === 'number'" class="score-change mr-2" :class="score.change < 0 ? 'text-danger' : 'text-link'" :aria-label="`Изменение баллов ${score.change}`">{{ score.change > 0 ? '+' : score.change === 0 ? '±' : '' }}{{ score.change }}</span><AnimatedBalance v-if="game.phase === 'RESULT' && game.roundId && typeof score.change === 'number'" :balance="score.balance" :change="score.change" :round-id="game.roundId" /><template v-else>{{ score.balance }} баллов</template></span></li></ol>
+
+    <!-- Рейтинг -->
+    <section v-if="game.scores.length && (game.phase === 'RESULT' || game.status === 'FINISHED')" :key="game.roundId ?? 'final'" class="retro-panel" aria-label="Рейтинг игроков">
+      <h2 class="heading-display text-xl">Рейтинг</h2>
+      <ol class="mt-3 space-y-2">
+        <li v-for="score in game.scores" :key="score.id" class="flex items-center justify-between gap-3 rounded-control border-2 border-divider bg-surface px-3 py-2 break-words">
+          <span class="flex min-w-0 items-center gap-2.5">
+            <span class="grid h-7 w-7 shrink-0 place-items-center rounded-full font-display text-xs" :class="game.scores.findIndex(item => item.balance === score.balance) === 0 ? 'bg-brand-primary text-white' : 'bg-raised text-navy-700'" aria-hidden="true">{{ game.scores.findIndex(item => item.balance === score.balance) + 1 }}</span>
+            <span class="min-w-0 break-words font-semibold">{{ score.name }}<span v-if="game.scores.filter(item => item.name === score.name).length > 1" class="text-muted"> · {{ score.id.slice(0, 8) }}</span></span>
+          </span>
+          <span class="shrink-0 tabular-nums">
+            <span v-if="game.phase === 'RESULT' && typeof score.change === 'number'" class="score-change mr-2 font-bold" :class="score.change < 0 ? 'text-danger' : score.change > 0 ? 'text-sage-700' : 'text-muted'" :aria-label="`Изменение баллов ${score.change}`">{{ score.change > 0 ? '+' : score.change === 0 ? '±' : '' }}{{ score.change }}</span>
+            <AnimatedBalance v-if="game.phase === 'RESULT' && game.roundId && typeof score.change === 'number'" :balance="score.balance" :change="score.change" :round-id="game.roundId" /><template v-else>{{ score.balance }} баллов</template>
+          </span>
+        </li>
+      </ol>
     </section>
   </section>
 </template>

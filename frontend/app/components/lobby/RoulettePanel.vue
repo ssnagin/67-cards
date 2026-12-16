@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import RouletteWheel from '~/components/lobby/RouletteWheel.vue'
+import StatusBadge from '~/components/ui/StatusBadge.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type RouletteView } from '~/utils/apiEndpoints'
 const props = defineProps<{ sessionId: string; host?: boolean; display?: boolean; token?: string; disconnected?: boolean }>()
@@ -61,23 +62,63 @@ onMounted(() => { try { pending.value = JSON.parse(sessionStorage.getItem(pendin
 onBeforeUnmount(() => { stopped = true; generation++; clearTimeout(timer); clearTimeout(revealTimer); clearInterval(clock) })
 </script>
 <template>
-  <section class="rounded-control bg-surface p-5" aria-label="Рулетка">
-    <h2 class="text-xl font-semibold">Рулетка</h2>
-    <p v-if="error" role="alert" class="mt-2 text-danger">{{ error }}</p>
-    <p v-if="!state" class="mt-3 text-muted" role="status">Загружаем рулетку…</p>
+  <section class="retro-panel" aria-label="Рулетка">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 class="heading-display text-xl">Рулетка</h2>
+      <StatusBadge tone="sage">{{ state?.phase === 'RESULT' ? 'Результат' : state?.phase === 'PREPARING' ? 'Отсчёт' : 'Приём ставок' }}</StatusBadge>
+    </div>
+    <p v-if="error" role="alert" class="mt-3 rounded-control border-2 border-danger/40 bg-red-50 px-3 py-2 text-sm font-semibold text-danger">{{ error }}</p>
+    <p v-if="!state" class="mt-3 flex items-center gap-2 text-muted" role="status"><span class="skeleton h-4 w-4 !rounded-full" /> Загружаем рулетку…</p>
     <template v-else>
-      <RouletteWheel :result="state.result" />
-      <p class="mt-3 text-lg" role="status">{{ state.phase === 'RESULT' ? (resultRevealed ? `Выпало: ${resultLabel}` : 'Колесо вращается…') : state.phase === 'PREPARING' ? 'Приготовьтесь к ставкам' : `Приём ставок: примерно ${seconds} сек.` }}</p>
-      <div v-if="host && !display && state.phase === 'OPEN'" class="mt-3"><UButton v-if="!confirmClose" color="red" variant="outline" :disabled="busy || disconnected" @click="confirmClose = true">Завершить приём ставок</UButton><div v-else role="group" aria-label="Подтверждение закрытия ставок"><p>Закрыть ставки и запустить рулетку? Изменить принятые ставки будет нельзя.</p><UButton color="red" :disabled="busy || disconnected" @click="closeBetting">Закрыть ставки</UButton><UButton variant="ghost" @click="confirmClose = false">Отмена</UButton></div></div>
+      <div class="mt-2"><RouletteWheel :result="state.result" /></div>
+      <p class="mt-3 text-center text-lg font-semibold" role="status">{{ state.phase === 'RESULT' ? (resultRevealed ? `Выпало: ${resultLabel}` : 'Колесо вращается…') : state.phase === 'PREPARING' ? 'Приготовьтесь к ставкам' : `Приём ставок: примерно ${seconds} сек.` }}</p>
+      <div v-if="host && !display && state.phase === 'OPEN'" class="mt-4">
+        <button v-if="!confirmClose" type="button" class="btn-danger" :disabled="busy || disconnected" @click="confirmClose = true">Завершить приём ставок</button>
+        <div v-else class="rounded-control border-2 border-danger/40 bg-red-50 p-4" role="group" aria-label="Подтверждение закрытия ставок">
+          <p class="text-sm font-semibold">Закрыть ставки и запустить рулетку? Изменить принятые ставки будет нельзя.</p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button type="button" class="btn-danger-solid" :disabled="busy || disconnected" @click="closeBetting">{{ busy ? 'Закрываем…' : 'Закрыть ставки' }}</button>
+            <button type="button" class="btn-ghost" :disabled="busy" @click="confirmClose = false">Отмена</button>
+          </div>
+        </div>
+      </div>
       <template v-if="!host && state.phase === 'OPEN'">
-        <p class="mt-2 text-muted">Доступно: {{ state.availableBalance }} · ставка от {{ state.minBet }} до {{ state.maxBet }}</p>
-        <div class="mt-4 grid grid-cols-6 gap-1" role="group" aria-label="Ставка на число"><button v-for="n in 37" :key="n" type="button" class="min-h-11 rounded-control px-1 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" :class="n === 1 ? 'bg-green-800' : red.has(n-1) ? 'bg-red-800' : 'bg-gray-900'" :aria-pressed="kind === 'NUMBER' && number === n-1" :disabled="busy || !!pending || disconnected" @click="kind = 'NUMBER'; number = n-1">{{ n-1 }}{{ kind === 'NUMBER' && number === n-1 ? ' ✓' : '' }}</button></div>
-        <div class="mt-3 flex flex-wrap gap-2"><button v-for="item in [{ id:'RED', label:'Красное' },{ id:'BLACK', label:'Чёрное' },{ id:'EVEN', label:'Чётное' },{ id:'ODD', label:'Нечётное' }]" :key="item.id" type="button" class="min-h-11 rounded-control bg-raised px-3" :aria-pressed="kind === item.id" :disabled="busy || !!pending || disconnected" @click="kind = item.id; number = null">{{ item.label }}{{ kind === item.id ? ' ✓' : '' }}</button></div>
-        <form class="mt-4 flex flex-wrap items-end gap-3" @submit.prevent="submit"><label>Сумма<UInput v-model.number="amount" type="number" :min="state.minBet" :max="state.maxBet" required :disabled="busy || !!pending" /></label><UButton type="submit" :disabled="busy || disconnected">{{ pending ? 'Повторить отправку' : 'Поставить' }}</UButton></form>
+        <p class="mt-2 text-center text-sm font-semibold text-muted">Доступно: <strong class="text-content">{{ state.availableBalance }}</strong> · ставка от {{ state.minBet }} до {{ state.maxBet }}</p>
+        <div class="mt-4 grid grid-cols-6 gap-1.5" role="group" aria-label="Ставка на число">
+          <button
+            v-for="n in 37"
+            :key="n"
+            type="button"
+            class="min-h-11 rounded-control border-2 border-transparent px-1 font-display text-sm text-white shadow-retro-sm transition-all duration-150 hover:-translate-y-0.5 hover:shadow-retro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-50"
+            :class="[n === 1 ? 'bg-sage-600' : red.has(n-1) ? 'bg-terracotta-500' : 'bg-navy-700', kind === 'NUMBER' && number === n-1 ? '!border-peach-200 ring-2 ring-navy-700 ring-offset-2 ring-offset-surface' : '']"
+            :aria-pressed="kind === 'NUMBER' && number === n-1"
+            :disabled="busy || !!pending || disconnected"
+            @click="kind = 'NUMBER'; number = n-1"
+          >{{ n-1 }}{{ kind === 'NUMBER' && number === n-1 ? ' ✓' : '' }}</button>
+        </div>
+        <div class="mt-3 flex flex-wrap gap-2">
+          <button
+            v-for="item in [{ id:'RED', label:'Красное' },{ id:'BLACK', label:'Чёрное' },{ id:'EVEN', label:'Чётное' },{ id:'ODD', label:'Нечётное' }]"
+            :key="item.id"
+            type="button"
+            class="min-h-11 rounded-control border-2 px-3 text-sm font-semibold transition-all duration-150 hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-50"
+            :class="kind === item.id ? 'border-navy-600 bg-navy-600 text-peach-100 shadow-retro-sm' : 'border-divider bg-surface hover:bg-peach-100'"
+            :aria-pressed="kind === item.id"
+            :disabled="busy || !!pending || disconnected"
+            @click="kind = item.id; number = null"
+          >{{ item.label }}{{ kind === item.id ? ' ✓' : '' }}</button>
+        </div>
+        <form class="mt-4 flex flex-wrap items-end gap-3" @submit.prevent="submit">
+          <label class="text-sm font-semibold">Сумма<UInput v-model.number="amount" class="mt-1" type="number" :min="state.minBet" :max="state.maxBet" required :disabled="busy || !!pending" /></label>
+          <button type="submit" class="btn-primary" :disabled="busy || disconnected">{{ pending ? 'Повторить отправку' : 'Поставить' }}</button>
+        </form>
       </template>
-      <div v-if="!host && pending && state.phase !== 'OPEN'" class="mt-3" role="status"><p>Проверим, была ли принята последняя ставка.</p><UButton :disabled="busy || disconnected" @click="submit">Проверить ставку</UButton></div>
-      <p v-if="!host && state.phase === 'RESULT' && resultRevealed" class="mt-3 text-lg" role="status">{{ state.change && state.change > 0 ? '+' : '' }}{{ state.change ?? 0 }} баллов · баланс {{ state.availableBalance }}</p>
-      <p v-if="!host && state.bets.length" class="mt-4 text-sm text-muted">Принято ставок: {{ state.bets.length }} · {{ state.bets.map(bet => `${bet.kind === 'NUMBER' ? `Число ${bet.number}` : ({ RED: 'Красное', BLACK: 'Чёрное', EVEN: 'Чётное', ODD: 'Нечётное' } as Record<string, string>)[bet.kind]}: ${bet.amount}`).join(', ') }}</p>
+      <div v-if="!host && pending && state.phase !== 'OPEN'" class="mt-3 rounded-control border-2 border-orange-300 bg-orange-50 p-3" role="status">
+        <p class="text-sm font-semibold text-orange-800">Проверим, была ли принята последняя ставка.</p>
+        <button type="button" class="btn-secondary mt-2" :disabled="busy || disconnected" @click="submit">Проверить ставку</button>
+      </div>
+      <p v-if="!host && state.phase === 'RESULT' && resultRevealed" class="mt-3 rounded-control border-2 border-divider bg-raised px-3 py-2 text-center text-lg font-bold" role="status">{{ state.change && state.change > 0 ? '+' : '' }}{{ state.change ?? 0 }} баллов · баланс {{ state.availableBalance }}</p>
+      <p v-if="!host && state.bets.length" class="mt-4 text-sm leading-6 text-muted">Принято ставок: {{ state.bets.length }} · {{ state.bets.map(bet => `${bet.kind === 'NUMBER' ? `Число ${bet.number}` : ({ RED: 'Красное', BLACK: 'Чёрное', EVEN: 'Чётное', ODD: 'Нечётное' } as Record<string, string>)[bet.kind]}: ${bet.amount}`).join(', ') }}</p>
     </template>
   </section>
 </template>
