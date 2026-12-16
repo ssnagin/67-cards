@@ -64,6 +64,14 @@ public class LobbyController {
         return noStore(lobbies.join(request, requestId, secret));
     }
 
+    @PostMapping("/sessions/join")
+    public ResponseEntity<LobbyModels.JoinResult> joinAccount(@Valid @RequestBody LobbyModels.AccountJoinRequest request,
+        @RequestHeader("X-Join-Request-Id") UUID requestId,
+        @RequestHeader("X-Join-Request-Secret") String secret, HttpServletRequest servletRequest) {
+        joinLimiter.check(servletRequest.getRemoteAddr());
+        return noStore(lobbies.joinAccount(request, requestId, secret, currentUser.getCurrentUserId()));
+    }
+
     @GetMapping("/lobby/{id}")
     public ResponseEntity<LobbyModels.GuestSession> guest(@PathVariable UUID id,
         @RequestHeader(value = "X-Player-Token", required = false) String token) {

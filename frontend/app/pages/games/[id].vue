@@ -392,6 +392,11 @@ async function addMarket() {
   }
 }
 
+async function addRoulette() {
+  if (!game.value) return
+  const stage: GameStage = { id: crypto.randomUUID(), type: 'ROULETTE', title: 'Рулетка', roulette: { seconds: 30, minBet: 1, maxBet: 1000, weights: Array(37).fill(1), multipliers: [36, 2, 2, 2, 2] } }
+  if (await save({ ...game.value, stages: [...game.value.stages, stage] })) { const saved = serverGame.value?.stages.find(item => item.id === stage.id); if (saved) { editingStage.value = stage.id; stageForm.value = JSON.parse(JSON.stringify(saved)) as GameStage } }
+}
 async function addAuction() {
   if (!game.value || stageDirty.value) return
   const stage: GameStage = { id: crypto.randomUUID(), type: 'AUCTION', title: 'Аукцион', auction: { seconds: 60, minimumStep: 10, extensionSeconds: 0, closeMode: 'TIMED', stepType: 'LINEAR', disputeMethod: 'HIGHEST_BID', noBidAction: 'SKIP', lots: [] } }
@@ -414,6 +419,7 @@ async function saveStageSettings(close = true) {
   if (!game.value || !stageForm.value) return
   const form = stageForm.value
   const numeric = form.quiz ? [form.quiz.seconds, form.quiz.points, form.quiz.speedBonus, form.quiz.wrongPenalty] : form.market ? [form.market.seconds, form.market.minBet, form.market.maxBet, form.market.noWinnersAmount, form.market.noBetsAmount] : []
+  if (form.roulette && (!Number.isInteger(form.roulette.seconds) || form.roulette.seconds < 1 || form.roulette.seconds > 3600 || !Number.isInteger(form.roulette.minBet) || !Number.isInteger(form.roulette.maxBet) || form.roulette.minBet < 1 || form.roulette.maxBet > 1000000 || form.roulette.maxBet < form.roulette.minBet || form.roulette.weights.length !== 37 || form.roulette.weights.some(value => !Number.isInteger(value) || value < 0 || value > 1000000) || !form.roulette.weights.some(value => value > 0) || form.roulette.multipliers.length !== 5 || form.roulette.multipliers.some(value => !Number.isFinite(value) || value < 0 || value > 1000 || Math.abs(value * 100 - Math.round(value * 100)) > 1e-7))) { if (close) error.value = 'Проверьте время, ставки, веса и коэффициенты рулетки.'; return }
   if (form.auction && (!Number.isInteger(form.auction.seconds) || form.auction.seconds < 1 || form.auction.seconds > 3600 || !Number.isInteger(form.auction.minimumStep) || form.auction.minimumStep < 1 || form.auction.minimumStep > 1000000 || !Number.isInteger(form.auction.extensionSeconds) || form.auction.extensionSeconds < 0 || form.auction.extensionSeconds > 3600 || form.auction.lots.some(lot => !Number.isInteger(lot.startPrice) || lot.startPrice < 0 || lot.startPrice > 1000000000))) { if (close) error.value = 'Проверьте время торгов, шаг, продление и начальные цены лотов.'; return }
   if (form.jeopardy && (!Number.isInteger(form.jeopardy.seconds) || form.jeopardy.seconds < 1 || form.jeopardy.seconds > 3600 || (form.jeopardy.wrongPenalty !== null && (!Number.isInteger(form.jeopardy.wrongPenalty) || form.jeopardy.wrongPenalty < 0 || form.jeopardy.wrongPenalty > 1000000)) || !Number.isInteger(form.jeopardy.manualBonusPercent ?? 100) || (form.jeopardy.manualBonusPercent ?? 100) < 100 || (form.jeopardy.manualBonusPercent ?? 100) > 1000)) { if (close) error.value = 'Проверьте время, штраф и коэффициент ответа.'; return }
   if (numeric.some(value => !Number.isInteger(value) || value < 0 || value > 1000000) || (form.quiz && (form.quiz.seconds < 1 || form.quiz.seconds > 3600)) || (form.market && (form.market.seconds < 1 || form.market.seconds > 3600 || form.market.minBet > form.market.maxBet))) { if (close) error.value = 'Проверьте время и диапазон ставок или баллов.'; return }
@@ -608,6 +614,13 @@ function drop(id: string, event: DragEvent) {
                   <label>Если ставок нет<USelect v-model="stageForm.market.noBets" :options="[{ label: 'Ничего не делать', value: 'NONE' }, { label: 'Начислить всем', value: 'REWARD' }, { label: 'Оштрафовать всех', value: 'PENALTY' }]" /></label>
                   <label v-if="stageForm.market.noBets !== 'NONE'">Сумма на игрока<UInput v-model.number="stageForm.market.noBetsAmount" class="settings-input" type="number" min="0" max="1000000" required /></label>
                 </template>
+                <template v-if="stageForm.roulette">
+                  <label>Время ставок, сек.<UInput v-model.number="stageForm.roulette.seconds" type="number" min="1" max="3600" required /></label>
+                  <label>Минимальная ставка<UInput v-model.number="stageForm.roulette.minBet" type="number" min="1" max="1000000" required /></label>
+                  <label>Максимальная ставка<UInput v-model.number="stageForm.roulette.maxBet" type="number" min="1" max="1000000" required /></label>
+                  <fieldset class="space-y-2 sm:col-span-2"><legend class="font-semibold">Коэффициенты выплат с возвратом ставки</legend><label v-for="(label, multiplierIndex) in ['Число', 'Красное', 'Чёрное', 'Чётное', 'Нечётное']" :key="label" class="block">{{ label }}<UInput v-model.number="stageForm.roulette.multipliers[multiplierIndex]" type="number" min="0" max="1000" step="0.01" required /></label></fieldset>
+                  <details class="sm:col-span-2"><summary class="min-h-11 cursor-pointer">Веса секторов</summary><p class="text-sm text-muted">Ноль исключает сектор. При равных весах все числа равновероятны.</p><div class="grid grid-cols-3 gap-2 sm:grid-cols-6"><label v-for="(_, number) in stageForm.roulette.weights" :key="number">{{ number }}<UInput v-model.number="stageForm.roulette.weights[number]" type="number" min="0" max="1000000" required /></label></div></details>
+                </template>
                 <template v-if="stageForm.auction">
                   <label>Завершение торгов
                     <USelect v-model="stageForm.auction.closeMode" :options="[{ label: 'По таймеру', value: 'TIMED' }, { label: 'Решением ведущего (без таймера)', value: 'HOST' }]" />
@@ -654,6 +667,7 @@ function drop(id: string, event: DragEvent) {
           <li>
             <button type="button" :disabled="stageDirty" class="editor-control mb-2 w-full justify-start" @click="toggleCollections"><AppIcon name="plus" :size="16" /> Добавить «Свою игру»</button>
             <button type="button" :disabled="stageDirty" class="editor-control mb-2 w-full justify-start" @click="addMarket"><AppIcon name="plus" :size="16" /> Добавить рынок прогнозов</button>
+            <button type="button" :disabled="stageDirty" class="editor-control mb-2 w-full justify-start" @click="addRoulette"><AppIcon name="plus" :size="16" /> Добавить рулетку</button>
             <button type="button" :disabled="stageDirty" class="editor-control mb-2 w-full justify-start" @click="addAuction"><AppIcon name="plus" :size="16" /> Добавить аукцион</button>
             <button type="button" :disabled="stageDirty" class="editor-control w-full justify-start" :aria-expanded="adding" @click="toggleCollections"><AppIcon name="plus" :size="16" /> Добавить коллекцию</button>
             <div v-if="adding" class="mt-2 rounded-control bg-surface p-3">

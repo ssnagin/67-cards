@@ -3,6 +3,7 @@ import BlocksView from '~/components/content/BlocksView.vue'
 import MediaImage from '~/components/content/MediaImage.vue'
 import JeopardyPanel from '~/components/lobby/JeopardyPanel.vue'
 import AuctionPanel from '~/components/lobby/AuctionPanel.vue'
+import RoulettePanel from '~/components/lobby/RoulettePanel.vue'
 import AnimatedBalance from '~/components/lobby/AnimatedBalance.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type GameView, type ScoreAdjustment } from '~/utils/apiEndpoints'
@@ -142,15 +143,16 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve', opt
       <p class="mt-2 break-words">{{ game.leaderDraw.playerName }} · выпало {{ game.leaderDraw.face }} из {{ game.leaderDraw.sides }}</p>
       <p class="mt-2">{{ game.leaderDraw.applied ? `Баланс уменьшен: ${game.leaderDraw.balanceBefore} → ${game.leaderDraw.balanceAfter}` : `Баланс не изменился: ${game.leaderDraw.balanceAfter}` }}</p>
     </section>
-    <AuctionPanel v-if="game.type === 'AUCTION' && game.roundId && game.status !== 'FINISHED'" :session-id="sessionId" :host="host" :token="token" :disconnected="disconnected" />
+    <RoulettePanel v-if="game.type === 'ROULETTE' && game.roundId && game.status !== 'FINISHED'" :session-id="sessionId" :host="host" :token="token" :disconnected="disconnected" />
+    <AuctionPanel v-else-if="game.type === 'AUCTION' && game.roundId && game.status !== 'FINISHED'" :session-id="sessionId" :host="host" :token="token" :disconnected="disconnected" />
     <JeopardyPanel v-else-if="game.type === 'JEOPARDY' && game.status !== 'FINISHED'" :session-id="sessionId" :game="game" :host="host" :token="token" :disconnected="disconnected" @updated="emit('updated', $event)" />
     <template v-if="game.status === 'FINISHED'">
       <h2 class="text-2xl font-semibold">Игра завершена</h2>
       <p v-if="game.scores.length">Победители: {{ game.scores.filter(item => item.balance === game.scores[0]?.balance).map(item => item.name).join(', ') }}</p>
       <p>Итоговый рейтинг</p>
     </template>
-    <button v-else-if="game.type === 'AUCTION' && game.roundId && game.phase === 'RESULT' && host" type="button" class="mt-4 min-h-11 rounded-control bg-brand-primary px-4" :disabled="busy || disconnected" @click="action('next')">Далее</button>
-    <template v-else-if="game.type !== 'JEOPARDY' && game.type !== 'AUCTION' && game.roundId && game.phase === 'RESULT'">
+    <button v-else-if="(game.type === 'AUCTION' || game.type === 'ROULETTE') && game.roundId && game.phase === 'RESULT' && host" type="button" class="mt-4 min-h-11 rounded-control bg-brand-primary px-4" :disabled="busy || disconnected" @click="action('next')">Далее</button>
+    <template v-else-if="game.type !== 'JEOPARDY' && game.type !== 'AUCTION' && game.type !== 'ROULETTE' && game.roundId && game.phase === 'RESULT'">
       <section class="rounded-control bg-surface p-5" aria-label="Результат раунда" role="status">
         <p class="text-sm text-muted">{{ game.stageTitle }} · Результат</p>
         <h2 class="mt-3 text-xl font-semibold">{{ game.type === 'QUIZ' ? 'Ответ раскрыт' : 'Исход определён' }}</h2>
@@ -160,7 +162,7 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve', opt
         <button v-if="host" type="button" class="mt-4 min-h-11 rounded-control bg-brand-primary px-4 font-semibold disabled:opacity-50" :disabled="busy || disconnected" @click="action('next')">Далее</button>
       </section>
     </template>
-    <template v-else-if="game.type !== 'JEOPARDY' && game.type !== 'AUCTION' && game.roundId">
+    <template v-else-if="game.type !== 'JEOPARDY' && game.type !== 'AUCTION' && game.type !== 'ROULETTE' && game.roundId">
       <div class="rounded-control bg-surface p-5">
         <p class="text-sm text-muted">{{ game.stageTitle }} · {{ game.type === 'QUIZ' ? 'Викторина' : 'Рынок прогнозов' }}</p>
         <p v-if="game.phase === 'PREPARING'" class="mt-3 text-muted">Вопрос появится после отсчёта.</p>
