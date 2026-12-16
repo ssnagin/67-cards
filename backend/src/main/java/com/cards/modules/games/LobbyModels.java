@@ -25,5 +25,10 @@ public final class LobbyModels {
         @Pattern(regexp = "(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}") String inviteId
     ) {}
 
+    public record AccountJoinRequest(
+        @NotBlank @Pattern(regexp = "[0-9]{6}") String code,
+        @Pattern(regexp = "(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}") String inviteId
+    ) {}
+
     public record JoinResult(GuestSession session, UUID playerId, String token) {}
 }

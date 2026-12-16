@@ -175,6 +175,50 @@ public class LobbyService {
         return joinResult(room, playerId, token);
     }
 
+    @Transactional
+    public LobbyModels.JoinResult joinAccount(LobbyModels.AccountJoinRequest request, UUID requestId, String requestSecret, Long userId) {
+        byte[] secret = joinSecret(requestId, requestSecret);
+        String username = db.query("SELECT username FROM users WHERE id=?", (rs, row) -> rs.getString(1), userId)
+            .stream().findFirst().orElseThrow(LobbyService::invalidToken);
+        // Profile names may be longer than the lobby's 80-code-point display limit.
+        String name = username.strip();
+        if (name.isBlank() || name.codePoints().anyMatch(Character::isISOControl)) throw new LobbyException(HttpStatus.BAD_REQUEST, "Измените имя профиля: оно содержит недопустимые символы");
+        if (name.codePointCount(0, name.length()) > 80) name = name.substring(0, name.offsetByCodePoints(0, 80));
+        Optional<Room> matching = request.inviteId() == null
+            ? room("FROM game_sessions s WHERE s.join_code=? FOR UPDATE", request.code())
+            : room("FROM game_sessions s WHERE s.join_code=? AND s.invite_id=? FOR UPDATE", request.code(), UUID.fromString(request.inviteId()));
+        Room room = matching.filter(match -> match.statusAt(Instant.now()) == LobbyModels.Status.LOBBY || match.status() == LobbyModels.Status.RUNNING)
+            .orElseThrow(() -> new LobbyException(HttpStatus.NOT_FOUND, "Код или приглашение недействительны"));
+        String token = retryableToken(room.id(), requestId, secret);
+        byte[] tokenHash = hash(token);
+        // A request identifier can never be claimed by another participant.
+        int conflictingReceipt = db.queryForObject("SELECT count(*)::integer FROM session_players WHERE session_id=? AND join_request_id=? AND user_id IS DISTINCT FROM ?", Integer.class, room.id(), requestId, userId);
+        if (conflictingReceipt > 0) throw new LobbyException(HttpStatus.CONFLICT, "Такой запрос на вход уже обработан");
+        // The room lock serializes reconnects and prevents two seats for one account.
+        var previous = db.query("SELECT id, kicked_at IS NOT NULL, left_at IS NOT NULL FROM session_players WHERE session_id=? AND user_id=?",
+            (rs, row) -> new Object[]{rs.getObject(1, UUID.class), rs.getBoolean(2), rs.getBoolean(3)}, room.id(), userId).stream().findFirst().orElse(null);
+        if (previous != null) {
+            boolean inactive = (Boolean) previous[1] || (Boolean) previous[2];
+            if (inactive && room.status() != LobbyModels.Status.LOBBY) throw new LobbyException(HttpStatus.GONE, "Повторный вход в начавшуюся игру недоступен");
+            if (inactive) {
+                Integer seat = availableSeat(room.id());
+                if (seat == null) throw new LobbyException(HttpStatus.CONFLICT, "В лобби уже 30 игроков");
+                db.update("UPDATE session_players SET name=?, seat=?, token_hash=?, join_request_id=?, kicked_at=NULL, left_at=NULL WHERE id=?", name, seat, tokenHash, requestId, previous[0]);
+            } else db.update("UPDATE session_players SET name=?, token_hash=?, join_request_id=? WHERE id=?", name, tokenHash, requestId, previous[0]);
+            return joinResult(room, (UUID) previous[0], token);
+        }
+        if (room.status() != LobbyModels.Status.LOBBY) throw new LobbyException(HttpStatus.NOT_FOUND, "Игра уже началась");
+        Integer seat = availableSeat(room.id());
+        if (seat == null) throw new LobbyException(HttpStatus.CONFLICT, "В лобби уже 30 игроков");
+        UUID playerId = UUID.randomUUID();
+        db.update("INSERT INTO session_players(id,session_id,name,seat,token_hash,join_request_id,user_id) VALUES (?,?,?,?,?,?,?)", playerId, room.id(), name, seat, tokenHash, requestId, userId);
+        return joinResult(room, playerId, token);
+    }
+
+    private Integer availableSeat(UUID sessionId) {
+        return db.query("SELECT n FROM generate_series(1, ?) n WHERE NOT EXISTS (SELECT 1 FROM session_players WHERE session_id=? AND seat=n AND kicked_at IS NULL AND left_at IS NULL) ORDER BY n LIMIT 1", (rs, row) -> rs.getInt(1), CAPACITY, sessionId).stream().findFirst().orElse(null);
+    }
+
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public LobbyModels.GuestSession guest(UUID sessionId, String token) {
         if (decodeToken(token) == null) throw invalidToken();

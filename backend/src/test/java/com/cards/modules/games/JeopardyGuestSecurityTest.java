@@ -12,6 +12,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** Guest routes must reach room-token validation without requiring an account JWT. */
 class JeopardyGuestSecurityTest extends AuthenticatedApiTest {
     @Test
+    void accountJoinRequiresAuthentication() throws Exception {
+        String body = "{\"code\":\"123456\"}";
+        String id = UUID.randomUUID().toString();
+        String secret = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[32]);
+        mvc.perform(post("/api/sessions/join").header("X-Join-Request-Id", id).header("X-Join-Request-Secret", secret)
+            .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isUnauthorized());
+        var user = createUser("lobby-" + UUID.randomUUID() + "@example.com", "Игрок");
+        mvc.perform(post("/api/sessions/join").header("Authorization", bearer(user)).header("X-Join-Request-Id", id).header("X-Join-Request-Secret", secret)
+            .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isNotFound());
+    }
+
+    @Test
     void guestRoutesAreAccessibleToRoomTokensWithoutAccountAuthentication() throws Exception {
         UUID room = UUID.randomUUID();
         UUID round = UUID.randomUUID();

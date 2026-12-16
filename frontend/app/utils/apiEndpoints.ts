@@ -33,6 +33,7 @@ export const apiEndpoints = {
     sessions: {
         auction: (id: string) => ({ path: `/api/sessions/${id}/game/auction`, method: 'GET' } as EndpointConfig<undefined, AuctionView>),
         auctionClose: (id: string) => ({ path: `/api/sessions/${id}/game/auction/close`, method: 'POST' } as EndpointConfig<{ roundId: string }, AuctionView>),
+        join: { path: '/api/sessions/join', method: 'POST' } as EndpointConfig<{ code: string; inviteId?: string }, JoinLobbyResponse>,
         open: (eventId: string) => ({ path: `/api/events/${eventId}/sessions`, method: 'POST' } as EndpointConfig<undefined, HostLobbySession>),
         get: (id: string) => ({ path: `/api/sessions/${id}`, method: 'GET' } as EndpointConfig<undefined, HostLobbySession>),
         active: { path: '/api/sessions/active', method: 'GET' } as EndpointConfig<undefined, ActiveLobby[]>,

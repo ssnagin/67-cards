@@ -132,6 +132,44 @@ class LobbyPostgresTest {
     }
 
     @Test
+    void signedInPlayerUsesProfileAndReconnectsWithoutDuplicate() {
+        var lobby = openPublishedRoom();
+        var request = new LobbyModels.AccountJoinRequest(lobby.code(), lobby.inviteId().toString());
+        var first = lobbies.joinAccount(request, UUID.randomUUID(), joinSecret(), other);
+        assertThat(first.session().players()).singleElement().satisfies(player -> assertThat(player.name()).isEqualTo("Игрок"));
+        var reconnected = lobbies.joinAccount(request, UUID.randomUUID(), joinSecret(), other);
+        assertThat(reconnected.playerId()).isEqualTo(first.playerId());
+        assertThat(reconnected.session().players()).hasSize(1);
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> lobbies.guest(lobby.id(), first.token()));
+        assertThat(lobbies.guest(lobby.id(), reconnected.token()).players()).hasSize(1);
+        lobbies.leave(lobby.id(), reconnected.token());
+        var returned = lobbies.joinAccount(request, UUID.randomUUID(), joinSecret(), other);
+        assertThat(returned.playerId()).isEqualTo(first.playerId());
+        assertThat(returned.session().players()).hasSize(1);
+    }
+
+    @Test
+    void accountReconnectsDuringGameWithoutLosingScore() {
+        var lobby = openPublishedRoom();
+        var request = new LobbyModels.AccountJoinRequest(lobby.code(), null);
+        var first = lobbies.joinAccount(request, UUID.randomUUID(), joinSecret(), other);
+        var round = play.start(lobby.id(), owner);
+        db.update("INSERT INTO game_score_entries(session_id, player_id, round_id, kind, amount) VALUES (?, ?, ?, 'MANUAL', 42)", lobby.id(), first.playerId(), round.roundId());
+        var next = lobbies.joinAccount(request, UUID.randomUUID(), joinSecret(), other);
+        assertThat(next.playerId()).isEqualTo(first.playerId());
+        assertThat(play.guestView(lobby.id(), next.token()).scores()).singleElement().satisfies(score -> assertThat(score.balance()).isEqualTo(42));
+    }
+
+    @Test
+    void guestAndAccountsWithSameNameRemainDistinct() {
+        var lobby = openPublishedRoom();
+        var guest = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Игрок", null), UUID.randomUUID(), joinSecret());
+        var account = lobbies.joinAccount(new LobbyModels.AccountJoinRequest(lobby.code(), null), UUID.randomUUID(), joinSecret(), other);
+        assertThat(account.playerId()).isNotEqualTo(guest.playerId());
+        assertThat(account.session().players()).hasSize(2);
+    }
+
+    @Test
     void opensOnlyPublishedEventsAndReusesTheCurrentVersionsRoom() {
         UUID eventId = saveDraft();
         UUID version = games.publish(eventId, owner, 1).publishedVersionId();
