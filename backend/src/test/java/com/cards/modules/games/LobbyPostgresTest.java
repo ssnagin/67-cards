@@ -175,6 +175,67 @@ class LobbyPostgresTest {
     }
 
     @Test
+    void caseAutoRollsForEveryPlayerAndRecordsEachEffectOnce() {
+        var sectors = List.of(new GameModels.CaseSector(UUID.randomUUID(), "Плюс", 1, "POINTS", 500L, null, null));
+        var stage = new GameModels.Stage(UUID.randomUUID(), "CASE", "Кейс", null, null, null, null, null, null, new GameModels.CaseSettings("AUTO", sectors));
+        UUID event = UUID.randomUUID(); games.save(event, owner, new GameModels.SaveRequest("Игра", 0L, List.of(stage), 1000));
+        var room = lobbies.open(event, owner);
+        var anna = lobbies.join(new LobbyModels.JoinRequest(room.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        var boris = lobbies.join(new LobbyModels.JoinRequest(room.code(), "Борис", null), UUID.randomUUID(), joinSecret());
+        var round = play.start(room.id(), owner);
+        assertThat(round.type()).isEqualTo("CASE"); assertThat(round.phase()).isEqualTo("PREPARING");
+        assertThat(play.caseGuest(room.id(), anna.token()).phase()).isEqualTo("PREPARING");
+        assertThat(play.caseGuest(room.id(), anna.token()).myResult()).isNull();
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.caseHost(room.id(), other));
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.caseGuest(room.id(), joinSecret()));
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.spinCase(room.id(), owner, round.roundId()));
+        db.update("UPDATE game_rounds SET opened_at=clock_timestamp()-interval '1 second' WHERE id=?", round.roundId());
+        var guestState = play.caseGuest(room.id(), anna.token());
+        assertThat(guestState.phase()).isEqualTo("RESULT");
+        assertThat(guestState.results()).isEmpty();
+        assertThat(guestState.myResult()).isNotNull().satisfies(result -> {
+            assertThat(result.sectorTitle()).isEqualTo("Плюс");
+            assertThat(result.change()).isEqualTo(500);
+            assertThat(result.balance()).isEqualTo(1500);
+        });
+        assertThat(play.caseHost(room.id(), owner).results()).hasSize(2).allSatisfy(result -> assertThat(result.change()).isEqualTo(500));
+        assertThat(play.caseGuest(room.id(), anna.token()).myResult()).isEqualTo(guestState.myResult());
+        assertThat(db.queryForObject("SELECT count(*) FROM game_score_entries WHERE kind='CASE'", Integer.class)).isEqualTo(2);
+        assertThat(db.queryForObject("SELECT count(*) FROM game_case_results WHERE round_id=?", Integer.class, round.roundId())).isEqualTo(2);
+        assertThat(play.guestView(room.id(), boris.token()).scores()).allSatisfy(score -> assertThat(score.balance()).isEqualTo(1500));
+        assertThat(play.next(room.id(), owner, round.roundId()).status()).isEqualTo("FINISHED");
+    }
+
+    @Test
+    void caseHostModeRollsPercentFromEachPlayersOwnBalanceAndSpinsOnce() {
+        var sectors = List.of(
+            new GameModels.CaseSector(UUID.randomUUID(), "Десять процентов", 1, "PERCENT", null, 10, 10),
+            new GameModels.CaseSector(UUID.randomUUID(), "Штраф", 0, "POINTS", -999L, null, null));
+        var stage = new GameModels.Stage(UUID.randomUUID(), "CASE", "Кейс", null, null, null, null, null, null, new GameModels.CaseSettings("HOST", sectors));
+        UUID event = UUID.randomUUID(); games.save(event, owner, new GameModels.SaveRequest("Игра", 0L, List.of(stage), 1000));
+        var room = lobbies.open(event, owner);
+        var anna = lobbies.join(new LobbyModels.JoinRequest(room.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        var boris = lobbies.join(new LobbyModels.JoinRequest(room.code(), "Борис", null), UUID.randomUUID(), joinSecret());
+        var started = play.start(room.id(), owner);
+        assertThat(started.phase()).isEqualTo("AWAIT_RESULT");
+        play.adjust(room.id(), owner, UUID.randomUUID(), boris.playerId(), -600, "Коррекция до кейса");
+        assertThat(play.caseHost(room.id(), owner).results()).isEmpty();
+        var state = play.spinCase(room.id(), owner, started.roundId());
+        assertThat(state.phase()).isEqualTo("RESULT");
+        assertThat(state.results()).hasSize(2);
+        var annaResult = state.results().stream().filter(result -> result.playerId().equals(anna.playerId())).findFirst().orElseThrow();
+        var borisResult = state.results().stream().filter(result -> result.playerId().equals(boris.playerId())).findFirst().orElseThrow();
+        assertThat(annaResult.percent()).isEqualTo(10);
+        assertThat(annaResult.change()).isEqualTo(100);
+        assertThat(annaResult.balance()).isEqualTo(1100);
+        assertThat(borisResult.change()).isEqualTo(40);
+        assertThat(borisResult.balance()).isEqualTo(440);
+        assertThat(play.spinCase(room.id(), owner, started.roundId()).results()).isEqualTo(state.results());
+        assertThat(db.queryForObject("SELECT count(*) FROM game_score_entries WHERE kind='CASE'", Integer.class)).isEqualTo(2);
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.spinCase(room.id(), owner, UUID.randomUUID()));
+    }
+
+    @Test
     void signedInPlayerUsesProfileAndReconnectsWithoutDuplicate() {
         var lobby = openPublishedRoom();
         var request = new LobbyModels.AccountJoinRequest(lobby.code(), lobby.inviteId().toString());

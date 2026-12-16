@@ -77,13 +77,26 @@ public final class GameModels {
                                    @NotNull @Size(min=5,max=5) List<@NotNull @jakarta.validation.constraints.DecimalMin("0") @jakarta.validation.constraints.DecimalMax("1000") @jakarta.validation.constraints.Digits(integer=4,fraction=2) BigDecimal> multipliers) {
         public RouletteSettings { if (multipliers != null) multipliers = multipliers.stream().map(value -> value == null ? null : value.stripTrailingZeros()).toList(); }
     }
+    /** POINTS uses a fixed signed amount; PERCENT draws a signed percent from [minPercent, maxPercent] of the player's balance. */
+    public record CaseSector(@NotNull UUID id, @NotBlank @Size(max=200) String title,
+                             @Min(0) @Max(1000000) int weight,
+                             @jakarta.validation.constraints.Pattern(regexp="POINTS|PERCENT") String kind,
+                             @Min(-1000000000) @Max(1000000000) Long amount,
+                             @Min(-100) @Max(1000) Integer minPercent,
+                             @Min(-100) @Max(1000) Integer maxPercent) {}
+    /** launchMode AUTO reveals after the shared countdown; HOST waits for the host's spin command. */
+    public record CaseSettings(@jakarta.validation.constraints.Pattern(regexp="AUTO|HOST") String launchMode,
+                               @NotNull @Size(min=1, max=50) List<@NotNull @Valid CaseSector> sectors) {
+        public CaseSettings { if (launchMode == null) launchMode = "AUTO"; }
+    }
     public record Stage(@NotNull UUID id, @NotBlank String type, @NotBlank @Size(max = 200) String title, String deckId,
                         @Valid QuizSettings quiz, @Valid MarketSettings market, @Valid JeopardySettings jeopardy,
-                        @Valid AuctionSettings auction, @Valid RouletteSettings roulette) {
-        public Stage(UUID id, String type, String title, String deckId, QuizSettings quiz, MarketSettings market, JeopardySettings jeopardy, AuctionSettings auction) { this(id, type, title, deckId, quiz, market, jeopardy, auction, null); }
-        public Stage(UUID id, String type, String title, String deckId, QuizSettings quiz, MarketSettings market, JeopardySettings jeopardy) { this(id, type, title, deckId, quiz, market, jeopardy, null); }
-        public Stage(UUID id, String type, String title, String deckId, QuizSettings quiz, MarketSettings market) { this(id, type, title, deckId, quiz, market, null); }
-        public Stage(UUID id, String type, String title, String deckId) { this(id, type, title, deckId, null, null); }
+                        @Valid AuctionSettings auction, @Valid RouletteSettings roulette, @Valid CaseSettings caseSettings) {
+        public Stage(UUID id, String type, String title, String deckId, QuizSettings quiz, MarketSettings market, JeopardySettings jeopardy, AuctionSettings auction, RouletteSettings roulette) { this(id, type, title, deckId, quiz, market, jeopardy, auction, roulette, null); }
+        public Stage(UUID id, String type, String title, String deckId, QuizSettings quiz, MarketSettings market, JeopardySettings jeopardy, AuctionSettings auction) { this(id, type, title, deckId, quiz, market, jeopardy, auction, null, null); }
+        public Stage(UUID id, String type, String title, String deckId, QuizSettings quiz, MarketSettings market, JeopardySettings jeopardy) { this(id, type, title, deckId, quiz, market, jeopardy, null, null, null); }
+        public Stage(UUID id, String type, String title, String deckId, QuizSettings quiz, MarketSettings market) { this(id, type, title, deckId, quiz, market, null, null, null, null); }
+        public Stage(UUID id, String type, String title, String deckId) { this(id, type, title, deckId, null, null, null, null, null, null); }
     }
 
     /** Percentages are ordered by rank: best first and worst first respectively. */

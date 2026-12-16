@@ -20,6 +20,7 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class PlayService {
     private static final java.security.SecureRandom ROULETTE_RANDOM = new java.security.SecureRandom();
+    private static final java.security.SecureRandom CASE_RANDOM = new java.security.SecureRandom();
     private static final java.util.Set<Integer> RED_NUMBERS = java.util.Set.of(1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36);
     private final JdbcTemplate db;
     private final ObjectMapper json;
@@ -99,6 +100,10 @@ public class PlayService {
                        int minBet, int maxBet, List<PlayerScore> scores, Instant serverNow, Long availableBalance, ImageRef image, DynamicBalance.Draw leaderDraw, String answerRule, List<Integer> correctOptions, List<Integer> chosenOptions) {}
     public record RouletteBet(UUID id, String kind, Integer number, long amount) {}
     public record RouletteState(UUID roundId, String phase, Integer result, long minBet, long maxBet, Long availableBalance, Long change, List<RouletteBet> bets, Instant deadline, Instant serverNow) {}
+    public record CaseSectorView(UUID id, String title, int weight, String kind, Long amount, Integer minPercent, Integer maxPercent) {}
+    /** baseAmount is the sector effect before rank modifiers; change is the final amount written to the score log. */
+    public record CaseResult(UUID playerId, String playerName, UUID sectorId, String sectorTitle, String kind, Long amount, Integer minPercent, Integer maxPercent, Integer percent, long baseAmount, long change, long balance) {}
+    public record CaseState(UUID roundId, String phase, String launchMode, String stageTitle, List<CaseSectorView> sectors, List<CaseResult> results, CaseResult myResult, Instant opensAt, Instant serverNow) {}
     private record Session(UUID version, String status, Instant expires) {}
     private record Round(UUID id, UUID stageId, UUID questionId, int sequence, String phase, Instant opened, Instant deadline, Integer result) {}
     private record Item(UUID stageId, UUID questionId, String type, int seconds, String title) {}
@@ -366,10 +371,12 @@ public class PlayService {
         Instant now = dbNow();
         if (round.phase().equals("PREPARING")) {
             if (now.isBefore(round.opened())) return;
+            if (stageType(round).equals("CASE")) { settleCase(session, round); return; }
             db.update("UPDATE game_rounds SET phase='OPEN' WHERE id=?", round.id());
             round = current(session);
         }
         if (!round.phase().equals("OPEN")) return;
+        if (stageType(round).equals("CASE")) return;
         if (stageType(round).equals("ROULETTE")) {
             if (forced || !now.isBefore(round.deadline())) settleRoulette(session, round);
             return;
@@ -431,6 +438,10 @@ public class PlayService {
             openAuction(sessionId, item.stageId(), previous == null ? 0 : previous.sequence() + 1, lot);
             return;
         }
+        if (item.type().equals("CASE")) {
+            openCase(sessionId, item.stageId(), previous == null ? 0 : previous.sequence() + 1);
+            return;
+        }
         if (item.type().equals("QUIZ") && item.questionId() == null) throw conflict("В викторине нет вопросов");
         // The shared preparation period gives polling clients time to receive the question before the clock begins.
         Instant opens = dbNow().plusSeconds(6);
@@ -461,6 +472,7 @@ public class PlayService {
                 """, (rs, row) -> new ImageRef("events/" + rs.getObject(2, UUID.class), rs.getObject(1, UUID.class)), round.id()).stream().findFirst().orElse(null);
             return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), round.opened(), round.deadline(), null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), auctionImage, leaderDraw, null, List.of(), List.of());
         }
+        if (stage.type().equals("CASE")) return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), round.opened(), null, null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), null, leaderDraw, null, List.of(), List.of());
         // The shared countdown is public, but the question is withheld until the start time.
         if (round.phase().equals("PREPARING")) return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), round.opened(), round.deadline(), null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), null, leaderDraw, null, List.of(), List.of());
         if (round.questionId() != null) {
@@ -553,6 +565,104 @@ public class PlayService {
     private AuctionConfig auctionConfig(UUID stage) {
         return db.queryForObject("SELECT minimum_step,extension_seconds,close_mode,step_type FROM event_version_auction_settings WHERE stage_id=?",
             (rs, row) -> new AuctionConfig(rs.getInt(1), rs.getInt(2), rs.getString(3), rs.getString(4)), stage);
+    }
+
+    /** AUTO keeps the shared six-second countdown and reveals the stored roll by itself; HOST waits for spinCase. */
+    private void openCase(UUID session, UUID stage, int sequence) {
+        String launchMode = db.queryForObject("SELECT launch_mode FROM event_version_case_settings WHERE stage_id=?", String.class, stage);
+        Instant now = dbNow();
+        Instant opens = now.plusSeconds(6);
+        UUID roundId = UUID.randomUUID();
+        if ("HOST".equals(launchMode)) {
+            db.update("INSERT INTO game_rounds(id,session_id,stage_id,sequence_no,phase,opened_at,deadline) VALUES (?,?,?,?,'AWAIT_RESULT',?,?)", roundId, session, stage, sequence, Timestamp.from(now), Timestamp.from(now));
+        } else {
+            db.update("INSERT INTO game_rounds(id,session_id,stage_id,sequence_no,phase,opened_at,deadline) VALUES (?,?,?,?,'PREPARING',?,?)", roundId, session, stage, sequence, Timestamp.from(opens), Timestamp.from(opens));
+        }
+        new DynamicBalance(db).snapshot(session, roundId);
+    }
+
+    /** Every active player gets an independent weighted roll, then the positive result goes through rank modifiers. */
+    private void settleCase(UUID session, Round round) {
+        record Sector(UUID id, String title, int weight, String kind, Long amount, Integer minPercent, Integer maxPercent) {}
+        var sectors = db.query("SELECT id,title,weight,kind,amount,min_percent,max_percent FROM event_version_case_sectors WHERE stage_id=? ORDER BY position",
+            (rs, row) -> new Sector(rs.getObject(1, UUID.class), rs.getString(2), rs.getInt(3), rs.getString(4), rs.getObject(5, Long.class), rs.getObject(6, Integer.class), rs.getObject(7, Integer.class)), round.stageId());
+        long total = sectors.stream().mapToLong(Sector::weight).sum();
+        if (sectors.isEmpty() || total <= 0) throw new IllegalStateException("Invalid case sector weights");
+        var weights = sectors.stream().map(Sector::weight).toList();
+        var dynamic = new DynamicBalance(db);
+        for (UUID player : activePlayerIds(session)) {
+            Sector sector = sectors.get(CaseRules.pick(CASE_RANDOM.nextLong(total), weights));
+            Integer percent = null;
+            long base;
+            if ("PERCENT".equals(sector.kind())) {
+                percent = CaseRules.percent(sector.minPercent(), sector.maxPercent(), CASE_RANDOM.nextInt(sector.maxPercent() - sector.minPercent() + 1));
+                base = CaseRules.percentDelta(balance(session, player), percent);
+            } else {
+                base = sector.amount();
+            }
+            long change = dynamic.reward(session, round.id(), player, base);
+            int inserted = db.update("INSERT INTO game_case_results(round_id,player_id,sector_id,percent,base_amount,amount) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING", round.id(), player, sector.id(), percent, base, change);
+            if (inserted == 1) score(session, player, round.id(), "CASE", change);
+        }
+        dynamic.draw(session, round.id());
+        db.update("UPDATE game_rounds SET phase='RESULT', result_at=clock_timestamp() WHERE id=?", round.id());
+    }
+
+    public CaseState caseHost(UUID id, long owner) {
+        Session session = hostSession(id, owner);
+        if (session.status().equals("RUNNING") && needsSettlement(id)) settleLocked(id);
+        return inRead(() -> caseState(id, null));
+    }
+
+    public CaseState caseGuest(UUID id, String token) {
+        Session session = session(id, false);
+        if (!session.status().equals("RUNNING")) throw conflict("Игра не идёт");
+        UUID player = player(id, token);
+        if (needsSettlement(id)) settleLocked(id);
+        return inRead(() -> caseState(id, player));
+    }
+
+    @Transactional
+    public CaseState spinCase(UUID id, long owner, UUID expected) {
+        Session session = hostLock(id, owner);
+        if (!session.status().equals("RUNNING")) throw conflict("Игра не идёт");
+        Round round = current(id);
+        if (round == null || !stageType(round).equals("CASE")) throw conflict("Сейчас не кейс");
+        if (!round.id().equals(expected)) throw conflict("Раунд изменился");
+        if (round.phase().equals("RESULT")) return caseState(id, null);
+        String launchMode = db.queryForObject("SELECT launch_mode FROM event_version_case_settings WHERE stage_id=?", String.class, round.stageId());
+        if (!"HOST".equals(launchMode)) throw conflict("Кейс запускается автоматически");
+        if (!round.phase().equals("AWAIT_RESULT")) throw conflict("Дождитесь запуска кейса");
+        settleCase(id, round);
+        return caseState(id, null);
+    }
+
+    private CaseState caseState(UUID session, UUID viewer) {
+        Round round = current(session);
+        if (round == null || !stageType(round).equals("CASE")) throw conflict("Сейчас не кейс");
+        String launchMode = db.queryForObject("SELECT launch_mode FROM event_version_case_settings WHERE stage_id=?", String.class, round.stageId());
+        String title = db.queryForObject("SELECT title FROM event_version_stages WHERE id=?", String.class, round.stageId());
+        var sectors = db.query("SELECT id,title,weight,kind,amount,min_percent,max_percent FROM event_version_case_sectors WHERE stage_id=? ORDER BY position",
+            (rs, row) -> new CaseSectorView(rs.getObject(1, UUID.class), rs.getString(2), rs.getInt(3), rs.getString(4), rs.getObject(5, Long.class), rs.getObject(6, Integer.class), rs.getObject(7, Integer.class)), round.stageId());
+        List<CaseResult> results = List.of();
+        CaseResult myResult = null;
+        if (round.phase().equals("RESULT")) {
+            String sql = """
+                SELECT r.player_id, p.name, r.sector_id, s.title, s.kind, s.amount, s.min_percent, s.max_percent, r.percent, r.base_amount, r.amount
+                FROM game_case_results r
+                JOIN session_players p ON p.id=r.player_id
+                JOIN event_version_case_sectors s ON s.id=r.sector_id
+                WHERE r.round_id=?
+                """ + (viewer == null ? "" : " AND r.player_id=?") + " ORDER BY p.seat";
+            Object[] args = viewer == null ? new Object[]{round.id()} : new Object[]{round.id(), viewer};
+            var rows = db.query(sql, (rs, row) -> {
+                UUID playerId = rs.getObject(1, UUID.class);
+                return new CaseResult(playerId, rs.getString(2), rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5), rs.getObject(6, Long.class), rs.getObject(7, Integer.class), rs.getObject(8, Integer.class), rs.getObject(9, Integer.class), rs.getLong(10), rs.getLong(11), balance(session, playerId));
+            }, args);
+            if (viewer == null) results = rows;
+            else myResult = rows.stream().findFirst().orElse(null);
+        }
+        return new CaseState(round.id(), round.phase(), launchMode, title, sectors, results, myResult, round.opened(), dbNow());
     }
 
     private void openAuction(UUID session, UUID stage, int sequence, UUID lot) {

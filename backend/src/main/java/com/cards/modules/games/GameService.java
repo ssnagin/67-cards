@@ -115,6 +115,14 @@ public class GameService {
             var config = db.queryForObject("SELECT seconds,min_bet,max_bet FROM event_draft_roulette_settings WHERE event_id=? AND stage_id=?", (rs, row) -> new GameModels.RouletteSettings(rs.getInt(1), rs.getLong(2), rs.getLong(3), weights, multipliers), draft.id(), stage.id());
             draft.stages().set(i, new Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), null, null, null, null, config));
         }
+        for (Draft draft : drafts) for (int i = 0; i < draft.stages().size(); i++) {
+            Stage stage = draft.stages().get(i);
+            if (!stage.type().equals("CASE")) continue;
+            String launchMode = db.queryForObject("SELECT launch_mode FROM event_draft_case_settings WHERE event_id=? AND stage_id=?", String.class, draft.id(), stage.id());
+            var sectors = db.query("SELECT id,title,weight,kind,amount,min_percent,max_percent FROM event_draft_case_sectors WHERE event_id=? AND stage_id=? ORDER BY position",
+                (rs, row) -> new GameModels.CaseSector(rs.getObject(1, UUID.class), rs.getString(2), rs.getInt(3), rs.getString(4), rs.getObject(5, Long.class), rs.getObject(6, Integer.class), rs.getObject(7, Integer.class)), draft.id(), stage.id());
+            draft.stages().set(i, new Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), null, null, null, null, null, new GameModels.CaseSettings(launchMode, sectors)));
+        }
         return drafts;
     }
 
@@ -200,7 +208,8 @@ public class GameService {
     private void checkStages(List<Stage> stages) {
         var ids = new HashSet<UUID>();
         for (Stage stage : stages) {
-            if (!List.of("QUIZ", "MARKET", "JEOPARDY", "AUCTION", "ROULETTE").contains(stage.type())) throw new IllegalArgumentException("Неизвестный тип этапа");
+            if (!List.of("QUIZ", "MARKET", "JEOPARDY", "AUCTION", "ROULETTE", "CASE").contains(stage.type())) throw new IllegalArgumentException("Неизвестный тип этапа");
+            if (stage.type().equals("CASE")) checkCase(stage.caseSettings());
             if (stage.type().equals("ROULETTE")) {
                 var r = stage.roulette();
                 if (r == null || r.weights() == null || r.weights().size() != 37 || r.multipliers() == null || r.multipliers().size() != 5 || r.minBet() < 1 || r.maxBet() < r.minBet() || r.weights().stream().mapToLong(Integer::longValue).sum() == 0) throw new IllegalArgumentException("Проверьте веса секторов, коэффициенты и ограничения ставок");
@@ -231,6 +240,23 @@ public class GameService {
         }
     }
 
+    private void checkCase(GameModels.CaseSettings settings) {
+        if (settings == null || settings.sectors() == null || settings.sectors().isEmpty() || settings.sectors().size() > 50) throw new IllegalArgumentException("Добавьте от одного до 50 секторов кейса");
+        if (settings.launchMode() == null || !List.of("AUTO", "HOST").contains(settings.launchMode())) throw new IllegalArgumentException("Выберите режим запуска кейса");
+        var sectorIds = new HashSet<UUID>();
+        long totalWeight = 0;
+        for (var sector : settings.sectors()) {
+            if (sector.id() == null || !sectorIds.add(sector.id()) || sector.title() == null || sector.title().isBlank() || sector.title().length() > 200) throw new IllegalArgumentException("Проверьте названия секторов кейса");
+            totalWeight += sector.weight();
+            if ("POINTS".equals(sector.kind())) {
+                if (sector.amount() == null || sector.amount() < -1_000_000_000L || sector.amount() > 1_000_000_000L || sector.minPercent() != null || sector.maxPercent() != null) throw new IllegalArgumentException("Проверьте сумму сектора кейса");
+            } else if ("PERCENT".equals(sector.kind())) {
+                if (sector.amount() != null || sector.minPercent() == null || sector.maxPercent() == null || sector.minPercent() < -100 || sector.maxPercent() > 1000 || sector.minPercent() > sector.maxPercent()) throw new IllegalArgumentException("Проверьте процентный диапазон сектора кейса");
+            } else throw new IllegalArgumentException("Неизвестный эффект сектора кейса");
+        }
+        if (totalWeight <= 0) throw new IllegalArgumentException("Хотя бы один сектор кейса должен иметь вес больше нуля");
+    }
+
     private void saveStages(UUID id, List<Stage> stages) {
         for (int position = 0; position < stages.size(); position++) {
             Stage stage = stages.get(position);
@@ -247,6 +273,14 @@ public class GameService {
                 for (var c : stage.jeopardy().categories()) {
                     db.update("INSERT INTO event_draft_jeopardy_categories(event_id,stage_id,id,position,title,deck_id) VALUES (?,?,?,?,?,?)", id, stage.id(), c.id(), categoryPosition++, c.title(), c.deckId());
                     for (var price : c.prices()) db.update("INSERT INTO event_draft_jeopardy_prices VALUES (?,?,?,?,?)", id, stage.id(), c.id(), price.cardId(), price.points());
+                }
+            } else if (stage.type().equals("CASE")) {
+                var c = stage.caseSettings();
+                db.update("INSERT INTO event_draft_case_settings(event_id, stage_id, launch_mode) VALUES (?,?,?)", id, stage.id(), c.launchMode());
+                for (int i = 0; i < c.sectors().size(); i++) {
+                    var s = c.sectors().get(i);
+                    db.update("INSERT INTO event_draft_case_sectors(event_id,stage_id,id,position,title,weight,kind,amount,min_percent,max_percent) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        id, stage.id(), s.id(), i, s.title(), s.weight(), s.kind(), s.amount(), s.minPercent(), s.maxPercent());
                 }
             } else if (stage.type().equals("ROULETTE")) {
                 var r = stage.roulette();
@@ -325,6 +359,20 @@ public class GameService {
     }
 
     private void publishStage(UUID version, int position, Stage stage, Long owner) {
+        if (stage.type().equals("CASE")) {
+            var c = stage.caseSettings();
+            checkCase(c);
+            UUID stageId = UUID.randomUUID();
+            // The stage table requires positive seconds; CASE uses the shared six-second countdown instead.
+            db.update("INSERT INTO event_version_stages(id,version_id,position,title,type,seconds,points) VALUES (?,?,?,?, 'CASE', 60, 0)", stageId, version, position, stage.title());
+            db.update("INSERT INTO event_version_case_settings(stage_id,launch_mode) VALUES (?,?)", stageId, c.launchMode());
+            for (int i = 0; i < c.sectors().size(); i++) {
+                var s = c.sectors().get(i);
+                db.update("INSERT INTO event_version_case_sectors(id,stage_id,position,title,weight,kind,amount,min_percent,max_percent) VALUES (?,?,?,?,?,?,?,?,?)",
+                    UUID.randomUUID(), stageId, i, s.title(), s.weight(), s.kind(), s.amount(), s.minPercent(), s.maxPercent());
+            }
+            return;
+        }
         if (stage.type().equals("ROULETTE")) {
             var r = stage.roulette();
             UUID stageId = UUID.randomUUID();

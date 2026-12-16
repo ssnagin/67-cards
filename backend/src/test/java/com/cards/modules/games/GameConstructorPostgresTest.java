@@ -281,6 +281,30 @@ class GameConstructorPostgresTest {
     }
 
     @Test
+    void caseSettingsRoundTripCopyIntoSessionsAndRejectZeroWeight() throws Exception {
+        var sectors = List.of(
+            new GameModels.CaseSector(UUID.randomUUID(), "Плюс", 30, "POINTS", 500L, null, null),
+            new GameModels.CaseSector(UUID.randomUUID(), "Процент", 20, "PERCENT", null, -20, 30));
+        var stage = new GameModels.Stage(UUID.randomUUID(), "CASE", "Кейс", null, null, null, null, null, null, new GameModels.CaseSettings("HOST", sectors));
+        UUID event = UUID.randomUUID(); var request = new GameModels.SaveRequest("Игра", 0L, List.of(stage));
+        assertThat(save(event, request).getResponse().getStatus()).isEqualTo(200);
+        assertThat(save(event, request).getResponse().getStatus()).isEqualTo(200);
+        mvc.perform(get("/api/events/{id}", event)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.stages[0].caseSettings.launchMode").value("HOST"))
+            .andExpect(jsonPath("$.stages[0].caseSettings.sectors[0].title").value("Плюс"))
+            .andExpect(jsonPath("$.stages[0].caseSettings.sectors[0].amount").value(500))
+            .andExpect(jsonPath("$.stages[0].caseSettings.sectors[1].minPercent").value(-20))
+            .andExpect(jsonPath("$.stages[0].caseSettings.sectors[1].maxPercent").value(30));
+        publishedVersion(event, 1);
+        assertThat(db.queryForObject("SELECT launch_mode FROM event_version_case_settings", String.class)).isEqualTo("HOST");
+        assertThat(db.queryForList("SELECT kind FROM event_version_case_sectors ORDER BY position", String.class)).containsExactly("POINTS", "PERCENT");
+        assertThat(db.queryForList("SELECT weight FROM event_version_case_sectors ORDER BY position", Integer.class)).containsExactly(30, 20);
+        var zero = new GameModels.CaseSettings("AUTO", List.of(new GameModels.CaseSector(UUID.randomUUID(), "Пусто", 0, "POINTS", 10L, null, null)));
+        var badStage = new GameModels.Stage(UUID.randomUUID(), "CASE", "Кейс", null, null, null, null, null, null, zero);
+        assertThat(save(UUID.randomUUID(), new GameModels.SaveRequest("Ошибка", 0L, List.of(badStage))).getResponse().getStatus()).isBetween(400, 499);
+    }
+
+    @Test
     void jeopardyCollectionPublishesOpenAnswerWithoutQuizOptions() throws Exception {
         var card = quizCard();
         card.setId("card-a");

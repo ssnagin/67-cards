@@ -397,6 +397,48 @@ async function addRoulette() {
   const stage: GameStage = { id: crypto.randomUUID(), type: 'ROULETTE', title: 'Рулетка', roulette: { seconds: 30, minBet: 1, maxBet: 1000, weights: Array(37).fill(1), multipliers: [36, 2, 2, 2, 2] } }
   if (await save({ ...game.value, stages: [...game.value.stages, stage] })) { const saved = serverGame.value?.stages.find(item => item.id === stage.id); if (saved) { editingStage.value = stage.id; stageForm.value = JSON.parse(JSON.stringify(saved)) as GameStage } }
 }
+// Default case set: fixed points and per-player percent ranges cover both effect kinds.
+async function addCase() {
+  if (!game.value || stageDirty.value) return
+  const stage: GameStage = {
+    id: crypto.randomUUID(), type: 'CASE', title: 'Кейс',
+    caseSettings: {
+      launchMode: 'AUTO',
+      sectors: [
+        { id: crypto.randomUUID(), title: 'Небольшой плюс', weight: 30, kind: 'POINTS', amount: 500, minPercent: null, maxPercent: null },
+        { id: crypto.randomUUID(), title: 'Потеря', weight: 20, kind: 'POINTS', amount: -300, minPercent: null, maxPercent: null },
+        { id: crypto.randomUUID(), title: 'Крупный выигрыш', weight: 10, kind: 'POINTS', amount: 1000, minPercent: null, maxPercent: null },
+        { id: crypto.randomUUID(), title: 'Удача в процентах', weight: 20, kind: 'PERCENT', amount: null, minPercent: 10, maxPercent: 30 },
+        { id: crypto.randomUUID(), title: 'Риск в процентах', weight: 15, kind: 'PERCENT', amount: null, minPercent: -20, maxPercent: -5 },
+        { id: crypto.randomUUID(), title: 'Без изменений', weight: 5, kind: 'POINTS', amount: 0, minPercent: null, maxPercent: null },
+      ],
+    },
+  }
+  if (await save({ ...game.value, stages: [...game.value.stages, stage] })) {
+    const saved = serverGame.value?.stages.find(item => item.id === stage.id)
+    if (saved) { editingStage.value = stage.id; stageForm.value = JSON.parse(JSON.stringify(saved)) as GameStage }
+  }
+}
+function addCaseSector() {
+  stageForm.value?.caseSettings?.sectors.push({ id: crypto.randomUUID(), title: '', weight: 10, kind: 'POINTS', amount: 100, minPercent: null, maxPercent: null })
+}
+function changeCaseKind(sector: NonNullable<NonNullable<GameStage['caseSettings']>['sectors']>[number], kind: string) {
+  if (kind !== 'POINTS' && kind !== 'PERCENT') return
+  sector.kind = kind
+  if (kind === 'POINTS') { sector.amount ??= 100; sector.minPercent = null; sector.maxPercent = null }
+  else { sector.amount = null; sector.minPercent ??= 10; sector.maxPercent ??= 30 }
+}
+type CaseSectorForm = NonNullable<NonNullable<GameStage['caseSettings']>['sectors']>[number]
+function setCaseNumber(sector: CaseSectorForm, field: 'amount' | 'minPercent' | 'maxPercent', value: string | number) {
+  const parsed = typeof value === 'number' ? value : Number(value)
+  sector[field] = Number.isFinite(parsed) ? parsed : 0
+}
+function moveCaseSector(index: number, direction: number) {
+  const list = stageForm.value?.caseSettings?.sectors
+  if (!list || index + direction < 0 || index + direction >= list.length) return
+  const item = list.splice(index, 1)[0]
+  if (item) list.splice(index + direction, 0, item)
+}
 async function addAuction() {
   if (!game.value || stageDirty.value) return
   const stage: GameStage = { id: crypto.randomUUID(), type: 'AUCTION', title: 'Аукцион', auction: { seconds: 60, minimumStep: 10, extensionSeconds: 0, closeMode: 'TIMED', stepType: 'LINEAR', disputeMethod: 'HIGHEST_BID', noBidAction: 'SKIP', lots: [] } }
@@ -420,6 +462,7 @@ async function saveStageSettings(close = true) {
   const form = stageForm.value
   const numeric = form.quiz ? [form.quiz.seconds, form.quiz.points, form.quiz.speedBonus, form.quiz.wrongPenalty] : form.market ? [form.market.seconds, form.market.minBet, form.market.maxBet, form.market.noWinnersAmount, form.market.noBetsAmount] : []
   if (form.roulette && (!Number.isInteger(form.roulette.seconds) || form.roulette.seconds < 1 || form.roulette.seconds > 3600 || !Number.isInteger(form.roulette.minBet) || !Number.isInteger(form.roulette.maxBet) || form.roulette.minBet < 1 || form.roulette.maxBet > 1000000 || form.roulette.maxBet < form.roulette.minBet || form.roulette.weights.length !== 37 || form.roulette.weights.some(value => !Number.isInteger(value) || value < 0 || value > 1000000) || !form.roulette.weights.some(value => value > 0) || form.roulette.multipliers.length !== 5 || form.roulette.multipliers.some(value => !Number.isFinite(value) || value < 0 || value > 1000 || Math.abs(value * 100 - Math.round(value * 100)) > 1e-7))) { if (close) error.value = 'Проверьте время, ставки, веса и коэффициенты рулетки.'; return }
+  if (form.caseSettings && (!['AUTO', 'HOST'].includes(form.caseSettings.launchMode) || !form.caseSettings.sectors.length || form.caseSettings.sectors.length > 50 || form.caseSettings.sectors.some(sector => typeof sector.title !== 'string' || !sector.title.trim() || sector.title.length > 200 || !Number.isInteger(sector.weight) || sector.weight < 0 || sector.weight > 1000000 || (sector.kind === 'POINTS' ? !Number.isInteger(sector.amount) || sector.amount! < -1000000000 || sector.amount! > 1000000000 : sector.kind === 'PERCENT' ? !Number.isInteger(sector.minPercent) || !Number.isInteger(sector.maxPercent) || sector.minPercent! < -100 || sector.maxPercent! > 1000 || sector.minPercent! > sector.maxPercent! : true)) || !form.caseSettings.sectors.some(sector => sector.weight > 0))) { if (close) error.value = 'Проверьте режим запуска, названия, веса и эффекты секторов кейса.'; return }
   if (form.auction && (!Number.isInteger(form.auction.seconds) || form.auction.seconds < 1 || form.auction.seconds > 3600 || !Number.isInteger(form.auction.minimumStep) || form.auction.minimumStep < 1 || form.auction.minimumStep > 1000000 || !Number.isInteger(form.auction.extensionSeconds) || form.auction.extensionSeconds < 0 || form.auction.extensionSeconds > 3600 || form.auction.lots.some(lot => !Number.isInteger(lot.startPrice) || lot.startPrice < 0 || lot.startPrice > 1000000000))) { if (close) error.value = 'Проверьте время торгов, шаг, продление и начальные цены лотов.'; return }
   if (form.jeopardy && (!Number.isInteger(form.jeopardy.seconds) || form.jeopardy.seconds < 1 || form.jeopardy.seconds > 3600 || (form.jeopardy.wrongPenalty !== null && (!Number.isInteger(form.jeopardy.wrongPenalty) || form.jeopardy.wrongPenalty < 0 || form.jeopardy.wrongPenalty > 1000000)) || !Number.isInteger(form.jeopardy.manualBonusPercent ?? 100) || (form.jeopardy.manualBonusPercent ?? 100) < 100 || (form.jeopardy.manualBonusPercent ?? 100) > 1000)) { if (close) error.value = 'Проверьте время, штраф и коэффициент ответа.'; return }
   if (numeric.some(value => !Number.isInteger(value) || value < 0 || value > 1000000) || (form.quiz && (form.quiz.seconds < 1 || form.quiz.seconds > 3600)) || (form.market && (form.market.seconds < 1 || form.market.seconds > 3600 || form.market.minBet > form.market.maxBet))) { if (close) error.value = 'Проверьте время и диапазон ставок или баллов.'; return }
@@ -548,7 +591,7 @@ function drop(id: string, event: DragEvent) {
                 <AppIcon name="grip" :size="16" />
               </span>
               <AppIcon name="help" :size="18" class="shrink-0 text-link" />
-              <span class="min-w-0 flex-1 break-words">{{ stage.type === 'MARKET' ? stage.market?.question || stage.title : collectionsById.get(stage.deckId ?? '')?.title ?? stage.title }} <span v-if="stage.type === 'MARKET'"> · Рынок прогнозов</span><span v-else-if="stage.type === 'JEOPARDY'"> · Своя игра</span><span v-else-if="stage.type !== 'QUIZ'">(неподдерживаемый тип: {{ stage.type }})</span><span v-else-if="!stage.deckId"> (коллекция не выбрана)</span><span v-else-if="deckStatuses[stage.deckId] === 'unavailable'"> (коллекция недоступна)</span><span v-else-if="deckStatuses[stage.deckId] === 'unknown'"> (не удалось проверить доступ к коллекции)</span><span v-else-if="deckStatuses[stage.deckId] === 'checking'"> (проверяем доступ)</span></span>
+              <span class="min-w-0 flex-1 break-words">{{ stage.type === 'MARKET' ? stage.market?.question || stage.title : collectionsById.get(stage.deckId ?? '')?.title ?? stage.title }} <span v-if="stage.type === 'MARKET'"> · Рынок прогнозов</span><span v-else-if="stage.type === 'JEOPARDY'"> · Своя игра</span><span v-else-if="stage.type === 'CASE'"> · Кейс</span><span v-else-if="stage.type !== 'QUIZ'">(неподдерживаемый тип: {{ stage.type }})</span><span v-else-if="!stage.deckId"> (коллекция не выбрана)</span><span v-else-if="deckStatuses[stage.deckId] === 'unavailable'"> (коллекция недоступна)</span><span v-else-if="deckStatuses[stage.deckId] === 'unknown'"> (не удалось проверить доступ к коллекции)</span><span v-else-if="deckStatuses[stage.deckId] === 'checking'"> (проверяем доступ)</span></span>
               <button type="button" class="editor-control disabled:opacity-40" :disabled="index === 0 || stageDirty" :aria-label="`Переместить выше: ${stage.title}`" @click="moveStage(stage.id, stages[index - 1]?.id)"><AppIcon name="chevron-up" :size="14" /></button>
               <button type="button" class="editor-control disabled:opacity-40" :disabled="index === stages.length - 1 || stageDirty" :aria-label="`Переместить ниже: ${stage.title}`" @click="moveStage(stage.id, stages[index + 1]?.id)"><AppIcon name="chevron-down" :size="14" /></button>
               <button type="button" class="editor-control" :aria-label="`Настройки этапа «${stage.title}»`" :aria-expanded="editingStage === stage.id" @click="editStage(stage)"><AppIcon name="settings" :size="16" /></button>
@@ -621,6 +664,33 @@ function drop(id: string, event: DragEvent) {
                   <fieldset class="space-y-2 sm:col-span-2"><legend class="font-semibold">Коэффициенты выплат с возвратом ставки</legend><label v-for="(label, multiplierIndex) in ['Число', 'Красное', 'Чёрное', 'Чётное', 'Нечётное']" :key="label" class="block">{{ label }}<UInput v-model.number="stageForm.roulette.multipliers[multiplierIndex]" type="number" min="0" max="1000" step="0.01" required /></label></fieldset>
                   <details class="sm:col-span-2"><summary class="min-h-11 cursor-pointer">Веса секторов</summary><p class="text-sm text-muted">Ноль исключает сектор. При равных весах все числа равновероятны.</p><div class="grid grid-cols-3 gap-2 sm:grid-cols-6"><label v-for="(_, number) in stageForm.roulette.weights" :key="number">{{ number }}<UInput v-model.number="stageForm.roulette.weights[number]" type="number" min="0" max="1000000" required /></label></div></details>
                 </template>
+                <template v-if="stageForm.caseSettings">
+                  <label class="sm:col-span-2">Запуск этапа
+                    <USelect :model-value="stageForm.caseSettings.launchMode" :options="[{ label: 'Автоматически после отсчёта', value: 'AUTO' }, { label: 'По кнопке ведущего', value: 'HOST' }]" @update:model-value="stageForm.caseSettings.launchMode = $event === 'HOST' ? 'HOST' : 'AUTO'" />
+                  </label>
+                  <p class="text-sm text-muted sm:col-span-2">У каждого активного игрока свой серверный бросок по весам секторов. Эффект применяется к балансу каждого игрока отдельно; на положительный результат действуют модификаторы динамического баланса. Баланс может стать отрицательным.</p>
+                  <div v-for="(sector, sectorIndex) in stageForm.caseSettings.sectors" :key="sector.id" class="space-y-2 rounded-control border border-divider p-3 sm:col-span-2">
+                    <label class="block">Название сектора<UInput v-model="sector.title" maxlength="200" placeholder="Например, «Крупный выигрыш»" required /></label>
+                    <div class="grid gap-2 sm:grid-cols-3">
+                      <label>Вес<UInput v-model.number="sector.weight" type="number" min="0" max="1000000" required /></label>
+                      <label>Эффект
+                        <USelect :model-value="sector.kind" :options="[{ label: 'Баллы (±)', value: 'POINTS' }, { label: 'Процент от баланса', value: 'PERCENT' }]" @update:model-value="changeCaseKind(sector, String($event))" />
+                      </label>
+                      <label v-if="sector.kind === 'POINTS'">Баллы (можно минус)<UInput :model-value="sector.amount ?? 0" type="number" min="-1000000000" max="1000000000" required @update:model-value="setCaseNumber(sector, 'amount', $event)" /></label>
+                    </div>
+                    <div v-if="sector.kind === 'PERCENT'" class="grid gap-2 sm:grid-cols-2">
+                      <label>Минимальный процент<UInput :model-value="sector.minPercent ?? 0" type="number" min="-100" max="1000" required @update:model-value="setCaseNumber(sector, 'minPercent', $event)" /></label>
+                      <label>Максимальный процент<UInput :model-value="sector.maxPercent ?? 0" type="number" min="-100" max="1000" required @update:model-value="setCaseNumber(sector, 'maxPercent', $event)" /></label>
+                      <p class="text-sm text-muted sm:col-span-2">Игроку случайно выпадает процент из диапазона; итог — этот процент от его текущего баланса. Отрицательные значения списывают баллы.</p>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                      <button type="button" class="editor-control" :disabled="sectorIndex === 0" @click="moveCaseSector(sectorIndex, -1)">Выше</button>
+                      <button type="button" class="editor-control" :disabled="sectorIndex === stageForm.caseSettings.sectors.length - 1" @click="moveCaseSector(sectorIndex, 1)">Ниже</button>
+                      <button type="button" class="editor-control text-danger" @click="stageForm.caseSettings.sectors.splice(sectorIndex, 1)">Удалить сектор</button>
+                    </div>
+                  </div>
+                  <button type="button" class="editor-control sm:col-span-2" @click="addCaseSector">Добавить сектор</button>
+                </template>
                 <template v-if="stageForm.auction">
                   <label>Завершение торгов
                     <USelect v-model="stageForm.auction.closeMode" :options="[{ label: 'По таймеру', value: 'TIMED' }, { label: 'Решением ведущего (без таймера)', value: 'HOST' }]" />
@@ -669,6 +739,7 @@ function drop(id: string, event: DragEvent) {
             <button type="button" :disabled="stageDirty" class="editor-control mb-2 w-full justify-start" @click="addMarket"><AppIcon name="plus" :size="16" /> Добавить рынок прогнозов</button>
             <button type="button" :disabled="stageDirty" class="editor-control mb-2 w-full justify-start" @click="addRoulette"><AppIcon name="plus" :size="16" /> Добавить рулетку</button>
             <button type="button" :disabled="stageDirty" class="editor-control mb-2 w-full justify-start" @click="addAuction"><AppIcon name="plus" :size="16" /> Добавить аукцион</button>
+            <button type="button" :disabled="stageDirty" class="editor-control mb-2 w-full justify-start" @click="addCase"><AppIcon name="plus" :size="16" /> Добавить кейс</button>
             <button type="button" :disabled="stageDirty" class="editor-control w-full justify-start" :aria-expanded="adding" @click="toggleCollections"><AppIcon name="plus" :size="16" /> Добавить коллекцию</button>
             <div v-if="adding" class="mt-2 rounded-control bg-surface p-3">
               <p v-if="loadingCollections" class="text-sm text-muted" role="status">Загружаем коллекции…</p>
