@@ -93,7 +93,10 @@ defineExpose({ flush, isDirty: () => dirty.value })
     <div v-if="jeopardy" class="mt-4 grid gap-3 rounded-control border-2 border-dashed border-divider bg-canvas p-3 sm:grid-cols-[minmax(0,1fr)_180px]">
       <label class="block min-w-0 text-sm font-semibold text-content">
         <span class="mb-1.5 block">Категория</span>
-        <USelectMenu class="w-full" :select-class="retroFieldClass" :model-value="draft.categoryId ?? ''" :options="(categories ?? []).map(category => ({ label: category.title, value: category.id }))" value-attribute="value" searchable searchable-placeholder="Поиск категории" placeholder="Выберите категорию" @update:model-value="changeCategory" />
+        <USelectMenu class="w-full" :select-class="retroFieldClass" :model-value="draft.categoryId ?? ''" :options="(categories ?? []).map(category => ({ label: category.title, value: category.id }))" value-attribute="value" searchable searchable-placeholder="Поиск категории" placeholder="Выберите категорию" @update:model-value="changeCategory">
+          <template #empty>Категорий пока нет — создайте первую в разделе «Категории».</template>
+          <template #option-empty="{ query }">Ничего не найдено по «{{ query }}»</template>
+        </USelectMenu>
       </label>
       <label class="block text-sm font-semibold text-content">
         <span class="mb-1.5 block">Стоимость вопроса</span>

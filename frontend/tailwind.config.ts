@@ -10,6 +10,8 @@ export default {
     "./plugins/**/*.{js,ts}",
     "./app.vue",
     "./error.vue",
+    "./app/app.config.ts",
+    "./app.config.ts",
   ],
   theme: {
     extend: {

@@ -46,6 +46,31 @@ export default defineAppConfig({
         },
       },
     },
+    selectMenu: {
+      background: '!bg-surface',
+      ring: '!ring-2 !ring-divider',
+      rounded: 'rounded-control',
+      shadow: 'shadow-retro-lg',
+      padding: 'p-1.5',
+      input: 'sticky -top-1 z-10 -mx-1 -mt-1 mb-1.5 block w-[calc(100%+0.5rem)] rounded-control border-0 border-b-2 !border-divider !bg-surface px-3 py-2 text-sm !text-content placeholder:!text-muted focus:outline-none focus:ring-0',
+      empty: 'px-2 py-1.5 text-sm text-muted',
+      default: {
+        empty: { label: 'Ничего не найдено' },
+        optionEmpty: { label: 'Ничего не найдено по «{query}»' },
+      },
+      option: {
+        rounded: 'rounded-control',
+        padding: 'px-2.5 py-2',
+        color: 'text-content',
+        active: 'bg-raised text-content',
+        selected: 'pe-7 font-semibold text-brand-primary',
+        disabled: 'cursor-not-allowed opacity-50',
+        empty: 'px-2.5 py-1.5 text-sm text-muted',
+        selectedIcon: {
+          base: 'h-4 w-4 shrink-0 text-brand-primary',
+        },
+      },
+    },
     modal: {
       rounded: 'rounded-card',
       background: 'bg-surface',

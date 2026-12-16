@@ -521,7 +521,7 @@ onBeforeUnmount(() => {
         </div>
 
         <ol v-else class="col-span-full grid grid-cols-subgrid gap-y-3" role="list" aria-label="Карточки">
-          <li v-for="(card, index) in cards" :id="`card-${card.id}`" :key="card.id" class="relative col-span-full grid grid-cols-subgrid items-start transition-opacity motion-reduce:transition-none" :class="{ 'opacity-40': draggingId === card.id }" @dragover="onCardDragOver(card.id, $event)" @drop="onCardDrop(card.id, $event)">
+          <li v-for="(card, index) in cards" :id="`card-${card.id}`" :key="card.id" class="relative col-span-full grid grid-cols-subgrid items-start transition-opacity motion-reduce:transition-none" :class="{ 'opacity-40': draggingId === card.id, 'z-30': activeCardId === card.id }" @dragover="onCardDragOver(card.id, $event)" @drop="onCardDrop(card.id, $event)">
             <span
               v-if="dragOverId === card.id && draggingId && draggingId !== card.id"
               aria-hidden="true"

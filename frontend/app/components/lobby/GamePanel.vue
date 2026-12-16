@@ -78,9 +78,16 @@ let generation = 0
 const seconds = computed(() => props.game.deadline ? Math.max(0, Math.ceil((Date.parse(props.game.deadline) - now.value - clockOffset.value) / 1000)) : 0)
 const countdown = computed(() => props.game.opensAt ? Math.max(0, Math.ceil((Date.parse(props.game.opensAt) - now.value - clockOffset.value) / 1000)) : 0)
 const accepting = computed(() => props.game.phase === 'OPEN' || (props.game.phase === 'PREPARING' && countdown.value === 0))
+// Рулетка: рейтинг и бросок лидера обновляем только когда колесо остановилось (событие от RoulettePanel).
+const rouletteRevealed = ref(false)
+const roulettePending = computed(() => props.game.type === 'ROULETTE' && props.game.phase === 'RESULT' && !rouletteRevealed.value)
+type ScoreRow = { id: string; name: string; balance: number; change: number }
+function scoreBalance(score: Pick<ScoreRow, 'balance' | 'change'>) { return roulettePending.value ? score.balance - score.change : score.balance }
+const visibleScores = computed<ScoreRow[]>(() => roulettePending.value ? [...props.game.scores].sort((a, b) => scoreBalance(b) - scoreBalance(a)) : props.game.scores)
+function scoreRank(score: ScoreRow) { const value = scoreBalance(score); return visibleScores.value.findIndex(item => scoreBalance(item) === value) + 1 }
 watch(() => props.game.serverNow, value => { clockOffset.value = Date.parse(value) - Date.now() }, { immediate: true })
 const blocks = computed(() => Array.isArray(props.game.question) ? props.game.question as ContentBlock[] : [])
-watch(() => props.game.roundId, () => { selectedAnswers.value = []; generation++; error.value = ''; confirmation.value = null; confirmRoundEnd.value = false; betA.value = props.game.betA; betB.value = props.game.betB }, { immediate: true })
+watch(() => props.game.roundId, () => { selectedAnswers.value = []; generation++; error.value = ''; confirmation.value = null; confirmRoundEnd.value = false; rouletteRevealed.value = false; betA.value = props.game.betA; betB.value = props.game.betB }, { immediate: true })
 async function fetchAtStart() {
   if (fetchingOpen || disposed || props.game.phase !== 'PREPARING' || countdown.value > 0 || props.disconnected) return
   const roundId = props.game.roundId
@@ -146,7 +153,7 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve', opt
     </div>
 
     <!-- Бросок кубика для лидера -->
-    <section v-if="game.leaderDraw" :key="game.roundId ?? 'draw'" class="draw-result rounded-card border-2 border-navy-600 bg-peach-100 p-5 text-center shadow-retro" aria-label="Результат броска кубика" role="status">
+    <section v-if="game.leaderDraw && (game.type !== 'ROULETTE' || rouletteRevealed)" :key="game.roundId ?? 'draw'" class="draw-result rounded-card border-2 border-navy-600 bg-peach-100 p-5 text-center shadow-retro" aria-label="Результат броска кубика" role="status">
       <h2 class="heading-display text-xl">Бросок для лидера</h2>
       <span class="draw-die my-2 inline-grid h-16 w-16 place-items-center rounded-2xl border-2 border-navy-600 bg-surface font-display text-4xl text-navy-700" aria-hidden="true">{{ ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'][game.leaderDraw.face - 1] }}</span>
       <p class="break-words font-bold">{{ game.leaderDraw.playerName }} · выпало {{ game.leaderDraw.face }} из {{ game.leaderDraw.sides }}</p>
@@ -154,7 +161,7 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve', opt
     </section>
 
     <CasePanel v-if="game.type === 'CASE' && game.roundId && game.status !== 'FINISHED'" :session-id="sessionId" :host="host" :token="token" :disconnected="disconnected" />
-    <RoulettePanel v-else-if="game.type === 'ROULETTE' && game.roundId && game.status !== 'FINISHED'" :session-id="sessionId" :host="host" :token="token" :disconnected="disconnected" />
+    <RoulettePanel v-else-if="game.type === 'ROULETTE' && game.roundId && game.status !== 'FINISHED'" :session-id="sessionId" :host="host" :token="token" :disconnected="disconnected" @revealed="rouletteRevealed = $event" />
     <AuctionPanel v-else-if="game.type === 'AUCTION' && game.roundId && game.status !== 'FINISHED'" :session-id="sessionId" :host="host" :token="token" :disconnected="disconnected" />
     <JeopardyPanel v-else-if="game.type === 'JEOPARDY' && game.status !== 'FINISHED'" :session-id="sessionId" :game="game" :host="host" :token="token" :disconnected="disconnected" @updated="emit('updated', $event)" />
 
@@ -167,7 +174,7 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve', opt
       </div>
     </template>
 
-    <button v-else-if="(game.type === 'AUCTION' || game.type === 'ROULETTE' || game.type === 'CASE') && game.roundId && game.phase === 'RESULT' && host" type="button" class="btn-primary" :disabled="busy || disconnected" @click="action('next')">Далее</button>
+    <button v-else-if="(game.type === 'AUCTION' || game.type === 'ROULETTE' || game.type === 'CASE') && game.roundId && game.phase === 'RESULT' && host && (game.type !== 'ROULETTE' || rouletteRevealed)" type="button" class="btn-primary" :disabled="busy || disconnected" @click="action('next')">Далее</button>
 
     <template v-else-if="game.type !== 'JEOPARDY' && game.type !== 'AUCTION' && game.type !== 'ROULETTE' && game.type !== 'CASE' && game.roundId && game.phase === 'RESULT'">
       <section class="retro-panel" aria-label="Результат раунда" role="status">
@@ -291,17 +298,21 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve', opt
     </section>
 
     <!-- Рейтинг -->
-    <section v-if="game.scores.length && (game.phase === 'RESULT' || game.status === 'FINISHED')" :key="game.roundId ?? 'final'" class="retro-panel" aria-label="Рейтинг игроков">
+    <section v-if="visibleScores.length && (game.phase === 'RESULT' || game.status === 'FINISHED')" :key="game.roundId ?? 'final'" class="retro-panel" aria-label="Рейтинг игроков">
       <h2 class="heading-display text-xl">Рейтинг</h2>
+      <p v-if="roulettePending" class="mt-1 text-sm text-muted" role="status">Итоги и изменения баллов появятся после остановки колеса.</p>
       <ol class="mt-3 space-y-2">
-        <li v-for="score in game.scores" :key="score.id" class="flex items-center justify-between gap-3 rounded-control border-2 border-divider bg-surface px-3 py-2 break-words">
+        <li v-for="score in visibleScores" :key="score.id" class="flex items-center justify-between gap-3 rounded-control border-2 border-divider bg-surface px-3 py-2 break-words">
           <span class="flex min-w-0 items-center gap-2.5">
-            <span class="grid h-7 w-7 shrink-0 place-items-center rounded-full font-display text-xs" :class="game.scores.findIndex(item => item.balance === score.balance) === 0 ? 'bg-brand-primary text-white' : 'bg-raised text-navy-700'" aria-hidden="true">{{ game.scores.findIndex(item => item.balance === score.balance) + 1 }}</span>
-            <span class="min-w-0 break-words font-semibold">{{ score.name }}<span v-if="game.scores.filter(item => item.name === score.name).length > 1" class="text-muted"> · {{ score.id.slice(0, 8) }}</span></span>
+            <span class="grid h-7 w-7 shrink-0 place-items-center rounded-full font-display text-xs" :class="scoreRank(score) === 1 ? 'bg-brand-primary text-white' : 'bg-raised text-navy-700'" aria-hidden="true">{{ scoreRank(score) }}</span>
+            <span class="min-w-0 break-words font-semibold">{{ score.name }}<span v-if="visibleScores.filter(item => item.name === score.name).length > 1" class="text-muted"> · {{ score.id.slice(0, 8) }}</span></span>
           </span>
           <span class="shrink-0 tabular-nums">
-            <span v-if="game.phase === 'RESULT' && typeof score.change === 'number'" class="score-change mr-2 font-bold" :class="score.change < 0 ? 'text-danger' : score.change > 0 ? 'text-sage-700' : 'text-muted'" :aria-label="`Изменение баллов ${score.change}`">{{ score.change > 0 ? '+' : score.change === 0 ? '±' : '' }}{{ score.change }}</span>
-            <AnimatedBalance v-if="game.phase === 'RESULT' && game.roundId && typeof score.change === 'number'" :balance="score.balance" :change="score.change" :round-id="game.roundId" /><template v-else>{{ score.balance }} баллов</template>
+            <template v-if="roulettePending">{{ scoreBalance(score) }} баллов</template>
+            <template v-else>
+              <span v-if="game.phase === 'RESULT' && typeof score.change === 'number'" class="score-change mr-2 font-bold" :class="score.change < 0 ? 'text-danger' : score.change > 0 ? 'text-sage-700' : 'text-muted'" :aria-label="`Изменение баллов ${score.change}`">{{ score.change > 0 ? '+' : score.change === 0 ? '±' : '' }}{{ score.change }}</span>
+              <AnimatedBalance v-if="game.phase === 'RESULT' && game.roundId && typeof score.change === 'number'" :balance="score.balance" :change="score.change" :round-id="game.roundId" /><template v-else>{{ score.balance }} баллов</template>
+            </template>
           </span>
         </li>
       </ol>

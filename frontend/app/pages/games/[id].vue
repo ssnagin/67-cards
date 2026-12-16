@@ -825,7 +825,10 @@ const saveStatus = computed(() => {
                     placeholder="Выберите коллекцию"
                     :disabled="stageDirty || loadingCollections || !!collectionsError"
                     @update:model-value="changeCollection(stage.id, $event)"
-                  />
+                  >
+                    <template #empty>Подходящих коллекций нет.</template>
+                    <template #option-empty="{ query }">Ничего не найдено по «{{ query }}»</template>
+                  </USelectMenu>
                 </label>
 
                 <form class="space-y-5" @submit.prevent="saveStageSettings()">

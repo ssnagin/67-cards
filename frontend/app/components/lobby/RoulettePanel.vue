@@ -4,6 +4,7 @@ import StatusBadge from '~/components/ui/StatusBadge.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type RouletteView } from '~/utils/apiEndpoints'
 const props = defineProps<{ sessionId: string; host?: boolean; display?: boolean; token?: string; disconnected?: boolean }>()
+const emit = defineEmits<{ revealed: [value: boolean] }>()
 const api = useApi()
 const state = ref<RouletteView>()
 const error = ref('')
@@ -11,12 +12,17 @@ const busy = ref(false)
 const confirmClose = ref(false)
 const resultRevealed = ref(false)
 let revealTimer: ReturnType<typeof setTimeout> | undefined
+function setRevealed(value: boolean) {
+  resultRevealed.value = value
+  emit('revealed', value)
+}
+// Балансы и итоги раунда показываем только когда шарик доехал до сектора — так же, как статус панели.
 watch(() => state.value?.result, result => {
   clearTimeout(revealTimer)
-  resultRevealed.value = false
+  setRevealed(false)
   if (result === null || result === undefined) return
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) resultRevealed.value = true
-  else revealTimer = setTimeout(() => { resultRevealed.value = true }, 5800)
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) setRevealed(true)
+  else revealTimer = setTimeout(() => setRevealed(true), 5800)
 })
 const kind = ref('RED')
 const number = ref<number | null>(null)
@@ -59,7 +65,7 @@ async function closeBetting() {
   finally { busy.value = false }
 }
 onMounted(() => { try { pending.value = JSON.parse(sessionStorage.getItem(pendingKey) ?? 'null') } catch { sessionStorage.removeItem(pendingKey) }; clock = setInterval(() => { now.value = Date.now() }, 500); void refresh() })
-onBeforeUnmount(() => { stopped = true; generation++; clearTimeout(timer); clearTimeout(revealTimer); clearInterval(clock) })
+onBeforeUnmount(() => { stopped = true; generation++; clearTimeout(timer); clearTimeout(revealTimer); clearInterval(clock); emit('revealed', false) })
 </script>
 <template>
   <section class="retro-panel" aria-label="Рулетка">

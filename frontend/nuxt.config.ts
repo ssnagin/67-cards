@@ -12,6 +12,12 @@ export default defineNuxtConfig({
   compatibilityDate: '2026-11-06',
   devtools: { enabled: true },
   ssr: false,
+  // Светлая ретро-тема — единственная: не переключаемся на тёмные варианты Nuxt UI по системной настройке ОС.
+  colorMode: {
+    preference: 'light',
+    fallback: 'light',
+    classSuffix: '',
+  },
 
   postcss: {
     plugins: {

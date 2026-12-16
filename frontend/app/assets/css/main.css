@@ -91,6 +91,21 @@
     outline-offset: 2px;
   }
 
+  /* Нативная тёмная схема ОС не должна окрашивать поля ввода и их автозаполнение. */
+  input,
+  textarea,
+  select {
+    color-scheme: light;
+  }
+
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--color-text);
+    -webkit-box-shadow: 0 0 0 1000px var(--color-surface) inset;
+    transition: background-color 9999s ease-out 0s;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     html {
       scroll-behavior: auto;
