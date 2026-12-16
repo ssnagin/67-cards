@@ -11,6 +11,8 @@ import auth from '~/middleware/auth/auth'
 definePageMeta({ middleware: auth })
 useHead({ title: '67 Cards — Лобби ведущего' })
 const route = useRoute()
+// The display is a nested Nuxt route; render it without the host controls.
+const isDisplay = computed(() => route.path.replace(/\/+$/, '').endsWith('/display'))
 const config = useRuntimeConfig()
 const api = useApi()
 const session = ref<HostLobbySession>()
@@ -100,12 +102,13 @@ async function kickPlayer(player: LobbyPlayer) {
   } catch { if (current === generation) removalError.value = 'Не удалось подтвердить удаление игрока. Повторите попытку.' }
   finally { removing.value = false; if (current === generation) void poll() }
 }
-onMounted(() => watch(() => route.params.id, () => { generation++; clearTimeout(timer); session.value = undefined; game.value = undefined; loading.value = true; void poll() }, { immediate: true }))
+onMounted(() => watch([() => route.params.id, isDisplay], ([, display]) => { generation++; clearTimeout(timer); session.value = undefined; game.value = undefined; loading.value = !display; if (!display) void poll() }, { immediate: true }))
 onBeforeUnmount(() => { generation++; clearTimeout(timer) })
 </script>
 
 <template>
-  <div><AppHeader hide-collections /><main class="mx-auto max-w-3xl px-4 py-8">
+  <NuxtPage v-if="isDisplay" />
+  <div v-else><AppHeader hide-collections /><main class="mx-auto max-w-3xl px-4 py-8">
     <NuxtLink to="/" class="inline-block min-h-11 text-link underline">Рабочее пространство</NuxtLink>
     <h1 class="mt-4 text-3xl font-semibold">Лобби ведущего</h1>
     <NuxtLink v-if="session" :to="`/sessions/${session.id}/display`" target="_blank" class="mt-3 inline-block min-h-11 text-link underline">Открыть экран для трансляции</NuxtLink>

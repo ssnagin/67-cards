@@ -8,7 +8,7 @@ import { boardRows, boardQuestion } from '~/utils/content/jeopardy-board.mjs'
 import type { ContentBlock } from '~/types/content/card'
 import auth from '~/middleware/auth/auth'
 
-definePageMeta({ middleware: auth })
+definePageMeta({ middleware: auth, layout: false })
 useHead({ title: '67 Cards — Презентация игры' })
 const route = useRoute()
 const api = useApi()
@@ -59,7 +59,7 @@ onBeforeUnmount(() => { stopped = true; clearTimeout(timer); clearTimeout(roulet
 </script>
 
 <template>
-  <main class="min-h-dvh bg-canvas px-6 py-8 text-content md:px-12 lg:px-20">
+  <main class="presentation min-h-dvh bg-canvas px-6 py-8 text-content md:px-12 lg:px-20">
     <p v-if="error" role="alert" class="mb-5 text-lg text-warning">{{ error }}</p>
     <p v-if="!session && !error" role="status" class="text-2xl text-muted">Загружаем игру…</p>
     <template v-if="session">
@@ -70,11 +70,11 @@ onBeforeUnmount(() => { stopped = true; clearTimeout(timer); clearTimeout(roulet
       <section v-else-if="game?.status === 'FINISHED'" class="mx-auto max-w-6xl text-center"><h1 class="text-5xl font-bold">Игра завершена</h1></section>
       <template v-else-if="game?.roundId">
         <header class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4"><h1 class="break-words text-3xl font-semibold md:text-5xl">{{ game.stageTitle }}</h1><p v-if="game.phase === 'PREPARING' && readySeconds !== null" class="text-3xl tabular-nums" role="timer">Начало через {{ readySeconds }} сек.</p><p v-else-if="game.phase === 'OPEN' && seconds !== null" class="text-3xl tabular-nums" role="timer">{{ seconds }} сек.</p></header>
-        <div class="mx-auto mt-8 max-w-7xl">
+        <div class="mx-auto mt-8 flex min-h-[65dvh] max-w-7xl flex-col justify-center">
           <section v-if="game.type === 'ROULETTE' && matchingRoulette" aria-label="Рулетка"><RouletteWheel :result="matchingRoulette.result" /><p class="mt-5 text-center text-3xl" role="status">{{ matchingRoulette.result === null ? 'Приём ставок' : rouletteRevealed ? `Выпало: ${rouletteResult}` : 'Колесо вращается…' }}</p></section>
           <section v-else-if="game.type === 'AUCTION' && matchingAuction" class="space-y-5 rounded-control bg-surface p-8 text-center"><h2 class="break-words text-4xl font-semibold">{{ matchingAuction.lot.title }}</h2><p v-if="matchingAuction.lot.description" class="whitespace-pre-wrap break-words text-2xl">{{ matchingAuction.lot.description }}</p><MediaImage v-if="matchingAuction.lot.imageId" class="mx-auto" :path="`/api/sessions/${session.id}/game/images/${matchingAuction.lot.imageId}`" alt="Изображение лота" /><p class="text-3xl">{{ matchingAuction.phase === 'RESULT' ? (matchingAuction.winnerName ? `Победитель: ${matchingAuction.winnerName} · ${matchingAuction.winningBid} баллов` : 'Ставок не было') : `Текущая ставка: ${matchingAuction.currentBid ?? 'пока нет'}` }}</p><p v-if="matchingAuction.leaderName && matchingAuction.phase !== 'RESULT'" class="text-2xl">Лидирует: {{ matchingAuction.leaderName }}</p></section>
           <div v-else-if="matchingBoard?.phase === 'BOARD'" class="overflow-x-auto"><div class="grid min-w-max gap-3" :style="{ gridTemplateColumns: `7rem repeat(${matchingBoard.categories.length}, minmax(12rem, 1fr))` }"><span class="p-4 text-2xl">Баллы</span><strong v-for="category in matchingBoard.categories" :key="category.id" class="break-words rounded-control bg-surface p-4 text-center text-2xl">{{ category.title }}</strong><template v-for="row in boardRows(matchingBoard.categories)" :key="`${row.points}-${row.index}`"><strong class="p-4 text-2xl">{{ row.points }}</strong><span v-for="category in matchingBoard.categories" :key="category.id" class="rounded-control bg-raised p-5 text-center text-3xl">{{ boardQuestion(category, row)?.played ? '✓' : boardQuestion(category, row) ? '?' : '—' }}</span></template></div></div>
-          <section v-else-if="game.type !== 'ROULETTE' && game.type !== 'AUCTION' && game.phase !== 'PREPARING' && game.phase !== 'BOARD'" class="rounded-control bg-surface p-8"><BlocksView v-if="Array.isArray(game.question)" :blocks="game.question as ContentBlock[]" emphasis class="break-words text-3xl md:text-4xl" /><h2 v-else-if="typeof game.question === 'string'" class="break-words text-3xl font-semibold md:text-4xl">{{ game.question }}</h2><MediaImage v-if="game.image && (game.type === 'MARKET' || game.phase === 'RESULT')" class="mx-auto" :path="`/api/sessions/${session.id}/game/images/${game.image.id}`" alt="Изображение события или ответа" /><p v-if="game.type === 'MARKET' && game.pool !== null" class="mt-4 text-2xl text-muted">Банк: {{ game.pool }} баллов</p><ul v-if="game.options.length" class="mt-8 grid gap-3 md:grid-cols-2"><li v-for="option in game.options" :key="option.position" class="break-words rounded-control bg-raised p-5 text-2xl">{{ option.text }} <span v-if="game.phase === 'RESULT' && (game.correctOptions?.includes(option.position) || game.correctOption === option.position)">✓</span></li></ul><p v-if="matchingBoard?.respondentName && game.phase !== 'RESULT'" class="mt-5 text-2xl">Отвечает: {{ matchingBoard.respondentName }}</p><p v-if="matchingBoard?.phase === 'RESULT'" class="mt-5 text-2xl">{{ matchingBoard.correct ? '✓ Ответ верный' : '✕ Ответ неверный' }}</p><BlocksView v-if="matchingBoard?.phase === 'RESULT' && Array.isArray(matchingBoard.answer)" :blocks="matchingBoard.answer as ContentBlock[]" class="mt-4 text-2xl" /></section>
+          <section v-else-if="game.type !== 'ROULETTE' && game.type !== 'AUCTION' && game.phase !== 'PREPARING' && game.phase !== 'BOARD'" class="rounded-control bg-surface p-8 text-center md:p-12"><BlocksView v-if="Array.isArray(game.question)" :blocks="game.question as ContentBlock[]" emphasis class="presentation-question break-words" /><h2 v-else-if="typeof game.question === 'string'" class="break-words text-4xl font-semibold md:text-6xl">{{ game.question }}</h2><MediaImage v-if="game.image && (game.type === 'MARKET' || game.phase === 'RESULT')" class="mx-auto" :path="`/api/sessions/${session.id}/game/images/${game.image.id}`" alt="Изображение события или ответа" /><p v-if="game.type === 'MARKET' && game.pool !== null" class="mt-4 text-2xl text-muted">Банк: {{ game.pool }} баллов</p><ul v-if="game.options.length" class="mt-8 grid gap-3 md:grid-cols-2"><li v-for="option in game.options" :key="option.position" class="break-words rounded-control bg-raised p-6 text-3xl md:text-4xl">{{ option.text }} <span v-if="game.phase === 'RESULT' && (game.correctOptions?.includes(option.position) || game.correctOption === option.position)">✓</span></li></ul><p v-if="matchingBoard?.respondentName && game.phase !== 'RESULT'" class="mt-5 text-2xl">Отвечает: {{ matchingBoard.respondentName }}</p><p v-if="matchingBoard?.phase === 'RESULT'" class="mt-5 text-2xl">{{ matchingBoard.correct ? '✓ Ответ верный' : '✕ Ответ неверный' }}</p><BlocksView v-if="matchingBoard?.phase === 'RESULT' && Array.isArray(matchingBoard.answer)" :blocks="matchingBoard.answer as ContentBlock[]" class="mt-4 text-2xl" /></section>
           <p v-else-if="game.phase !== 'PREPARING'" class="text-center text-2xl text-muted" role="status">Обновляем состояние игры…</p>
         </div>
       </template>
@@ -84,3 +84,13 @@ onBeforeUnmount(() => { stopped = true; clearTimeout(timer); clearTimeout(roulet
     </template>
   </main>
 </template>
+
+<style scoped>
+/* BlocksView supplies its own font size; the shared screen must be readable at a distance. */
+.presentation-question :deep(.tiptap-render),
+.presentation-question :deep(.prose-content) {
+  font-size: clamp(2rem, 3.5vw, 4.5rem);
+  line-height: 1.2;
+  font-weight: 700;
+}
+</style>
