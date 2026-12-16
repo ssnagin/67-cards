@@ -24,6 +24,14 @@ class JeopardyGuestSecurityTest extends AuthenticatedApiTest {
     }
 
     @Test
+    void rouletteGuestEndpointsReachRoomValidationWithoutAccount() throws Exception {
+        UUID room = UUID.randomUUID(); UUID round = UUID.randomUUID();
+        mvc.perform(get("/api/lobby/{id}/game/roulette", room)).andExpect(status().isNotFound());
+        mvc.perform(post("/api/lobby/{id}/game/roulette/bet", room).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"roundId\":\"" + round + "\",\"commandId\":\"" + UUID.randomUUID() + "\",\"kind\":\"RED\",\"amount\":1}")).andExpect(status().isNotFound());
+    }
+
+    @Test
     void guestRoutesAreAccessibleToRoomTokensWithoutAccountAuthentication() throws Exception {
         UUID room = UUID.randomUUID();
         UUID round = UUID.randomUUID();

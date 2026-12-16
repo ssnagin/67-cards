@@ -10,6 +10,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Max;
 
 import java.time.Instant;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -70,9 +71,16 @@ public final class GameModels {
             this(seconds, minimumStep, extensionSeconds, "TIMED", "LINEAR", "HIGHEST_BID", "SKIP", lots);
         }
     }
+    public record RouletteSettings(@Min(1) @Max(3600) int seconds, @Min(1) @Max(1000000) long minBet,
+                                   @Min(1) @Max(1000000) long maxBet,
+                                   @NotNull @Size(min=37,max=37) List<@NotNull @Min(0) @Max(1000000) Integer> weights,
+                                   @NotNull @Size(min=5,max=5) List<@NotNull @jakarta.validation.constraints.DecimalMin("0") @jakarta.validation.constraints.DecimalMax("1000") @jakarta.validation.constraints.Digits(integer=4,fraction=2) BigDecimal> multipliers) {
+        public RouletteSettings { if (multipliers != null) multipliers = multipliers.stream().map(value -> value == null ? null : value.stripTrailingZeros()).toList(); }
+    }
     public record Stage(@NotNull UUID id, @NotBlank String type, @NotBlank @Size(max = 200) String title, String deckId,
                         @Valid QuizSettings quiz, @Valid MarketSettings market, @Valid JeopardySettings jeopardy,
-                        @Valid AuctionSettings auction) {
+                        @Valid AuctionSettings auction, @Valid RouletteSettings roulette) {
+        public Stage(UUID id, String type, String title, String deckId, QuizSettings quiz, MarketSettings market, JeopardySettings jeopardy, AuctionSettings auction) { this(id, type, title, deckId, quiz, market, jeopardy, auction, null); }
         public Stage(UUID id, String type, String title, String deckId, QuizSettings quiz, MarketSettings market, JeopardySettings jeopardy) { this(id, type, title, deckId, quiz, market, jeopardy, null); }
         public Stage(UUID id, String type, String title, String deckId, QuizSettings quiz, MarketSettings market) { this(id, type, title, deckId, quiz, market, null); }
         public Stage(UUID id, String type, String title, String deckId) { this(id, type, title, deckId, null, null); }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import BlocksView from '~/components/content/BlocksView.vue'
 import MediaImage from '~/components/content/MediaImage.vue'
+import RoulettePanel from '~/components/lobby/RoulettePanel.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type HostLobbySession, type GameView, type JeopardyView, type AuctionView } from '~/utils/apiEndpoints'
 import { boardRows, boardQuestion } from '~/utils/content/jeopardy-board.mjs'
@@ -46,7 +47,8 @@ onBeforeUnmount(() => { stopped = true; clearTimeout(timer) })
       </section>
       <template v-else-if="game">
         <h2 class="mt-8 text-3xl font-semibold">{{ game.stageTitle }}</h2>
-        <section v-if="auction" class="mt-6 rounded-control bg-surface p-6 text-2xl">
+        <RoulettePanel v-if="game.type === 'ROULETTE' && game.roundId" :session-id="session.id" host display />
+        <section v-else-if="auction" class="mt-6 rounded-control bg-surface p-6 text-2xl">
           <h3 class="break-words">{{ auction.lot.title }}</h3>
           <p class="whitespace-pre-wrap break-words">{{ auction.lot.description }}</p>
           <p class="break-words">Награда: {{ auction.lot.reward }}</p>

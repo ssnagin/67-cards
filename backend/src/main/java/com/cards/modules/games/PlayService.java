@@ -15,6 +15,8 @@ import tools.jackson.databind.ObjectMapper;
 /** Server-authoritative rounds. All commands take the same session row lock. */
 @Service
 public class PlayService {
+    private static final java.security.SecureRandom ROULETTE_RANDOM = new java.security.SecureRandom();
+    private static final java.util.Set<Integer> RED_NUMBERS = java.util.Set.of(1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36);
     private final JdbcTemplate db;
     private final ObjectMapper json;
     public PlayService(JdbcTemplate db, ObjectMapper json) { this.db = db; this.json = json; }
@@ -37,6 +39,8 @@ public class PlayService {
                        Object question, List<Option> options, Instant opensAt, Instant deadline, Integer correctOption,
                        Integer chosenOption, long betA, long betB, long betRevisionA, long betRevisionB, Long pool, boolean allowChange,
                        int minBet, int maxBet, List<PlayerScore> scores, Instant serverNow, Long availableBalance, ImageRef image, DynamicBalance.Draw leaderDraw, String answerRule, List<Integer> correctOptions, List<Integer> chosenOptions) {}
+    public record RouletteBet(UUID id, String kind, Integer number, long amount) {}
+    public record RouletteState(UUID roundId, String phase, Integer result, long minBet, long maxBet, Long availableBalance, Long change, List<RouletteBet> bets, Instant deadline, Instant serverNow) {}
     private record Session(UUID version, String status, Instant expires) {}
     private record Round(UUID id, UUID stageId, UUID questionId, int sequence, String phase, Instant opened, Instant deadline, Integer result) {}
     private record Item(UUID stageId, UUID questionId, String type, int seconds, String title) {}
@@ -79,6 +83,10 @@ public class PlayService {
         try { updated = Math.addExact(balance(id, playerId), amount); }
         catch (ArithmeticException ex) { throw conflict("Сумма превышает допустимый баланс"); }
         if (reserved > 0 && updated < reserved) throw conflict("Нельзя уменьшить баланс ниже суммы действующих ставок");
+        if (round != null && !round.phase().equals("RESULT") && stageType(round).equals("ROULETTE")) {
+            java.math.BigDecimal possible = db.queryForObject("SELECT coalesce(sum(b.amount * m.multiplier),0) FROM game_roulette_bets b JOIN event_version_roulette_multipliers m ON m.stage_id=? AND m.kind=b.kind WHERE b.round_id=? AND b.player_id=?", java.math.BigDecimal.class, round.stageId(), round.id(), playerId);
+            if (possible.add(java.math.BigDecimal.valueOf(updated)).compareTo(java.math.BigDecimal.valueOf(Long.MAX_VALUE)) > 0) throw conflict("Возможная выплата превышает допустимый баланс");
+        }
         db.update("INSERT INTO game_manual_adjustments(id, session_id, player_id, author_id, amount, reason) VALUES (?, ?, ?, ?, ?, ?)", commandId, id, playerId, owner, amount, clean);
         db.update("INSERT INTO game_score_entries(session_id, player_id, round_id, kind, amount) VALUES (?, ?, ?, 'MANUAL', ?)", id, playerId, round == null ? null : round.id(), amount);
         return view(id, null);
@@ -259,6 +267,10 @@ public class PlayService {
             round = current(session);
         }
         if (!round.phase().equals("OPEN")) return;
+        if (stageType(round).equals("ROULETTE")) {
+            if (forced || !now.isBefore(round.deadline())) settleRoulette(session, round);
+            return;
+        }
         if (stageType(round).equals("AUCTION")) {
             // Host-closed auctions have no deadline and are finished only by an explicit host command.
             AuctionConfig config = auctionConfig(round.stageId());
@@ -362,6 +374,7 @@ public class PlayService {
                 round.phase().equals("RESULT") ? db.query("SELECT position FROM event_version_options WHERE question_id=? AND correct ORDER BY position", (rs, row) -> rs.getInt(1), round.questionId()) : List.of(),
                 player == null ? List.of() : db.query("SELECT coalesce(option_positions, ARRAY[option_position]) FROM game_quiz_answers WHERE round_id=? AND player_id=?", (rs, row) -> java.util.Arrays.asList((Integer[])rs.getArray(1).getArray()), round.id(), player).stream().findFirst().orElse(List.of()));
         }
+        if (stage.type().equals("ROULETTE")) return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), round.opened(), round.deadline(), null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), null, leaderDraw, null, List.of(), List.of());
         Market m = market(stage.stageId());
         Long pool = m.showPool() ? db.queryForObject("SELECT coalesce(sum(amount),0) FROM game_market_bets WHERE round_id=?", Long.class, round.id()) : null;
         long[] bets = {0, 0};
@@ -370,6 +383,67 @@ public class PlayService {
         Long available = player == null ? null : balance(sessionId, player) - (round.phase().equals("RESULT") ? 0 : bets[0] + bets[1]);
         ImageRef image = db.query("SELECT m.image_id, s.event_id FROM event_version_market_settings m JOIN game_sessions s ON s.id=? WHERE m.stage_id=? AND m.image_id IS NOT NULL", (rs, row) -> new ImageRef("events/" + rs.getObject(2, UUID.class), rs.getObject(1, UUID.class)), sessionId, round.stageId()).stream().findFirst().orElse(null);
         return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), m.question(), List.of(new Option(0, m.a()), new Option(1, m.b())), round.opened(), round.deadline(), round.phase().equals("RESULT") ? round.result() : null, null, bets[0], bets[1], revisions[0], revisions[1], pool, m.change(), m.min(), m.max(), scores, dbNow(), available, image, leaderDraw, null, List.of(), List.of());
+    }
+
+    @Transactional
+    public RouletteState rouletteHost(UUID id, long owner) { hostLock(id, owner); settleDue(id); return rouletteState(id, null); }
+    @Transactional
+    public RouletteState rouletteGuest(UUID id, String token) { lockRunning(id); UUID player = player(id, token); settleDue(id); return rouletteState(id, player); }
+    private RouletteState rouletteState(UUID id, UUID player) {
+        Round round = current(id);
+        if (round == null || !stageType(round).equals("ROULETTE")) throw conflict("Сейчас не рулетка");
+        long[] limits = db.queryForObject("SELECT min_bet,max_bet FROM event_version_roulette_settings WHERE stage_id=?", (rs, row) -> new long[]{rs.getLong(1),rs.getLong(2)}, round.stageId());
+        var bets = player == null ? List.<RouletteBet>of() : db.query("SELECT id,kind,number,amount FROM game_roulette_bets WHERE round_id=? AND player_id=? ORDER BY id", (rs, row) -> new RouletteBet(rs.getObject(1, UUID.class),rs.getString(2),rs.getObject(3, Integer.class),rs.getLong(4)), round.id(), player);
+        long reserved = bets.stream().mapToLong(RouletteBet::amount).sum();
+        Long available = player == null ? null : balance(id, player) - (round.phase().equals("RESULT") ? 0 : reserved);
+        Long change = player == null || !round.phase().equals("RESULT") ? null : db.query("SELECT amount FROM game_score_entries WHERE round_id=? AND player_id=? AND kind='ROULETTE'", (rs, row) -> rs.getLong(1), round.id(), player).stream().findFirst().orElse(0L);
+        return new RouletteState(round.id(),round.phase(),round.result(),limits[0],limits[1],available,change,bets,round.deadline(),dbNow());
+    }
+    @Transactional
+    public RouletteState rouletteBet(UUID id, String token, UUID roundId, UUID commandId, String kind, Integer number, long amount) {
+        lockRunning(id); UUID player = player(id, token); settleDue(id); Round round = current(id);
+        if (round == null || !round.id().equals(roundId) || !stageType(round).equals("ROULETTE")) throw conflict("Раунд изменился");
+        var previous = db.query("SELECT player_id,kind,number,amount FROM game_roulette_bets WHERE id=? AND round_id=?", (rs, row) -> new Object[]{rs.getObject(1, UUID.class),rs.getString(2),rs.getObject(3, Integer.class),rs.getLong(4)}, commandId, roundId).stream().findFirst().orElse(null);
+        if (previous != null) {
+            if (!player.equals(previous[0]) || !Objects.equals(kind,previous[1]) || !Objects.equals(number,previous[2]) || !Objects.equals(amount,previous[3])) throw conflict("Идентификатор ставки уже использован");
+            return rouletteState(id, player);
+        }
+        if (db.queryForObject("SELECT count(*)::integer FROM game_roulette_bets WHERE id=?", Integer.class, commandId) > 0) throw conflict("Идентификатор ставки уже использован");
+        if (!round.phase().equals("OPEN") || !dbNow().isBefore(round.deadline())) throw conflict("Приём ставок закрыт");
+        if (!List.of("NUMBER","RED","BLACK","EVEN","ODD").contains(kind) || (kind.equals("NUMBER") ? number == null || number < 0 || number > 36 : number != null)) throw conflict("Выберите ставку");
+        long[] limits = db.queryForObject("SELECT min_bet,max_bet FROM event_version_roulette_settings WHERE stage_id=?", (rs, row) -> new long[]{rs.getLong(1),rs.getLong(2)}, round.stageId());
+        if (amount < limits[0] || amount > limits[1]) throw conflict("Ставка вне разрешённых границ");
+        int count = db.queryForObject("SELECT count(*)::integer FROM game_roulette_bets WHERE round_id=? AND player_id=?", Integer.class, roundId, player);
+        if (count >= 100) throw conflict("Достигнут предел ставок на этот раунд");
+        long reserved = db.queryForObject("SELECT coalesce(sum(amount),0) FROM game_roulette_bets WHERE round_id=? AND player_id=?", Long.class, roundId, player);
+        long currentBalance = balance(id, player);
+        if (amount > currentBalance - reserved) throw conflict("Недостаточно баллов");
+        // Bound even the sum of all possible payouts before accepting the stake.
+        java.math.BigDecimal possiblePayout = db.queryForObject("SELECT coalesce(sum(b.amount * m.multiplier),0) FROM game_roulette_bets b JOIN event_version_roulette_multipliers m ON m.stage_id=? AND m.kind=b.kind WHERE b.round_id=? AND b.player_id=?", java.math.BigDecimal.class, round.stageId(), roundId, player);
+        java.math.BigDecimal multiplier = db.queryForObject("SELECT multiplier FROM event_version_roulette_multipliers WHERE stage_id=? AND kind=?", java.math.BigDecimal.class, round.stageId(), kind);
+        if (possiblePayout.add(java.math.BigDecimal.valueOf(amount).multiply(multiplier)).add(java.math.BigDecimal.valueOf(currentBalance)).compareTo(java.math.BigDecimal.valueOf(Long.MAX_VALUE)) > 0) throw conflict("Возможная выплата превышает допустимый баланс");
+        int inserted = db.update("INSERT INTO game_roulette_bets(id,round_id,player_id,kind,number,amount) VALUES (?,?,?,?,?,?) ON CONFLICT (id) DO NOTHING", commandId,roundId,player,kind,number,amount);
+        if (inserted == 0) throw conflict("Идентификатор ставки уже использован");
+        return rouletteState(id, player);
+    }
+    private void settleRoulette(UUID session, Round round) {
+        var weights = db.queryForList("SELECT weight FROM event_version_roulette_sectors WHERE stage_id=? ORDER BY number", Integer.class, round.stageId());
+        long total = weights.stream().mapToLong(Integer::longValue).sum();
+        if (weights.size() != 37 || total <= 0) throw new IllegalStateException("Invalid roulette weights");
+        long draw = ROULETTE_RANDOM.nextLong(total); int winner = 0;
+        for (int n = 0; n < weights.size(); n++) { draw -= weights.get(n); if (draw < 0) { winner = n; break; } }
+        final int result = winner;
+        var multipliers = new java.util.HashMap<String,java.math.BigDecimal>();
+        db.query("SELECT kind,multiplier FROM event_version_roulette_multipliers WHERE stage_id=?", rs -> { multipliers.put(rs.getString(1),rs.getBigDecimal(2)); }, round.stageId());
+        var changes = new java.util.HashMap<UUID,Long>();
+        db.query("SELECT player_id,kind,number,amount FROM game_roulette_bets WHERE round_id=?", rs -> {
+            UUID player = rs.getObject(1, UUID.class); String kind = rs.getString(2); Integer number = rs.getObject(3, Integer.class); long amount = rs.getLong(4);
+            boolean wins = switch (kind) { case "NUMBER" -> Objects.equals(number,result); case "RED" -> RED_NUMBERS.contains(result); case "BLACK" -> result != 0 && !RED_NUMBERS.contains(result); case "EVEN" -> result != 0 && result % 2 == 0; case "ODD" -> result % 2 == 1; default -> false; };
+            changes.merge(player, wins ? java.math.BigDecimal.valueOf(amount).multiply(multipliers.get(kind)).setScale(0, java.math.RoundingMode.FLOOR).longValueExact() - amount : -amount, Math::addExact);
+        }, round.id());
+        changes.forEach((player, amount) -> score(session, player, round.id(), "ROULETTE", amount));
+        new DynamicBalance(db).draw(session, round.id());
+        db.update("UPDATE game_rounds SET phase='RESULT', result=?, result_at=clock_timestamp() WHERE id=?", result, round.id());
     }
 
     private String stageType(Round round) { return db.queryForObject("SELECT type FROM event_version_stages WHERE id=?", String.class, round.stageId()); }
@@ -495,6 +569,7 @@ public class PlayService {
     /** Market bets reserve the whole balance until the outcome is known; an auction reserves only the leading bid. */
     private long reserved(UUID session, UUID player, Round round) {
         if (round == null || round.phase().equals("RESULT")) return 0;
+        if (stageType(round).equals("ROULETTE")) return db.queryForObject("SELECT coalesce(sum(amount),0) FROM game_roulette_bets WHERE round_id=? AND player_id=?", Long.class, round.id(), player);
         if (stageType(round).equals("AUCTION")) {
             AuctionBid top = topActiveBid(round.id());
             return top != null && top.playerId().equals(player) ? top.amount() : 0;

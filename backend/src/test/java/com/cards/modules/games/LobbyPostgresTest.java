@@ -132,6 +132,49 @@ class LobbyPostgresTest {
     }
 
     @Test
+    void rouletteConcurrentBetsCannotSpendSameBalanceTwice() throws Exception {
+        var weights = new java.util.ArrayList<>(java.util.Collections.nCopies(37, 1));
+        var settings = new GameModels.RouletteSettings(30, 1, 1000, weights, java.util.stream.Stream.of("36", "2", "2", "2", "2").map(java.math.BigDecimal::new).toList());
+        var stage = new GameModels.Stage(UUID.randomUUID(), "ROULETTE", "Рулетка", null, null, null, null, null, settings);
+        UUID event = UUID.randomUUID(); games.save(event, owner, new GameModels.SaveRequest("Игра", 0L, List.of(stage), 1000));
+        var room = lobbies.open(event, owner); var guest = lobbies.join(new LobbyModels.JoinRequest(room.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        var round = play.start(room.id(), owner); makeRoundReady(room.id(), round.roundId());
+        var barrier = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<Boolean> bet = () -> { barrier.await(); try { play.rouletteBet(room.id(), guest.token(), round.roundId(), UUID.randomUUID(), "RED", null, 700); return true; } catch (LobbyException expected) { return false; } };
+            var first = pool.submit(bet); var second = pool.submit(bet);
+            assertThat(List.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS))).containsExactlyInAnyOrder(true, false);
+        }
+        assertThat(play.rouletteGuest(room.id(), guest.token()).availableBalance()).isEqualTo(300);
+    }
+
+    @Test
+    void rouletteUsesConfiguredWeightsAndSettlesMultipleBetsOnce() {
+        var weights = new java.util.ArrayList<>(java.util.Collections.nCopies(37, 0)); weights.set(7, 1);
+        var settings = new GameModels.RouletteSettings(30, 1, 1000, weights, java.util.stream.Stream.of("36", "1.50", "2", "2", "2").map(java.math.BigDecimal::new).toList());
+        var stage = new GameModels.Stage(UUID.randomUUID(), "ROULETTE", "Рулетка", null, null, null, null, null, settings);
+        UUID event = UUID.randomUUID(); games.save(event, owner, new GameModels.SaveRequest("Игра", 0L, List.of(stage), 1000));
+        var room = lobbies.open(event, owner);
+        var guest = lobbies.join(new LobbyModels.JoinRequest(room.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        var round = play.start(room.id(), owner); makeRoundReady(room.id(), round.roundId());
+        UUID command = UUID.randomUUID();
+        assertThat(play.rouletteBet(room.id(), guest.token(), round.roundId(), command, "NUMBER", 7, 10).availableBalance()).isEqualTo(990);
+        assertThat(play.rouletteBet(room.id(), guest.token(), round.roundId(), command, "NUMBER", 7, 10).bets()).hasSize(1);
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.rouletteBet(room.id(), guest.token(), round.roundId(), command, "NUMBER", 7, 11));
+        play.rouletteBet(room.id(), guest.token(), round.roundId(), UUID.randomUUID(), "BLACK", null, 20);
+        play.rouletteBet(room.id(), guest.token(), round.roundId(), UUID.randomUUID(), "RED", null, 21);
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.adjust(room.id(), owner, UUID.randomUUID(), guest.playerId(), -950, "Проверка"));
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.rouletteBet(room.id(), guest.token(), round.roundId(), UUID.randomUUID(), "RED", null, 1000));
+        db.update("UPDATE game_rounds SET deadline=clock_timestamp()-interval '1 second' WHERE id=?", round.roundId());
+        var result = play.rouletteGuest(room.id(), guest.token());
+        assertThat(result.result()).isEqualTo(7);
+        assertThat(result.phase()).isEqualTo("RESULT");
+        assertThat(play.guestView(room.id(), guest.token()).scores()).singleElement().satisfies(score -> assertThat(score.balance()).isEqualTo(1340));
+        assertThat(play.rouletteGuest(room.id(), guest.token()).result()).isEqualTo(7);
+        assertThat(db.queryForObject("SELECT count(*) FROM game_score_entries WHERE kind='ROULETTE'", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
     void signedInPlayerUsesProfileAndReconnectsWithoutDuplicate() {
         var lobby = openPublishedRoom();
         var request = new LobbyModels.AccountJoinRequest(lobby.code(), lobby.inviteId().toString());

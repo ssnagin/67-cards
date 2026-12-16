@@ -268,6 +268,19 @@ class GameConstructorPostgresTest {
     }
 
     @Test
+    void rouletteSettingsRoundTripAndRetryWithoutLosingWeights() throws Exception {
+        var weights = new java.util.ArrayList<>(java.util.Collections.nCopies(37, 1)); weights.set(0, 0); weights.set(7, 8);
+        var settings = new GameModels.RouletteSettings(45, 10, 500, weights, java.util.stream.Stream.of("36", "1.50", "2", "2", "2").map(java.math.BigDecimal::new).toList());
+        var stage = new GameModels.Stage(UUID.randomUUID(), "ROULETTE", "Рулетка", null, null, null, null, null, settings);
+        UUID event = UUID.randomUUID(); var request = new GameModels.SaveRequest("Игра", 0L, List.of(stage));
+        assertThat(save(event, request).getResponse().getStatus()).isEqualTo(200);
+        assertThat(save(event, request).getResponse().getStatus()).isEqualTo(200);
+        mvc.perform(get("/api/events/{id}", event)).andExpect(status().isOk()).andExpect(jsonPath("$.stages[0].roulette.weights[7]").value(8)).andExpect(jsonPath("$.stages[0].roulette.multipliers[1]").value(1.5));
+        publishedVersion(event, 1);
+        assertThat(db.queryForObject("SELECT weight FROM event_version_roulette_sectors WHERE number=7", Integer.class)).isEqualTo(8);
+    }
+
+    @Test
     void jeopardyCollectionPublishesOpenAnswerWithoutQuizOptions() throws Exception {
         var card = quizCard();
         card.setId("card-a");

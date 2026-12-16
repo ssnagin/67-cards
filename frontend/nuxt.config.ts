@@ -61,8 +61,6 @@ export default defineNuxtConfig({
 
   css: [
     '~/assets/css/main.css',
-    // Font Awesome подключается вместе с файлами шрифта из пакета.
-    '@fortawesome/fontawesome-free/css/all.css',
   ],
 
   app: {

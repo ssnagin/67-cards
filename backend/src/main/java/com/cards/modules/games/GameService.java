@@ -107,6 +107,14 @@ public class GameService {
                 (rs, row) -> new GameModels.AuctionSettings(rs.getInt(1), rs.getInt(2), rs.getInt(3), rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7), lots), draft.id(), stage.id());
             draft.stages().set(i, new Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), null, null, null, settings));
         }
+        for (Draft draft : drafts) for (int i = 0; i < draft.stages().size(); i++) {
+            Stage stage = draft.stages().get(i);
+            if (!stage.type().equals("ROULETTE")) continue;
+            var weights = db.queryForList("SELECT weight FROM event_draft_roulette_sectors WHERE event_id=? AND stage_id=? ORDER BY number", Integer.class, draft.id(), stage.id());
+            var multipliers = db.queryForList("SELECT multiplier FROM event_draft_roulette_multipliers WHERE event_id=? AND stage_id=? ORDER BY array_position(ARRAY['NUMBER','RED','BLACK','EVEN','ODD'],kind)", java.math.BigDecimal.class, draft.id(), stage.id());
+            var config = db.queryForObject("SELECT seconds,min_bet,max_bet FROM event_draft_roulette_settings WHERE event_id=? AND stage_id=?", (rs, row) -> new GameModels.RouletteSettings(rs.getInt(1), rs.getLong(2), rs.getLong(3), weights, multipliers), draft.id(), stage.id());
+            draft.stages().set(i, new Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), null, null, null, null, config));
+        }
         return drafts;
     }
 
@@ -192,7 +200,11 @@ public class GameService {
     private void checkStages(List<Stage> stages) {
         var ids = new HashSet<UUID>();
         for (Stage stage : stages) {
-            if (!List.of("QUIZ", "MARKET", "JEOPARDY", "AUCTION").contains(stage.type())) throw new IllegalArgumentException("Неизвестный тип этапа");
+            if (!List.of("QUIZ", "MARKET", "JEOPARDY", "AUCTION", "ROULETTE").contains(stage.type())) throw new IllegalArgumentException("Неизвестный тип этапа");
+            if (stage.type().equals("ROULETTE")) {
+                var r = stage.roulette();
+                if (r == null || r.weights() == null || r.weights().size() != 37 || r.multipliers() == null || r.multipliers().size() != 5 || r.minBet() < 1 || r.maxBet() < r.minBet() || r.weights().stream().mapToLong(Integer::longValue).sum() == 0) throw new IllegalArgumentException("Проверьте веса секторов, коэффициенты и ограничения ставок");
+            }
             if (stage.type().equals("AUCTION")) {
                 if (stage.auction() == null || stage.auction().lots() == null) throw new IllegalArgumentException("Проверьте настройки аукциона");
                 var lotIds = new HashSet<UUID>();
@@ -236,6 +248,12 @@ public class GameService {
                     db.update("INSERT INTO event_draft_jeopardy_categories(event_id,stage_id,id,position,title,deck_id) VALUES (?,?,?,?,?,?)", id, stage.id(), c.id(), categoryPosition++, c.title(), c.deckId());
                     for (var price : c.prices()) db.update("INSERT INTO event_draft_jeopardy_prices VALUES (?,?,?,?,?)", id, stage.id(), c.id(), price.cardId(), price.points());
                 }
+            } else if (stage.type().equals("ROULETTE")) {
+                var r = stage.roulette();
+                db.update("INSERT INTO event_draft_roulette_settings VALUES (?,?,?,?,?)", id, stage.id(), r.seconds(), r.minBet(), r.maxBet());
+                for (int i = 0; i < 37; i++) db.update("INSERT INTO event_draft_roulette_sectors VALUES (?,?,?,?)", id, stage.id(), i, r.weights().get(i));
+                var kinds = List.of("NUMBER", "RED", "BLACK", "EVEN", "ODD");
+                for (int i = 0; i < kinds.size(); i++) db.update("INSERT INTO event_draft_roulette_multipliers VALUES (?,?,?,?)", id, stage.id(), kinds.get(i), r.multipliers().get(i));
             } else if (stage.type().equals("AUCTION")) {
                 var a = stage.auction();
                 db.update("INSERT INTO event_draft_auction_settings (event_id,stage_id,seconds,minimum_step,extension_seconds,close_mode,step_type,dispute_method,no_bid_action) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -307,6 +325,16 @@ public class GameService {
     }
 
     private void publishStage(UUID version, int position, Stage stage, Long owner) {
+        if (stage.type().equals("ROULETTE")) {
+            var r = stage.roulette();
+            UUID stageId = UUID.randomUUID();
+            db.update("INSERT INTO event_version_stages(id,version_id,position,title,type,seconds,points) VALUES (?,?,?,?, 'ROULETTE',?,0)", stageId, version, position, stage.title(), r.seconds());
+            db.update("INSERT INTO event_version_roulette_settings VALUES (?,?,?)", stageId, r.minBet(), r.maxBet());
+            for (int i = 0; i < 37; i++) db.update("INSERT INTO event_version_roulette_sectors VALUES (?,?,?)", stageId, i, r.weights().get(i));
+            var kinds = List.of("NUMBER", "RED", "BLACK", "EVEN", "ODD");
+            for (int i = 0; i < kinds.size(); i++) db.update("INSERT INTO event_version_roulette_multipliers VALUES (?,?,?)", stageId, kinds.get(i), r.multipliers().get(i));
+            return;
+        }
         if (stage.type().equals("AUCTION")) {
             var a = stage.auction();
             if (a.lots().isEmpty()) throw new IllegalArgumentException("Добавьте хотя бы один лот");
