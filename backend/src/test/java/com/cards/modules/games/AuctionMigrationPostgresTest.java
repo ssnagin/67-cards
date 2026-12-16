@@ -24,7 +24,7 @@ class AuctionMigrationPostgresTest {
     }
 
     @Test
-    void v28UpdatesExistingAuctionDraftsBeforeEnforcingHighestBid() {
+    void baselineDefaultsAuctionsToHighestBidAndRejectsLegacyHostMethod() {
         jdbcUrl = System.getenv("CARDS_GAME_TEST_JDBC_URL");
         if (jdbcUrl != null) password = System.getenv("CARDS_GAME_TEST_DB_PASSWORD");
         else {
@@ -36,9 +36,9 @@ class AuctionMigrationPostgresTest {
             postgres.start();
             jdbcUrl = "jdbc:postgresql://%s:%d/%s".formatted(postgres.getHost(), postgres.getMappedPort(5432), password);
         }
-        String schema = "auction_migration_" + UUID.randomUUID().toString().replace("-", "");
+        String schema = "auction_baseline_" + UUID.randomUUID().toString().replace("-", "");
         var dataSource = new DriverManagerDataSource(jdbcUrl, "cards_test", password);
-        Flyway.configure().dataSource(dataSource).schemas(schema).target("27").load().migrate();
+        Flyway.configure().dataSource(dataSource).schemas(schema).load().migrate();
         dataSource.setSchema(schema);
         var db = new JdbcTemplate(dataSource);
         long owner = db.queryForObject("""
@@ -49,9 +49,8 @@ class AuctionMigrationPostgresTest {
         UUID stage = UUID.randomUUID();
         db.update("INSERT INTO events (id, owner_id, title, revision, updated_at) VALUES (?, ?, 'Аукцион', 1, now())", event, owner);
         db.update("INSERT INTO event_draft_stages (event_id, id, position, type, title) VALUES (?, ?, 0, 'AUCTION', 'Аукцион')", event, stage);
-        db.update("INSERT INTO event_draft_auction_settings (event_id, stage_id, seconds, minimum_step, extension_seconds, close_mode, step_type, dispute_method, no_bid_action) VALUES (?, ?, 60, 10, 30, 'TIMED', 'LINEAR', 'HOST', 'SKIP')", event, stage);
-
-        Flyway.configure().dataSource(dataSource).schemas(schema).load().migrate();
+        // The default removed the legacy HOST dispute method from the baseline schema.
+        db.update("INSERT INTO event_draft_auction_settings (event_id, stage_id, seconds, minimum_step, extension_seconds, close_mode, step_type, no_bid_action) VALUES (?, ?, 60, 10, 30, 'TIMED', 'LINEAR', 'SKIP')", event, stage);
 
         assertThat(db.queryForObject("SELECT dispute_method FROM event_draft_auction_settings WHERE event_id=?", String.class, event)).isEqualTo("HIGHEST_BID");
         assertThatThrownBy(() -> db.update("UPDATE event_draft_auction_settings SET dispute_method='HOST' WHERE event_id=?", event))

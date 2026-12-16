@@ -92,12 +92,11 @@ class GameConstructorPostgresTest {
     void setUp() {
         schema = "game_test_" + UUID.randomUUID().toString().replace("-", "");
         var dataSource = new DriverManagerDataSource(jdbcUrl, TEST_USER, password);
-        Flyway.configure().dataSource(dataSource).schemas(schema).target("2").load().migrate();
+        Flyway.configure().dataSource(dataSource).schemas(schema).load().migrate();
         dataSource.setSchema(schema);
         db = new JdbcTemplate(dataSource);
         owner = insertUser("owner@example.com");
         other = insertUser("other@example.com");
-        Flyway.configure().dataSource(dataSource).schemas(schema).load().migrate();
 
         access = mock(AccessService.class);
         cards = mock(CardService.class);
