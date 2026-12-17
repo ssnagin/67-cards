@@ -655,7 +655,6 @@ const saveStatus = computed(() => {
         <div class="retro-panel">
           <div class="flex flex-wrap items-start justify-between gap-4">
             <div class="min-w-0 flex-1">
-              <p class="eyebrow">Конструктор игры</p>
               <h1 id="game-title" class="mt-1 min-w-0">
                 <UInput
                   v-if="renaming"
@@ -784,7 +783,6 @@ const saveStatus = computed(() => {
         <!-- Этапы -->
         <div class="mt-8 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p class="eyebrow">Сценарий</p>
             <h2 class="heading-display mt-1 text-2xl">Этапы игры</h2>
           </div>
           <p class="text-sm text-muted">Перетаскивайте карточки или используйте стрелки, чтобы изменить порядок.</p>
@@ -795,7 +793,7 @@ const saveStatus = computed(() => {
             <li class="flex items-center gap-3 rounded-control border-2 border-dashed border-divider bg-surface px-4 py-3 text-sm font-semibold text-muted">
               <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-raised text-navy-600" aria-hidden="true"><AppIcon name="user" :size="16" /></span>
               <span>Лобби</span>
-              <span class="text-xs font-normal">— игроки входят по коду или ссылке</span>
+              <span class="text-xs font-normal"></span>
             </li>
 
             <li
@@ -1124,7 +1122,7 @@ const saveStatus = computed(() => {
             <li class="flex items-center gap-3 rounded-control border-2 border-dashed border-divider bg-surface px-4 py-3 text-sm font-semibold text-muted">
               <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-raised text-teal-700" aria-hidden="true"><AppIcon name="list" :size="16" /></span>
               <span>Результаты</span>
-              <span class="text-xs font-normal">— итоговый рейтинг и победители</span>
+              <span class="text-xs font-normal"></span>
             </li>
           </ol>
         </fieldset>
@@ -1172,19 +1170,19 @@ const saveStatus = computed(() => {
           <div class="mt-3 grid gap-3 sm:grid-cols-2">
             <button type="button" class="group flex min-h-16 items-center gap-3 rounded-control border-2 border-divider bg-surface p-4 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-orange-400 hover:bg-orange-50 hover:shadow-retro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-50" :disabled="pending || stageDirty" @click="addMarket">
               <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border-2 border-orange-200 bg-orange-50 text-orange-700 transition-transform group-hover:rotate-6" aria-hidden="true"><AppIcon name="chart" :size="18" /></span>
-              <span class="min-w-0"><span class="block font-bold">Рынок прогнозов</span><span class="block text-sm text-muted">Ставки на два исхода</span></span>
+              <span class="min-w-0"><span class="block font-bold">Рынок прогнозов</span></span>
             </button>
             <button type="button" class="group flex min-h-16 items-center gap-3 rounded-control border-2 border-divider bg-surface p-4 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-teal-400 hover:bg-teal-50 hover:shadow-retro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-50" :disabled="pending || stageDirty" @click="addAuction">
               <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border-2 border-navy-200 bg-navy-50 text-navy-700 transition-transform group-hover:-rotate-6" aria-hidden="true"><AppIcon name="coins" :size="18" /></span>
-              <span class="min-w-0"><span class="block font-bold">Аукцион</span><span class="block text-sm text-muted">Лоты и повышение ставок</span></span>
+              <span class="min-w-0"><span class="block font-bold">Аукцион</span></span>
             </button>
             <button type="button" class="group flex min-h-16 items-center gap-3 rounded-control border-2 border-divider bg-surface p-4 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-sage-500 hover:bg-sage-50 hover:shadow-retro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-50" :disabled="pending || stageDirty" @click="addRoulette">
               <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border-2 border-sage-300 bg-sage-50 text-sage-800 transition-transform group-hover:rotate-6" aria-hidden="true"><AppIcon name="sync" :size="18" /></span>
-              <span class="min-w-0"><span class="block font-bold">Рулетка</span><span class="block text-sm text-muted">Ставки и колесо 0–36</span></span>
+              <span class="min-w-0"><span class="block font-bold">Рулетка</span></span>
             </button>
             <button type="button" class="group flex min-h-16 items-center gap-3 rounded-control border-2 border-divider bg-surface p-4 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-terracotta-400 hover:bg-terracotta-50 hover:shadow-retro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-50" :disabled="pending || stageDirty" @click="addCase">
               <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border-2 border-terracotta-200 bg-terracotta-50 text-terracotta-700 transition-transform group-hover:-rotate-6" aria-hidden="true"><AppIcon name="help" :size="18" /></span>
-              <span class="min-w-0"><span class="block font-bold">Кейс</span><span class="block text-sm text-muted">Случайные секторы и эффекты</span></span>
+              <span class="min-w-0"><span class="block font-bold">Кейс</span></span>
             </button>
           </div>
         </section>

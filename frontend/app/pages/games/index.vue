@@ -113,9 +113,7 @@ onMounted(() => { void refreshLobbies() })
 
     <main class="mx-auto w-full max-w-[1312px] px-4 pb-20 pt-8 sm:px-8 lg:px-16">
       <PageHeader
-        eyebrow="Рабочее пространство"
         title="Мои игры"
-        :subtitle="`${user?.username ? user.username + ', собирайте' : 'Собирайте'} сценарии мероприятий из этапов: викторина, «Своя игра», рынок прогнозов, аукцион, рулетка и кейс. Затем откройте лобби и пригласите игроков.`"
       >
         <template #actions>
           <button type="button" class="btn-primary" :disabled="!user || gamesPending" @click="openGameEditor">
