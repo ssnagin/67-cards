@@ -155,6 +155,29 @@ Redis сохраняет данные в `./redis_data`.
 завершался с `ClassNotFoundException: jar`, а `restart: on-failure`
 вызывал повторные запуски контейнера.
 
+## Полный сброс локальных данных
+
+Если после правки уже применённых Flyway-миграций backend падает с
+`Migration checksum mismatch`, для локального окружения можно пересоздать данные
+с нуля. Это **уничтожает** локальные PostgreSQL, MongoDB, Garage и Redis:
+
+```bash
+docker compose --env-file credentials.env -f docker-compose.yml -f docker-compose.db-tools.yml down -v --remove-orphans
+# redis_data — bind-каталог, а не том Compose, и очищается отдельно
+docker run --rm -v "$PWD/redis_data:/data" alpine sh -c 'rm -rf /data/* /data/.[!.]* /data/..?*'
+docker compose --env-file credentials.env -f docker-compose.yml -f docker-compose.db-tools.yml up -d --build
+
+# После пересоздания Garage заново создаём бакет и импортируем ключ из credentials.env
+set -a; . ./credentials.env; set +a
+docker compose --env-file credentials.env exec -T garage /garage bucket create cards-images
+docker compose --env-file credentials.env exec -T garage /garage key import --yes -n cards-backend "$GARAGE_ACCESS_KEY" "$GARAGE_SECRET_KEY"
+docker compose --env-file credentials.env exec -T garage /garage bucket allow --read --write --owner --key cards-backend cards-images
+```
+
+Правильное решение для уже применённых миграций — не редактировать их, а добавлять
+новую миграцию `V<N>__...sql`. `V1__baseline.sql` после изменения применённой версии
+требует `flyway repair` или полного сброса локальной БД.
+
 ## Локальный запуск backend без Docker
 
 Для отладки из IDE достаточно поднять только БД:
