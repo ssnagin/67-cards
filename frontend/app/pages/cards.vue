@@ -6,7 +6,6 @@ import DeckCreateDialog from '~/components/workspace/DeckCreateDialog.vue'
 import PageHeader from '~/components/ui/PageHeader.vue'
 import EmptyState from '~/components/ui/EmptyState.vue'
 import InlineAlert from '~/components/ui/InlineAlert.vue'
-import useAppAuth from '~/composables/auth/useAppAuth'
 import { useWorkspace } from '~/composables/content/useWorkspace'
 import auth from '~/middleware/auth/auth'
 import type { Deck } from '~/types/content/deck'
@@ -14,7 +13,6 @@ import type { Deck } from '~/types/content/deck'
 definePageMeta({ layout: 'default', middleware: auth })
 useHead({ title: '67 Cards — Мои карточки' })
 
-const { user } = useAppAuth()
 const { collections, pending, error, refresh, hasMore, loadingMore, loadMore, loadMoreError } = useWorkspace()
 
 const query = ref('')
@@ -59,9 +57,7 @@ onMounted(() => { void refresh() })
 
     <main class="mx-auto w-full max-w-[1312px] px-4 pb-20 pt-8 sm:px-8 lg:px-16">
       <PageHeader
-        eyebrow="Рабочее пространство"
         :title="`Мои карточки`"
-        :subtitle="`${user?.username ? user.username + ', здесь' : 'Здесь'} хранятся ваши коллекции: обычные наборы для повторения, викторины и «Своя игра».`"
       >
         <template #actions>
           <button type="button" class="btn-primary" @click="creating = true">

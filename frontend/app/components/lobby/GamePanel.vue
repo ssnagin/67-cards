@@ -8,6 +8,8 @@ import CasePanel from '~/components/lobby/CasePanel.vue'
 import AnimatedBalance from '~/components/lobby/AnimatedBalance.vue'
 import MarketScale from '~/components/lobby/MarketScale.vue'
 import AppIcon from '~/components/base/AppIcon.vue'
+import PlayerAvatar from '~/components/ui/PlayerAvatar.vue'
+import NumberInput from '~/components/ui/NumberInput.vue'
 import StatusBadge from '~/components/ui/StatusBadge.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type GameView, type ScoreAdjustment } from '~/utils/apiEndpoints'
@@ -85,7 +87,7 @@ const accepting = computed(() => props.game.phase === 'OPEN' || (props.game.phas
 const rouletteRevealed = ref(false)
 const caseRevealed = ref(false)
 const revealPending = computed(() => props.game.phase === 'RESULT' && ((props.game.type === 'ROULETTE' && !rouletteRevealed.value) || (props.game.type === 'CASE' && !caseRevealed.value)))
-type ScoreRow = { id: string; name: string; balance: number; change: number }
+type ScoreRow = { id: string; name: string; avatar?: string | null; balance: number; change: number }
 function scoreBalance(score: Pick<ScoreRow, 'balance' | 'change'>) { return revealPending.value ? score.balance - score.change : score.balance }
 const visibleScores = computed<ScoreRow[]>(() => revealPending.value ? [...props.game.scores].sort((a, b) => scoreBalance(b) - scoreBalance(a)) : props.game.scores)
 function scoreRank(score: ScoreRow) { const value = scoreBalance(score); return visibleScores.value.findIndex(item => scoreBalance(item) === value) + 1 }
@@ -168,7 +170,10 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'r
     <section v-if="game.leaderDraw && !revealPending" :key="game.roundId ?? 'draw'" class="draw-result rounded-card border-2 border-navy-600 bg-peach-100 p-5 text-center shadow-retro" aria-label="Результат броска кубика" role="status">
       <h2 class="heading-display text-xl">Бросок для лидера</h2>
       <span class="draw-die my-2 inline-grid h-16 w-16 place-items-center rounded-2xl border-2 border-navy-600 bg-surface font-display text-4xl text-navy-700" aria-hidden="true">{{ ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'][game.leaderDraw.face - 1] }}</span>
-      <p class="break-words font-bold">{{ game.leaderDraw.playerName }} · выпало {{ game.leaderDraw.face }} из {{ game.leaderDraw.sides }}</p>
+      <div class="mt-1 flex flex-wrap items-center justify-center gap-2.5">
+        <PlayerAvatar :avatar="game.leaderDraw.playerAvatar" :name="game.leaderDraw.playerName" size="lg" highlight />
+        <p class="break-words font-bold">{{ game.leaderDraw.playerName }} · выпало {{ game.leaderDraw.face }} из {{ game.leaderDraw.sides }}</p>
+      </div>
       <p class="mt-1 text-sm">{{ game.leaderDraw.applied ? `Баланс уменьшен: ${game.leaderDraw.balanceBefore} → ${game.leaderDraw.balanceAfter}` : `Баланс не изменился: ${game.leaderDraw.balanceAfter}` }}</p>
     </section>
 
@@ -181,6 +186,11 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'r
       <div class="retro-panel text-center">
         <span class="mx-auto grid h-14 w-14 place-items-center rounded-2xl border-2 border-orange-300 bg-orange-50 text-orange-700" aria-hidden="true"><AppIcon name="ranking" :size="24" /></span>
         <h2 class="heading-display mt-3 text-2xl">Игра завершена</h2>
+        <div v-if="game.scores.length" class="mt-3 flex flex-wrap items-center justify-center gap-2">
+          <template v-for="winner in game.scores.filter(item => item.balance === game.scores[0]?.balance)" :key="winner.id">
+            <PlayerAvatar :avatar="winner.avatar" :name="winner.name" size="lg" highlight />
+          </template>
+        </div>
         <p v-if="game.scores.length" class="mt-2 break-words text-lg font-bold text-sage-800">Победители: {{ game.scores.filter(item => item.balance === game.scores[0]?.balance).map(item => item.name).join(', ') }}</p>
         <p class="mt-1 text-sm text-muted">Итоговый рейтинг — ниже.</p>
       </div>
@@ -237,9 +247,9 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'r
               <button v-if="host && game.type === 'MARKET' && game.phase === 'AWAIT_RESULT' && !game.presetOutcomeEnabled" type="button" class="btn-secondary !min-h-10 !px-3 !py-1.5" :disabled="busy || disconnected" @click="confirmation = option.position">Выбрать исход</button>
             </div>
             <form v-if="!host && game.type === 'MARKET' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" class="mt-3 flex flex-wrap items-end gap-2" @submit.prevent="action('bet', option.position, option.position === 0 ? betA : betB)">
-              <label class="text-sm font-semibold">Ставка
-                <input v-if="option.position === 0" v-model.number="betA" type="number" min="0" :max="marketMaxBet(0)" required :disabled="busy || disconnected || (!game.allowChange && game.betA > 0)" class="retro-field ml-2 !inline-block !w-28 !min-h-10 !py-1.5">
-                <input v-else v-model.number="betB" type="number" min="0" :max="marketMaxBet(1)" required :disabled="busy || disconnected || (!game.allowChange && game.betB > 0)" class="retro-field ml-2 !inline-block !w-28 !min-h-10 !py-1.5">
+              <label class="flex items-center gap-2 text-sm font-semibold">Ставка
+                <NumberInput v-if="option.position === 0" v-model.number="betA" class="!w-28" :min="0" :max="marketMaxBet(0)" required :disabled="busy || disconnected || (!game.allowChange && game.betA > 0)" />
+                <NumberInput v-else v-model.number="betB" class="!w-28" :min="0" :max="marketMaxBet(1)" required :disabled="busy || disconnected || (!game.allowChange && game.betB > 0)" />
               </label>
               <button type="submit" :disabled="busy || disconnected || !accepting || (!game.allowChange && (option.position === 0 ? game.betA > 0 : game.betB > 0))" class="btn-primary !min-h-10 !px-3 !py-1.5">Поставить</button>
               <span class="text-xs text-muted">Принято: {{ option.position === 0 ? game.betA : game.betB }} · минимум {{ game.minBet }} · максимум {{ marketMaxBet(option.position) }}</span>
@@ -305,7 +315,7 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'r
             </select>
           </label>
           <div class="grid gap-3 sm:grid-cols-2">
-            <label class="block text-sm font-semibold">Изменение баллов <span class="font-normal text-muted">(±)</span><input v-model.number="adjustmentAmount" type="number" min="-1000000000" max="1000000000" step="1" required class="retro-field mt-1"></label>
+            <label class="block text-sm font-semibold">Изменение баллов <span class="font-normal text-muted">(±)</span><NumberInput v-model.number="adjustmentAmount" class="mt-1" :min="-1000000000" :max="1000000000" step="1" required /></label>
             <label class="block text-sm font-semibold">Причина<input v-model="adjustmentReason" maxlength="500" required class="retro-field mt-1"></label>
           </div>
           <button type="submit" :disabled="busy || disconnected || !adjustmentAmount || !adjustmentReason.trim()" class="btn-secondary !border-danger/50 !text-danger">Проверить изменение</button>
@@ -321,7 +331,10 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'r
           <summary class="min-h-11 cursor-pointer py-2 text-sm font-semibold">Журнал корректировок</summary>
           <p v-if="!adjustments.length" class="text-sm text-muted">Корректировок пока нет.</p>
           <ul v-else class="space-y-2">
-            <li v-for="entry in adjustments" :key="entry.id" class="break-words rounded-control border border-divider bg-surface px-3 py-2 text-sm">{{ entry.playerName }} · {{ entry.playerId.slice(0, 8) }}: <strong class="tabular-nums">{{ entry.amount > 0 ? '+' : '' }}{{ entry.amount }}</strong> · {{ entry.reason }} · автор {{ entry.authorId }} · {{ new Date(entry.createdAt).toLocaleString('ru-RU') }}</li>
+            <li v-for="entry in adjustments" :key="entry.id" class="flex items-start gap-2 break-words rounded-control border border-divider bg-surface px-3 py-2 text-sm">
+              <PlayerAvatar :avatar="entry.playerAvatar" :name="entry.playerName" size="sm" />
+              <span class="min-w-0">{{ entry.playerName }} · {{ entry.playerId.slice(0, 8) }}: <strong class="tabular-nums">{{ entry.amount > 0 ? '+' : '' }}{{ entry.amount }}</strong> · {{ entry.reason }} · автор {{ entry.authorId }} · {{ new Date(entry.createdAt).toLocaleString('ru-RU') }}</span>
+            </li>
           </ul>
         </details>
       </details>
@@ -334,6 +347,7 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'r
       <ol class="mt-3 space-y-2">
         <li v-for="score in visibleScores" :key="score.id" class="flex items-center justify-between gap-3 rounded-control border-2 border-divider bg-surface px-3 py-2 break-words">
           <span class="flex min-w-0 items-center gap-2.5">
+            <PlayerAvatar :avatar="score.avatar" :name="score.name" size="md" :highlight="scoreRank(score) === 1" />
             <span class="grid h-7 w-7 shrink-0 place-items-center rounded-full font-display text-xs" :class="scoreRank(score) === 1 ? 'bg-brand-primary text-white' : 'bg-raised text-navy-700'" aria-hidden="true">{{ scoreRank(score) }}</span>
             <span class="min-w-0 break-words font-semibold">{{ score.name }}<span v-if="visibleScores.filter(item => item.name === score.name).length > 1" class="text-muted"> · {{ score.id.slice(0, 8) }}</span></span>
           </span>

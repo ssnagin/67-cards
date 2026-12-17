@@ -2,6 +2,7 @@
 import AppIcon from '~/components/base/AppIcon.vue'
 import EmptyState from '~/components/ui/EmptyState.vue'
 import ConfirmInline from '~/components/ui/ConfirmInline.vue'
+import PlayerAvatar from '~/components/ui/PlayerAvatar.vue'
 import type { LobbyPlayer } from '~/utils/apiEndpoints'
 
 const props = defineProps<{ players: LobbyPlayer[]; canRemove?: boolean; busy?: boolean }>()
@@ -74,10 +75,13 @@ watch(() => props.players, (list) => {
           :key="player.id"
           class="flex min-h-[56px] items-center gap-3 rounded-control border-2 border-divider bg-canvas px-3 py-2 transition-colors duration-150 hover:border-navy-300 hover:bg-peach-100"
         >
-          <span
-            class="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-divider bg-surface font-display text-xs text-navy-700"
-            aria-hidden="true"
-          >{{ index + 1 }}</span>
+          <span class="relative shrink-0">
+            <PlayerAvatar :avatar="player.avatar" :name="player.name" size="md" />
+            <span
+              class="absolute -left-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full border-2 border-surface bg-navy-600 font-display text-[10px] leading-none text-peach-100"
+              aria-hidden="true"
+            >{{ index + 1 }}</span>
+          </span>
           <span class="min-w-0 flex-1 break-words text-[15px] font-semibold leading-5 text-content">{{ player.name }}</span>
           <button
             v-if="canRemove"

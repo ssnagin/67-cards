@@ -34,7 +34,7 @@ public final class PlayViewReader {
             SELECT p.id, p.name, coalesce(sum(e.amount),0), coalesce(sum(e.amount) FILTER (WHERE e.round_id=?),0) FROM session_players p
             LEFT JOIN game_score_entries e ON e.session_id=p.session_id AND e.player_id=p.id
             WHERE p.session_id=? AND p.kicked_at IS NULL GROUP BY p.id,p.name,p.seat ORDER BY coalesce(sum(e.amount),0) DESC,p.seat
-            """, (rs, row) -> new PlayerScore(rs.getObject(1, UUID.class), rs.getString(2), rs.getLong(3), round != null && round.phase().equals("RESULT") ? rs.getLong(4) : 0), round == null ? null : round.id(), sessionId);
+            """, (rs, row) -> { UUID id = rs.getObject(1, UUID.class); return new PlayerScore(id, rs.getString(2), AvatarRegistry.get(id), rs.getLong(3), round != null && round.phase().equals("RESULT") ? rs.getLong(4) : 0); }, round == null ? null : round.id(), sessionId);
         DynamicBalance.Draw leaderDraw = round != null && round.phase().equals("RESULT") ? new DynamicBalance(db).get(round.id()) : null;
         if (round == null || session.status().equals("FINISHED") || session.status().equals("CLOSED")) return new View(session.status(), null, null, null, null, null, List.of(), null, null, null, null, 0, 0, 0, 0, null, false, 0, 0, scores, repository.dbNow(), player == null ? null : repository.balance(sessionId, player), null, leaderDraw, null, List.of(), List.of(), null, false, false, false, null);
         Item stage = db.queryForObject("SELECT id, type, seconds, title FROM event_version_stages WHERE id=?", (rs, row) -> new Item(rs.getObject(1, UUID.class), round.questionId(), rs.getString(2), rs.getInt(3), rs.getString(4)), round.stageId());
