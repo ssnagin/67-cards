@@ -2,6 +2,9 @@ name: Deploy Spring Boot backend
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 concurrency:
   group: backend-production
@@ -24,6 +27,10 @@ jobs:
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           POSTGRES_DB: ${{ secrets.POSTGRES_DB }}
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          GARAGE_RPC_SECRET: ${{ secrets.GARAGE_RPC_SECRET }}
+          GARAGE_ACCESS_KEY: ${{ secrets.GARAGE_ACCESS_KEY }}
+          GARAGE_SECRET_KEY: ${{ secrets.GARAGE_SECRET_KEY }}
+          CORS_ALLOWED_ORIGINS: ${{ vars.CORS_ALLOWED_ORIGINS }}
         run: |
           umask 077
           python3 - <<'PYTHON'
@@ -32,7 +39,9 @@ jobs:
           import os
           from pathlib import Path
 
-          names = ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB", "JWT_SECRET")
+          names = ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB", "JWT_SECRET",
+                   "GARAGE_RPC_SECRET", "GARAGE_ACCESS_KEY", "GARAGE_SECRET_KEY",
+                   "CORS_ALLOWED_ORIGINS")
           values = {name: os.environ[name] for name in names}
           for name, value in values.items():
               if not value.strip() or any(c in value for c in "\r\n"):
@@ -76,7 +85,7 @@ jobs:
           tar -czf backend-release.tar.gz \
             backend/gradlew backend/build.gradle.kts backend/settings.gradle.kts \
             backend/gradle backend/src Dockerfile .dockerignore \
-            docker-compose.yml redis.conf credentials.env
+            docker-compose.yml redis.conf garage.toml credentials.env
 
       - name: Copy files via SSH (SCP)
         uses: appleboy/scp-action@v1.0.0
@@ -110,4 +119,48 @@ jobs:
             install -m 600 "$stage/credentials.env" credentials.env
             install -m 644 "$stage/docker-compose.yml" docker-compose.yml
             install -m 644 "$stage/redis.conf" redis.conf
+            install -m 644 "$stage/garage.toml" garage.toml
             docker compose -p 67-cards --env-file credentials.env up -d --no-build
+
+            # Автоматическая идемпотентная инициализация Garage после старта:
+            # layout узла (на пустых томах), бакет cards-images, импорт ключа из credentials.env и выдача прав.
+            garage() {
+              docker compose -p 67-cards --env-file credentials.env exec -T garage /garage "$@"
+            }
+
+            ready=0
+            for attempt in $(seq 1 60); do
+              if garage status >/dev/null 2>&1; then ready=1; break; fi
+              sleep 1
+            done
+            if [ "$ready" -ne 1 ]; then
+              echo "Garage did not become ready in time" >&2
+              exit 1
+            fi
+
+            node_id=$(garage node id -q 2>/dev/null | tr -d '\r' | head -n 1 | cut -d@ -f1)
+            if [ -z "$node_id" ]; then
+              echo "Could not determine Garage node id" >&2
+              exit 1
+            fi
+            if ! garage layout show 2>/dev/null | tr -d '\r' | grep -q "${node_id:0:16}"; then
+              layout_version=$(garage layout show 2>/dev/null | tr -d '\r' | sed -n 's/.*Current cluster layout version: *\([0-9][0-9]*\).*/\1/p' | head -n 1)
+              layout_version=${layout_version:-0}
+              garage layout assign -z dc1 -c 100G "$node_id" >/dev/null
+              garage layout apply --version $((layout_version + 1)) >/dev/null
+            fi
+
+            if ! garage bucket info cards-images >/dev/null 2>&1; then
+              garage bucket create cards-images >/dev/null
+            fi
+
+            access_key=$(sed -n 's/^GARAGE_ACCESS_KEY=//p' credentials.env | tr -d '\r' | head -n 1 | sed 's/^"//; s/"$//')
+            secret_key=$(sed -n 's/^GARAGE_SECRET_KEY=//p' credentials.env | tr -d '\r' | head -n 1 | sed 's/^"//; s/"$//')
+            if [ -z "$access_key" ] || [ -z "$secret_key" ]; then
+              echo "GARAGE_ACCESS_KEY and GARAGE_SECRET_KEY are required" >&2
+              exit 1
+            fi
+            if ! garage key list 2>/dev/null | grep -q "$access_key"; then
+              garage key import --yes -n cards-backend "$access_key" "$secret_key" >/dev/null
+            fi
+            garage bucket allow --read --write --owner --key "$access_key" cards-images >/dev/null
