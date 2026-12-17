@@ -504,6 +504,9 @@ function chooseCategoryDeck(deckId: string) {
 async function saveStageSettings(close = true): Promise<boolean> {
   if (!game.value || !stageForm.value) return false
   const form = stageForm.value
+  // maxBet скрыт из формы (ставка ограничена балансом игрока), но схема хранит его для совместимости.
+  if (form.market) form.market.maxBet = Math.max(form.market.maxBet ?? 0, form.market.minBet ?? 0)
+  if (form.roulette) form.roulette.maxBet = Math.max(form.roulette.maxBet ?? 0, form.roulette.minBet ?? 0)
   const numeric = form.quiz ? [form.quiz.seconds, form.quiz.points, form.quiz.speedBonus, form.quiz.wrongPenalty] : form.market ? [form.market.seconds, form.market.minBet, form.market.maxBet, form.market.noWinnersAmount, form.market.noBetsAmount] : []
   // Ошибки валидации показываем и при автосохранении, иначе форма навсегда остаётся «грязной».
   if (form.roulette && (!Number.isInteger(form.roulette.seconds) || form.roulette.seconds < 1 || form.roulette.seconds > 3600 || !Number.isInteger(form.roulette.minBet) || !Number.isInteger(form.roulette.maxBet) || form.roulette.minBet < 1 || form.roulette.maxBet > 1000000 || form.roulette.maxBet < form.roulette.minBet || form.roulette.weights.length !== 37 || form.roulette.weights.some(value => !Number.isInteger(value) || value < 0 || value > 1000000) || !form.roulette.weights.some(value => value > 0) || form.roulette.multipliers.length !== 5 || form.roulette.multipliers.some(value => !Number.isFinite(value) || value < 0 || value > 1000 || Math.abs(value * 100 - Math.round(value * 100)) > 1e-7))) { error.value = 'Проверьте время, ставки, веса и коэффициенты рулетки.'; return false }
@@ -989,7 +992,7 @@ const saveStatus = computed(() => {
                       </div>
                       <label class="block text-sm font-semibold">Время ставок, сек.<UInput v-model.number="stageForm.market.seconds" class="settings-input" type="number" min="1" max="3600" required /></label>
                       <label class="block text-sm font-semibold">Минимальная ставка<UInput v-model.number="stageForm.market.minBet" class="settings-input" type="number" min="0" max="1000000" required /></label>
-                      <label class="block text-sm font-semibold">Максимальная ставка<UInput v-model.number="stageForm.market.maxBet" class="settings-input" type="number" min="0" max="1000000" required /></label>
+                      <p class="self-end text-sm leading-5 text-muted">Максимальная ставка не ограничена: игрок может поставить до своего доступного баланса.</p>
                       <div class="flex flex-col gap-1 sm:col-span-2">
                         <label class="flex min-h-11 items-center gap-2 text-sm font-semibold"><UCheckbox v-model="stageForm.market.allowChange" /> Разрешить изменение ставки до закрытия</label>
                         <label class="flex min-h-11 items-center gap-2 text-sm font-semibold"><UCheckbox v-model="stageForm.market.showPool" /> Показывать банк ставок</label>
@@ -1007,8 +1010,8 @@ const saveStatus = computed(() => {
                     <div class="grid gap-4 sm:grid-cols-3">
                       <label class="block text-sm font-semibold">Время ставок, сек.<UInput v-model.number="stageForm.roulette.seconds" class="settings-input" type="number" min="1" max="3600" required /></label>
                       <label class="block text-sm font-semibold">Минимальная ставка<UInput v-model.number="stageForm.roulette.minBet" class="settings-input" type="number" min="1" max="1000000" required /></label>
-                      <label class="block text-sm font-semibold">Максимальная ставка<UInput v-model.number="stageForm.roulette.maxBet" class="settings-input" type="number" min="1" max="1000000" required /></label>
                     </div>
+                    <p class="-mt-2 text-sm leading-5 text-muted">Максимальная ставка не ограничена: игрок может поставить до своего свободного баланса.</p>
                     <fieldset>
                       <legend class="text-sm font-bold text-content">Коэффициенты выплат <span class="font-normal text-muted">(с возвратом ставки)</span></legend>
                       <div class="mt-2 grid gap-3 sm:grid-cols-5">

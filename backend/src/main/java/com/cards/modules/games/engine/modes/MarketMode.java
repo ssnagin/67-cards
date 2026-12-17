@@ -116,7 +116,8 @@ public final class MarketMode {
         if (existing[1] != expectedRevision) throw conflict("Ставка изменилась. Проверьте сумму и повторите");
         if (!round.phase().equals("OPEN") || !repository.dbNow().isBefore(round.deadline())) throw conflict("Приём ставок закрыт");
         if (existing[1] != 0 && !config.change()) throw conflict("Изменение ставки отключено");
-        if (amount > 0 && (amount < config.min() || amount > config.max())) throw conflict("Ставка вне разрешённых границ");
+        // Верхняя граница ставки — доступный баланс игрока (проверяется ниже), а не фиксированный лимит.
+        if (amount > 0 && amount < config.min()) throw conflict("Ставка меньше минимальной");
         long other = db.queryForObject("SELECT coalesce(sum(amount),0) FROM game_market_bets WHERE round_id=? AND player_id=? AND outcome<>?", Long.class, round.id(), player, outcome);
         if (amount > repository.balance(id, player) - other) throw conflict("Недостаточно баллов для ставки");
         db.update("INSERT INTO game_market_bets (round_id,player_id,outcome,amount,revision) VALUES (?, ?, ?, ?, 1) ON CONFLICT (round_id, player_id, outcome) DO UPDATE SET amount=excluded.amount, revision=game_market_bets.revision+1", round.id(), player, outcome, amount);

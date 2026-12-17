@@ -89,6 +89,11 @@ type ScoreRow = { id: string; name: string; balance: number; change: number }
 function scoreBalance(score: Pick<ScoreRow, 'balance' | 'change'>) { return revealPending.value ? score.balance - score.change : score.balance }
 const visibleScores = computed<ScoreRow[]>(() => revealPending.value ? [...props.game.scores].sort((a, b) => scoreBalance(b) - scoreBalance(a)) : props.game.scores)
 function scoreRank(score: ScoreRow) { const value = scoreBalance(score); return visibleScores.value.findIndex(item => scoreBalance(item) === value) + 1 }
+// Максимальная ставка рынка — доступный баланс с учётом уже сделанной ставки по этому исходу.
+function marketMaxBet(position: number) {
+  const free = props.game.availableBalance ?? 0
+  return Math.max(0, free + (position === 0 ? props.game.betA : props.game.betB))
+}
 watch(() => props.game.serverNow, value => { clockOffset.value = Date.parse(value) - Date.now() }, { immediate: true })
 const blocks = computed(() => Array.isArray(props.game.question) ? props.game.question as ContentBlock[] : [])
 watch(() => props.game.roundId, () => { selectedAnswers.value = []; generation++; error.value = ''; confirmation.value = null; confirmPreset.value = false; confirmSkipVideo.value = false; confirmRoundEnd.value = false; rouletteRevealed.value = false; caseRevealed.value = false; betA.value = props.game.betA; betB.value = props.game.betB }, { immediate: true })
@@ -233,11 +238,11 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'r
             </div>
             <form v-if="!host && game.type === 'MARKET' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" class="mt-3 flex flex-wrap items-end gap-2" @submit.prevent="action('bet', option.position, option.position === 0 ? betA : betB)">
               <label class="text-sm font-semibold">Ставка
-                <input v-if="option.position === 0" v-model.number="betA" type="number" min="0" :max="game.maxBet" required :disabled="busy || disconnected || (!game.allowChange && game.betA > 0)" class="retro-field ml-2 !inline-block !w-28 !min-h-10 !py-1.5">
-                <input v-else v-model.number="betB" type="number" min="0" :max="game.maxBet" required :disabled="busy || disconnected || (!game.allowChange && game.betB > 0)" class="retro-field ml-2 !inline-block !w-28 !min-h-10 !py-1.5">
+                <input v-if="option.position === 0" v-model.number="betA" type="number" min="0" :max="marketMaxBet(0)" required :disabled="busy || disconnected || (!game.allowChange && game.betA > 0)" class="retro-field ml-2 !inline-block !w-28 !min-h-10 !py-1.5">
+                <input v-else v-model.number="betB" type="number" min="0" :max="marketMaxBet(1)" required :disabled="busy || disconnected || (!game.allowChange && game.betB > 0)" class="retro-field ml-2 !inline-block !w-28 !min-h-10 !py-1.5">
               </label>
               <button type="submit" :disabled="busy || disconnected || !accepting || (!game.allowChange && (option.position === 0 ? game.betA > 0 : game.betB > 0))" class="btn-primary !min-h-10 !px-3 !py-1.5">Поставить</button>
-              <span class="text-xs text-muted">Принято: {{ option.position === 0 ? game.betA : game.betB }} · от {{ game.minBet }} до {{ game.maxBet }}</span>
+              <span class="text-xs text-muted">Принято: {{ option.position === 0 ? game.betA : game.betB }} · минимум {{ game.minBet }} · максимум {{ marketMaxBet(option.position) }}</span>
             </form>
           </li>
         </ul>
