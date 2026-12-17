@@ -224,7 +224,7 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
     <span class="pointer-events-none absolute -right-6 top-40 hidden h-32 w-24 sm:block rotate-12 rounded-2xl border-4 border-teal-300 bg-surface shadow-retro" aria-hidden="true" />
     <span class="pointer-events-none absolute bottom-10 left-1/2 hidden h-24 w-20 sm:block -rotate-6 rounded-2xl border-4 border-orange-300 bg-surface shadow-retro opacity-70" aria-hidden="true" />
 
-    <div class="relative mx-auto flex min-h-[calc(100dvh-3rem)] w-full max-w-xl flex-col">
+    <div class="relative mx-auto flex min-h-[calc(100dvh-3rem)] w-full flex-col" :class="session ? 'max-w-5xl' : 'max-w-xl'">
       <div class="flex justify-center"><BrandLogo to="/join" /></div>
 
       <template v-if="session">
