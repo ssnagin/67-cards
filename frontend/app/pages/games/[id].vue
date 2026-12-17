@@ -6,6 +6,10 @@ import type { Card, ContentBlock } from '~/types/content/card'
 import MediaUpload from '~/components/content/MediaUpload.vue'
 import MarketVideoUpload from '~/components/content/MarketVideoUpload.vue'
 import AppHeader from '~/components/workspace/AppHeader.vue'
+import ConfirmInline from '~/components/ui/ConfirmInline.vue'
+import EmptyState from '~/components/ui/EmptyState.vue'
+import InlineAlert from '~/components/ui/InlineAlert.vue'
+import StatusBadge from '~/components/ui/StatusBadge.vue'
 import { useApi } from '~/composables/api/useApi'
 import { useOpenLobby } from '~/composables/content/useOpenLobby'
 import { gameError, useGameDrafts } from '~/composables/content/useGameDrafts'
@@ -277,14 +281,18 @@ watch(pending, (busy) => {
 })
 function scheduleSettingsSave() {
   clearTimeout(settingsTimer)
-  if (pending.value || error.value) return
+  if (pending.value) return
   settingsTimer = setTimeout(() => {
-    if (pending.value || error.value) return
+    if (pending.value) return
     if (stageDirty.value) void saveStageSettings(false)
     else if (gameSettingsDirty.value) void saveGameSettings(false)
   }, 900)
 }
-watch(stageForm, scheduleSettingsSave, { deep: true })
+watch(stageForm, () => {
+  // Новая правка формы снимает прошлую ошибку валидации/сохранения и запускает повторное автосохранение.
+  if (error.value && stageDirty.value) error.value = ''
+  scheduleSettingsSave()
+}, { deep: true })
 watch(initialBalance, scheduleSettingsSave)
 watch([transitionEnabled, transitionDelay], scheduleSettingsSave)
 watch(dynamicBalance, scheduleSettingsSave, { deep: true })
@@ -458,24 +466,70 @@ function editStage(stage: GameStage) {
   if (stage.type === 'JEOPARDY') void loadCollections()
   stageForm.value = JSON.parse(JSON.stringify(stage)) as GameStage
 }
-async function saveStageSettings(close = true) {
-  if (!game.value || !stageForm.value) return
+// Действия над состоянием редактирования вынесены в функции, чтобы шаблон оставался компактным.
+function resetStageForm(stage: GameStage) {
+  stageForm.value = JSON.parse(JSON.stringify(stage)) as GameStage
+}
+function closeStageSettings() {
+  editingStage.value = undefined
+  stageForm.value = undefined
+}
+function requestRemoveStage(stage: GameStage) {
+  stageToRemove.value = stage
+}
+function cancelRemoveStage() {
+  stageToRemove.value = undefined
+}
+function closeGameSettings() {
+  gameSettingsOpen.value = false
+}
+function cancelRename() {
+  renaming.value = false
+}
+function resetGameSettings() {
+  const game = serverGame.value
+  if (!game) return
+  initialBalance.value = game.initialBalance
+  transitionEnabled.value = game.transition?.enabled ?? false
+  transitionDelay.value = game.transition?.delay ?? 10
+  dynamicBalance.value = JSON.parse(JSON.stringify(game.dynamicBalance ?? defaultDynamicBalance()))
+}
+function openCategoryPicker() {
+  categoryPickerOpen.value = true
+}
+function chooseCategoryDeck(deckId: string) {
+  categoryDeck.value = deckId
+  categoryPickerOpen.value = false
+}
+async function saveStageSettings(close = true): Promise<boolean> {
+  if (!game.value || !stageForm.value) return false
   const form = stageForm.value
   const numeric = form.quiz ? [form.quiz.seconds, form.quiz.points, form.quiz.speedBonus, form.quiz.wrongPenalty] : form.market ? [form.market.seconds, form.market.minBet, form.market.maxBet, form.market.noWinnersAmount, form.market.noBetsAmount] : []
-  if (form.roulette && (!Number.isInteger(form.roulette.seconds) || form.roulette.seconds < 1 || form.roulette.seconds > 3600 || !Number.isInteger(form.roulette.minBet) || !Number.isInteger(form.roulette.maxBet) || form.roulette.minBet < 1 || form.roulette.maxBet > 1000000 || form.roulette.maxBet < form.roulette.minBet || form.roulette.weights.length !== 37 || form.roulette.weights.some(value => !Number.isInteger(value) || value < 0 || value > 1000000) || !form.roulette.weights.some(value => value > 0) || form.roulette.multipliers.length !== 5 || form.roulette.multipliers.some(value => !Number.isFinite(value) || value < 0 || value > 1000 || Math.abs(value * 100 - Math.round(value * 100)) > 1e-7))) { if (close) error.value = 'Проверьте время, ставки, веса и коэффициенты рулетки.'; return }
-  if (form.caseSettings && (!['AUTO', 'HOST'].includes(form.caseSettings.launchMode) || !form.caseSettings.sectors.length || form.caseSettings.sectors.length > 50 || form.caseSettings.sectors.some(sector => typeof sector.title !== 'string' || !sector.title.trim() || sector.title.length > 200 || !Number.isInteger(sector.weight) || sector.weight < 0 || sector.weight > 1000000 || (sector.kind === 'POINTS' ? !Number.isInteger(sector.amount) || sector.amount! < -1000000000 || sector.amount! > 1000000000 : sector.kind === 'PERCENT' ? !Number.isInteger(sector.minPercent) || !Number.isInteger(sector.maxPercent) || sector.minPercent! < -100 || sector.maxPercent! > 1000 || sector.minPercent! > sector.maxPercent! : true)) || !form.caseSettings.sectors.some(sector => sector.weight > 0))) { if (close) error.value = 'Проверьте режим запуска, названия, веса и эффекты секторов кейса.'; return }
-  if (form.auction && (!Number.isInteger(form.auction.seconds) || form.auction.seconds < 1 || form.auction.seconds > 3600 || !Number.isInteger(form.auction.minimumStep) || form.auction.minimumStep < 1 || form.auction.minimumStep > 1000000 || !Number.isInteger(form.auction.extensionSeconds) || form.auction.extensionSeconds < 0 || form.auction.extensionSeconds > 3600 || form.auction.lots.some(lot => !Number.isInteger(lot.startPrice) || lot.startPrice < 0 || lot.startPrice > 1000000000))) { if (close) error.value = 'Проверьте время торгов, шаг, продление и начальные цены лотов.'; return }
-  if (form.jeopardy && (!Number.isInteger(form.jeopardy.seconds) || form.jeopardy.seconds < 1 || form.jeopardy.seconds > 3600 || (form.jeopardy.wrongPenalty !== null && (!Number.isInteger(form.jeopardy.wrongPenalty) || form.jeopardy.wrongPenalty < 0 || form.jeopardy.wrongPenalty > 1000000)) || !Number.isInteger(form.jeopardy.manualBonusPercent ?? 100) || (form.jeopardy.manualBonusPercent ?? 100) < 100 || (form.jeopardy.manualBonusPercent ?? 100) > 1000)) { if (close) error.value = 'Проверьте время, штраф и коэффициент ответа.'; return }
-  if (numeric.some(value => !Number.isInteger(value) || value < 0 || value > 1000000) || (form.quiz && (form.quiz.seconds < 1 || form.quiz.seconds > 3600)) || (form.market && (form.market.seconds < 1 || form.market.seconds > 3600 || form.market.minBet > form.market.maxBet))) { if (close) error.value = 'Проверьте время и диапазон ставок или баллов.'; return }
+  // Ошибки валидации показываем и при автосохранении, иначе форма навсегда остаётся «грязной».
+  if (form.roulette && (!Number.isInteger(form.roulette.seconds) || form.roulette.seconds < 1 || form.roulette.seconds > 3600 || !Number.isInteger(form.roulette.minBet) || !Number.isInteger(form.roulette.maxBet) || form.roulette.minBet < 1 || form.roulette.maxBet > 1000000 || form.roulette.maxBet < form.roulette.minBet || form.roulette.weights.length !== 37 || form.roulette.weights.some(value => !Number.isInteger(value) || value < 0 || value > 1000000) || !form.roulette.weights.some(value => value > 0) || form.roulette.multipliers.length !== 5 || form.roulette.multipliers.some(value => !Number.isFinite(value) || value < 0 || value > 1000 || Math.abs(value * 100 - Math.round(value * 100)) > 1e-7))) { error.value = 'Проверьте время, ставки, веса и коэффициенты рулетки.'; return false }
+  if (form.caseSettings && (!['AUTO', 'HOST'].includes(form.caseSettings.launchMode) || !form.caseSettings.sectors.length || form.caseSettings.sectors.length > 50 || form.caseSettings.sectors.some(sector => typeof sector.title !== 'string' || !sector.title.trim() || sector.title.length > 200 || !Number.isInteger(sector.weight) || sector.weight < 0 || sector.weight > 1000000 || (sector.kind === 'POINTS' ? !Number.isInteger(sector.amount) || sector.amount! < -1000000000 || sector.amount! > 1000000000 : sector.kind === 'PERCENT' ? !Number.isInteger(sector.minPercent) || !Number.isInteger(sector.maxPercent) || sector.minPercent! < -100 || sector.maxPercent! > 1000 || sector.minPercent! > sector.maxPercent! : true)) || !form.caseSettings.sectors.some(sector => sector.weight > 0))) { error.value = 'Проверьте режим запуска, названия, веса и эффекты секторов кейса.'; return false }
+  if (form.auction && (!Number.isInteger(form.auction.seconds) || form.auction.seconds < 1 || form.auction.seconds > 3600 || !Number.isInteger(form.auction.minimumStep) || form.auction.minimumStep < 1 || form.auction.minimumStep > 1000000 || !Number.isInteger(form.auction.extensionSeconds) || form.auction.extensionSeconds < 0 || form.auction.extensionSeconds > 3600 || form.auction.lots.some(lot => !Number.isInteger(lot.startPrice) || lot.startPrice < 0 || lot.startPrice > 1000000000))) { error.value = 'Проверьте время торгов, шаг, продление и начальные цены лотов.'; return false }
+  if (form.jeopardy && (!Number.isInteger(form.jeopardy.seconds) || form.jeopardy.seconds < 1 || form.jeopardy.seconds > 3600 || (form.jeopardy.wrongPenalty !== null && (!Number.isInteger(form.jeopardy.wrongPenalty) || form.jeopardy.wrongPenalty < 0 || form.jeopardy.wrongPenalty > 1000000)) || !Number.isInteger(form.jeopardy.manualBonusPercent ?? 100) || (form.jeopardy.manualBonusPercent ?? 100) < 100 || (form.jeopardy.manualBonusPercent ?? 100) > 1000)) { error.value = 'Проверьте время, штраф и коэффициент ответа.'; return false }
+  if (numeric.some(value => !Number.isInteger(value) || value < 0 || value > 1000000) || (form.quiz && (form.quiz.seconds < 1 || form.quiz.seconds > 3600)) || (form.market && (form.market.seconds < 1 || form.market.seconds > 3600 || form.market.minBet > form.market.maxBet))) { error.value = 'Проверьте время и диапазон ставок или баллов.'; return false }
   if (await save({ ...game.value, stages: game.value.stages.map(stage => stage.id === form.id ? form : stage) })) {
     const saved = serverGame.value?.stages.find(stage => stage.id === form.id)
     if (close) { stageForm.value = undefined; editingStage.value = undefined }
     else if (saved) stageForm.value = JSON.parse(JSON.stringify(saved)) as GameStage
+    return true
   }
+  return false
 }
 
 async function removeStage(id: string) {
-  if (!game.value) return
+  if (!game.value || pending.value) return
+  // Удаляемый этап можно не сохранять: его несохранённые правки отбрасываются вместе с ним.
+  if (stageDirty.value && stageForm.value?.id !== id) {
+    if (!(await saveStageSettings(false)) || stageDirty.value) return
+  }
+  if (stageForm.value?.id === id) {
+    editingStage.value = undefined
+    stageForm.value = undefined
+  }
   if (await save({ ...game.value, stages: game.value.stages.filter(stage => stage.id !== id) })) {
     editingStage.value = undefined
     stageForm.value = undefined
@@ -613,7 +667,7 @@ const saveStatus = computed(() => {
                   @update:model-value="scheduleRename"
                   @blur="renameGame"
                   @keydown.enter.prevent="renameGame"
-                  @keydown.esc="renaming = false"
+                  @keydown.esc="cancelRename"
                 />
                 <button
                   v-else-if="!localMode"
@@ -662,7 +716,7 @@ const saveStatus = computed(() => {
               <p class="eyebrow">Весь сценарий</p>
               <h2 class="heading-display mt-1 text-xl">Общие настройки</h2>
             </div>
-            <button type="button" class="icon-btn" aria-label="Закрыть общие настройки" @click="gameSettingsOpen = false">
+            <button type="button" class="icon-btn" aria-label="Закрыть общие настройки" @click="closeGameSettings">
               <AppIcon name="xmark" :size="16" />
             </button>
           </div>
@@ -717,7 +771,7 @@ const saveStatus = computed(() => {
           </fieldset>
 
           <div class="flex flex-wrap items-center gap-3">
-            <button v-if="gameSettingsDirty" type="button" class="btn-ghost" :disabled="pending" @click="initialBalance = serverGame?.initialBalance ?? 0; transitionEnabled = serverGame?.transition?.enabled ?? false; transitionDelay = serverGame?.transition?.delay ?? 10; dynamicBalance = JSON.parse(JSON.stringify(serverGame?.dynamicBalance ?? defaultDynamicBalance()))">Отменить изменения</button>
+            <button v-if="gameSettingsDirty" type="button" class="btn-ghost" :disabled="pending" @click="resetGameSettings">Отменить изменения</button>
             <p class="text-sm font-semibold text-muted" role="status">{{ gameSettingsDirty ? 'Ожидаем сохранения изменений…' : 'Настройки сохранены.' }}</p>
           </div>
         </form>
@@ -786,7 +840,7 @@ const saveStatus = computed(() => {
                   >
                     <AppIcon name="settings" :size="15" /> <span class="hidden sm:inline">Настроить</span>
                   </button>
-                  <button type="button" class="icon-btn hover:!border-danger/40 hover:!text-danger" :disabled="stageDirty || pending" :aria-label="`Удалить этап «${stage.title}»`" title="Удалить этап" @click="stageToRemove = stage">
+                  <button type="button" class="icon-btn hover:!border-danger/40 hover:!text-danger" :disabled="pending" :aria-label="`Удалить этап «${stage.title}»`" title="Удалить этап" @click="requestRemoveStage(stage)">
                     <AppIcon name="trash" :size="16" />
                   </button>
                 </div>
@@ -799,7 +853,7 @@ const saveStatus = computed(() => {
                   confirm-label="Удалить этап"
                   :busy="pending"
                   @confirm="removeStage(stageToRemove.id)"
-                  @cancel="stageToRemove = undefined"
+                  @cancel="cancelRemoveStage"
                 />
               </div>
 
@@ -892,7 +946,7 @@ const saveStatus = computed(() => {
                       </div>
                       <div class="flex flex-wrap items-center gap-2">
                         <span class="text-sm font-semibold">Коллекция для новой категории:</span>
-                        <UButton type="button" variant="outline" :disabled="loadingCollections || categoryLoading" @click="categoryPickerOpen = true">{{ collectionsById.get(categoryDeck)?.title ?? 'Найти коллекцию' }}</UButton>
+                        <UButton type="button" variant="outline" :disabled="loadingCollections || categoryLoading" @click="openCategoryPicker">{{ collectionsById.get(categoryDeck)?.title ?? 'Найти коллекцию' }}</UButton>
                         <button type="button" class="btn-secondary" :disabled="!categoryDeck || categoryLoading || !!collectionsError" @click="addCategory">{{ categoryLoading ? 'Загружаем карточки…' : 'Добавить категорию' }}</button>
                       </div>
                       <UModal v-model="categoryPickerOpen">
@@ -902,7 +956,7 @@ const saveStatus = computed(() => {
                           <p v-if="!matchedCategoryDecks.length" class="mt-4 text-muted">Коллекции не найдены.</p>
                           <ul v-else class="mt-3 max-h-80 space-y-1 overflow-y-auto">
                             <li v-for="deck in matchedCategoryDecks" :key="deck.id">
-                              <button type="button" class="btn-ghost w-full !justify-start" @click="categoryDeck = deck.id; categoryPickerOpen = false">{{ deck.title }}</button>
+                              <button type="button" class="btn-ghost w-full !justify-start" @click="chooseCategoryDeck(deck.id)">{{ deck.title }}</button>
                             </li>
                           </ul>
                           <p v-if="matchedCategoryDecks.length === 50" class="mt-3 text-sm text-muted">Показаны первые 50 результатов. Уточните поиск.</p>
@@ -1053,16 +1107,16 @@ const saveStatus = computed(() => {
 
                   <div class="flex flex-wrap items-center gap-3">
                     <button type="submit" class="btn-primary" :disabled="pending">Сохранить настройки</button>
-                    <button v-if="stageDirty" type="button" class="btn-ghost" @click="stageForm = JSON.parse(JSON.stringify(stage))">Отменить изменения</button>
-                    <p class="text-sm font-semibold text-muted" role="status">{{ stageDirty ? 'Ожидаем сохранения изменений…' : 'Настройки сохранены.' }}</p>
+                    <button v-if="stageDirty" type="button" class="btn-ghost" @click="resetStageForm(stage)">Отменить изменения</button>
+                    <p class="text-sm font-semibold" :class="error && stageDirty ? 'text-danger' : 'text-muted'" :role="error && stageDirty ? 'alert' : 'status'">{{ error && stageDirty ? error : stageDirty ? 'Ожидаем сохранения изменений…' : 'Настройки сохранены.' }}</p>
                   </div>
                 </form>
 
                 <div class="flex flex-wrap items-center justify-between gap-2 border-t-2 border-dashed border-divider pt-4">
-                  <button type="button" class="btn-ghost !text-danger" :disabled="stageDirty || pending" @click="stageToRemove = stage">
+                  <button type="button" class="btn-ghost !text-danger" :disabled="pending" @click="requestRemoveStage(stage)">
                     <AppIcon name="trash" :size="15" /> Удалить этап
                   </button>
-                  <button type="button" class="btn-ghost" @click="editingStage = undefined; stageForm = undefined">Свернуть настройки</button>
+                  <button type="button" class="btn-ghost" @click="closeStageSettings">Свернуть настройки</button>
                 </div>
               </div>
             </li>

@@ -8,6 +8,7 @@ import { useApi } from '~/composables/api/useApi'
 import { useCards } from '~/composables/content/useCards'
 import { apiEndpoints, type DeckCategory } from '~/utils/apiEndpoints'
 import { normalizeCard, isSupportedCard } from '~/utils/content/legacy'
+import { defaultCategoryTitle } from '~/utils/content/templates'
 import { docFromText, cardContentFromDoc } from '~/utils/content/richText'
 import type { Card } from '~/types/content/card'
 import type { Deck } from '~/types/content/deck'
@@ -159,6 +160,26 @@ async function persistCard(card: Card): Promise<Card> {
   return saved
 }
 
+// «Своя игра» не может публиковаться без категорий: создаём категорию по умолчанию
+// и распределяем в неё карточки, у которых категория ещё не выбрана.
+async function ensureJeopardyDefaults() {
+  if (!deck.value || deck.value.type !== 'JEOPARDY' || !canEdit.value) return
+  try {
+    if (!categories.value.length) {
+      const created = await api.request(apiEndpoints.categories(deckId).create, { body: { title: defaultCategoryTitle } })
+      categories.value = [created]
+    }
+    const fallback = categories.value[0]
+    if (!fallback) return
+    for (const card of cards.value.filter(item => !item.categoryId)) {
+      try { await persistCard({ ...card, categoryId: fallback.id, points: card.points ?? 100 }) }
+      catch { showToast('Не удалось назначить категорию по умолчанию карточке.') }
+    }
+  } catch {
+    showToast('Не удалось создать категорию по умолчанию.')
+  }
+}
+
 async function setActive(cardId: string | null) {
   if (activeCardId.value === cardId) return
   // Не теряем незафлашенные правки активной карточки; при ошибке — не переключаем.
@@ -188,7 +209,10 @@ async function saveSettings(close = true) {
       if (title !== deck.value.title || settingsMode.value !== deck.value.type) {
         const wasJeopardy = deck.value.type === 'JEOPARDY'
         deck.value = await api.request(apiEndpoints.decks.gameMode(deckId), { body: { title, type: settingsMode.value } })
-        if (!wasJeopardy && deck.value.type === 'JEOPARDY') categories.value = await api.request(apiEndpoints.categories(deckId).list)
+        if (!wasJeopardy && deck.value.type === 'JEOPARDY') {
+          categories.value = await api.request(apiEndpoints.categories(deckId).list)
+          await ensureJeopardyDefaults()
+        }
       }
     } else if (title !== deck.value.title) {
       deck.value = await api.request(apiEndpoints.decks.update(deckId), { body: { title } })
@@ -222,7 +246,10 @@ async function addCard(initialText = '') {
   if (handle && !(await handle.flush())) { showToast('Не удалось сохранить текущую карточку.'); return }
   try {
     const { front, back } = cardContentFromDoc(docFromText(initialText))
-    const created = await create({ id: '', deckId, front, back })
+    const jeopardyDefaults = deck.value?.type === 'JEOPARDY' && categories.value[0]
+      ? { categoryId: categories.value[0].id, points: 100 }
+      : {}
+    const created = await create({ id: '', deckId, front, back, ...jeopardyDefaults })
     cards.value = [...cards.value, created]
     activeCardId.value = created.id
   } catch {
@@ -380,6 +407,7 @@ onMounted(async () => {
     deck.value = result
     if (result.type === 'JEOPARDY') categories.value = await api.request(apiEndpoints.categories(deckId).list)
     canEdit.value = result.ownerId === user.id
+    await ensureJeopardyDefaults()
     // Ленивая нормализация legacy-карточек (стрелки `->` в front при пустом back).
     const normalized = cards.value.map(card => normalizeCard(card))
     cards.value = normalized.map(item => item.card)
