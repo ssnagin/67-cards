@@ -57,7 +57,8 @@ services:
 
   # Колоды и карточки хранятся в MongoDB (см. application.properties).
   mongo:
-    image: mongo:8
+    # MongoDB 8 падает с tcmalloc mmap на 39-битных ARM64-ядрах (Raspberry Pi 5).
+    image: mongo:7
     container_name: mongo_container
 
     ports:

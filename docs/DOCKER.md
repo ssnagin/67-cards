@@ -44,6 +44,10 @@ docker compose --env-file credentials.env logs --tail=100 spring-app
 
 ## Сервисы и подключения
 
+MongoDB закреплена на образе `mongo:7`: `mongo:8` на Raspberry Pi 5 (ARM64 с 39-битным
+виртуальным адресным пространством) падает при старте с ошибкой tcmalloc
+`mmap failed` / `Out of memory trying to allocate internal tcmalloc data`.
+
 Garage запускается в односерверном режиме. Перед запуском добавьте в
 `credentials.env` значение `GARAGE_RPC_SECRET`, созданное командой
 `openssl rand -hex 32`. Метаданные и объекты сохраняются в томах
@@ -253,3 +257,20 @@ Workflow запускается вручную из `main` в окружении
 `--read --write --owner` на бакет. Поэтому для деплоя в GitHub нужны секреты
 `GARAGE_RPC_SECRET`, `GARAGE_ACCESS_KEY`, `GARAGE_SECRET_KEY`; ручное создание
 бакета и ключа после пересоздания томов на проде больше не требуется.
+
+### Ручное развёртывание backend через GitHub Actions
+
+Workflow `Deploy Spring Boot backend` запускается автоматически при пуше в `main`
+(и вручную через Actions → Run workflow с ветки `main`). Для запуска настройте
+в окружении `production` или в репозитории секреты `HOST`, `USERNAME`, `SSH_KEY`,
+`PORT`, `SSH_PASSPHRASE` (если ключ защищён), `POSTGRES_USER`, `POSTGRES_PASSWORD`,
+`POSTGRES_DB`, `JWT_SECRET`, `GARAGE_RPC_SECRET`, `GARAGE_ACCESS_KEY`,
+`GARAGE_SECRET_KEY`. В переменной Actions `CORS_ALLOWED_ORIGINS` задайте через
+запятую точные HTTPS-источники фронтенда. Ключи Garage должны соответствовать
+уже созданным бакету и ключу доступа; постоянные секреты нельзя менять при каждом
+запуске. На сервере заранее необходимы Docker и Compose. Перед первым запуском
+проверьте совместимость Flyway и подготовьте резервные копии данных.
+
+Пакет содержит `garage.toml`; проверка Compose и сборка образа выполняются до
+обновления контейнеров. Запуск workflow изменяет production и требует предварительного
+подтверждения владельца.

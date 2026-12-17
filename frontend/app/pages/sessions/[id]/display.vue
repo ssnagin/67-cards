@@ -189,12 +189,18 @@ onBeforeUnmount(() => { stopped = true; clearTimeout(timer); clearTimeout(roulet
               <PlayerAvatar v-if="matchingBoard.selectionMode === 'ROUND_ROBIN' && matchingBoard.selectorName" :avatar="matchingBoard.selectorAvatar" :name="matchingBoard.selectorName" size="md" highlight />
               <span>{{ matchingBoard.selectionMode === 'VOTE' ? `Голосование за вопрос · ${matchingBoard.votes} / ${matchingBoard.voters}` : matchingBoard.selectionMode === 'ROUND_ROBIN' ? (matchingBoard.selectorName ? `Вопрос выбирает ${matchingBoard.selectorName}` : 'Ожидаем игрока для выбора вопроса') : 'Ведущий выбирает вопрос' }}</span>
             </p>
-            <div class="grid min-w-max gap-3" :style="{ gridTemplateColumns: `7rem repeat(${matchingBoard.categories.length}, minmax(12rem, 1fr))` }">
-              <span class="p-4 font-display text-2xl text-muted">Баллы</span>
-              <strong v-for="category in matchingBoard.categories" :key="category.id" class="break-words rounded-control border-2 border-navy-700 bg-navy-600 p-4 text-center font-display text-2xl font-normal text-peach-100">{{ category.title }}</strong>
+            <div
+              class="grid w-full gap-2 lg:gap-3"
+              :style="{
+                gridTemplateColumns: `minmax(3.5rem, 6rem) repeat(${matchingBoard.categories.length}, minmax(0, 1fr))`,
+                minWidth: matchingBoard.categories.length > 6 ? `${matchingBoard.categories.length * 8.5 + 6}rem` : undefined,
+              }"
+            >
+              <span class="sticky left-0 z-10 flex items-center justify-center bg-surface p-2 font-display text-lg text-muted lg:text-2xl">Баллы</span>
+              <strong v-for="category in matchingBoard.categories" :key="category.id" class="flex min-h-16 items-center justify-center break-words rounded-control border-2 border-navy-700 bg-navy-600 p-2 text-center font-display text-lg font-normal leading-tight text-peach-100 hyphens-auto md:p-3 md:text-xl lg:p-4 lg:text-2xl" :title="category.title">{{ category.title }}</strong>
               <template v-for="row in boardRows(matchingBoard.categories)" :key="`${row.points}-${row.index}`">
-                <strong class="p-4 font-display text-2xl text-brand-primary">{{ row.points }}</strong>
-                <span v-for="category in matchingBoard.categories" :key="category.id" class="rounded-control border-2 border-divider bg-peach-100 p-5 text-center font-display text-3xl text-navy-700">{{ boardQuestion(category, row)?.played ? '✓' : boardQuestion(category, row) ? '?' : '—' }}</span>
+                <strong class="sticky left-0 z-10 flex min-h-14 items-center justify-center bg-surface p-2 font-display text-lg tabular-nums text-brand-primary md:text-xl lg:min-h-20 lg:p-4 lg:text-2xl">{{ row.points }}</strong>
+                <span v-for="category in matchingBoard.categories" :key="category.id" class="flex min-h-14 items-center justify-center rounded-control border-2 border-divider bg-peach-100 p-2 text-center font-display text-2xl text-navy-700 md:text-3xl lg:min-h-20 lg:p-5 lg:text-3xl">{{ boardQuestion(category, row)?.played ? '✓' : boardQuestion(category, row) ? '?' : '—' }}</span>
               </template>
             </div>
           </div>

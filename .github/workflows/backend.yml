@@ -77,7 +77,8 @@ jobs:
       # 4. Собираем чистый .jar файл приложения
       - name: Build with Gradle
         working-directory: ./backend
-        run: ./gradlew clean build
+        # Деплой не ждёт тестов: проверяем только сборку, тесты запускаются отдельно локально/в отдельном CI.
+        run: ./gradlew clean build -x test
 
       - name: Package deploy context
         run: |

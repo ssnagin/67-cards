@@ -332,7 +332,7 @@ flowchart LR
     end
 
     PG[("PostgreSQL 18<br/>пользователи")]
-    MG[("MongoDB 8<br/>наборы и карточки")]
+    MG[("MongoDB 7<br/>наборы и карточки")]
     RD[("Redis<br/>клиент Redisson,<br/>кэш сессий запланирован")]
 
     P & H & S & A --> FE
@@ -981,12 +981,12 @@ Spring **не читает** `backend/.env` — переменные надо п
 
 | Файл | Что делает |
 |---|---|
-| `.github/workflows/backend.yml` | ручной запуск из `main` в окружении `production`. Проверяет секреты и Compose, запускает Gradle, передаёт исходники и конфигурацию, собирает образ до обновления контейнеров |
-| `.github/workflows/github_pages.yml` | Node 24, `npm ci`, `npm run lint`, `npm run generate` с `apiBase=https://backend-ssnagin.ssngn.ru`, выкладка `frontend/.output/public` на GitHub Pages |
+| `.github/workflows/backend.yml` | запуск при пуше в `main` (и вручную через `workflow_dispatch`) в окружении `production`. Проверяет секреты и Compose, собирает Gradle без тестов (`-x test`), передаёт исходники и конфигурацию, собирает образ до обновления контейнеров |
+| `.github/workflows/github_pages.yml` | Node 24, `npm ci`, `npm run lint`, `npm run generate` с `apiBase=https://backend-se-itmo-labs.ssngn.ru/67-cards`, выкладка `frontend/.output/public` на GitHub Pages |
 
 Следствия, которые важно помнить:
 
-- Бэкенд выкладывается вручную. GitHub Pages по-прежнему обновляется при пуше в `main`.
+- И бэкенд, и GitHub Pages обновляются при пуше в `main`; ручной запуск бэкенда через `workflow_dispatch` сохранён.
 - Frontend на Pages — статика; фронт всегда ходит на живой бэкенд по `apiBase`.
 - Backend публикуется только на `127.0.0.1:16768`; внешний доступ — через reverse proxy на хосте
   (HTTPS/WSS, NF.2.5).
@@ -1105,10 +1105,10 @@ Gradle и CI не формируют отчёт о покрытии.
    не добавлен в `CORS_ALLOWED_ORIGINS` на сервере. *Предложение:* сделать значение обязательной
    переменной окружения на хосте и внести туда Pages-origin; локальный дефолт оставить только для dev.
 5. **`apiBase` для Pages содержит путь `/67-cards`.** Workflow выкладывает фронт с
-   `NUXT_PUBLIC_API_BASE=https://backend-ssnagin.ssngn.ru/67-cards`, но в backend нет
+   `NUXT_PUBLIC_API_BASE=https://backend-se-itmo-labs.ssngn.ru/67-cards`, но в backend нет
    `server.servlet.context-path`, а Compose публикует его на `127.0.0.1:16768` без префикса.
-   Работает это только если reverse proxy на хосте отдаёт `/67-cards` этому приложению.
-   Проверить на хосте и либо явно описать прокси, либо убрать суффикс.
+   Работает это только если reverse proxy на хосте `backend-se-itmo-labs.ssngn.ru` отдаёт
+   `/67-cards` этому приложению. Проверить на хосте и либо явно описать прокси, либо убрать суффикс.
 6. **Выход не отзывает токен.** В NuxtAuth `signOut: false` — «Выйти» только чистит клиентскую
    cookie; JWT живёт ещё до 15 минут и остаётся валидным, если его перехватили. Для F.1.3 и NF.2.2
    нужен серверный отзыв (`auth_sessions` в ER2). Пока это осознанное упрощение, но перед продом

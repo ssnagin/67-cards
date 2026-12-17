@@ -18,7 +18,9 @@ const imageDialog = ref<HTMLDialogElement | null>(null)
 function openImageDialog() { imageDialog.value?.showModal() }
 
 // @nuxt/ui v2: ретро-оформление полей задаём явно (important-утилиты побеждают дефолт).
-const retroFieldClass = '!min-h-11 !rounded-control !border-2 !border-divider !bg-surface !px-3.5 !py-2.5 !text-[15px] !leading-5 !text-content !shadow-none !ring-0 placeholder:!text-muted hover:!border-navy-300 focus:!border-teal-500 focus:!ring-2 focus:!ring-teal-500/35 disabled:!cursor-not-allowed disabled:!opacity-60'
+const retroFieldClass = '!min-h-11 !rounded-control !border-2 !border-divider !bg-surface !pl-3.5 !pr-3.5 !py-2.5 !text-[15px] !leading-5 !text-content !shadow-none !ring-0 placeholder:!text-muted hover:!border-navy-300 focus:!border-teal-500 focus:!ring-2 focus:!ring-teal-500/35 disabled:!cursor-not-allowed disabled:!opacity-60'
+// Селекту нужен запас справа под стрелку, иначе длинный текст заходит под иконку.
+const retroSelectClass = retroFieldClass.replace('!pr-3.5', '!pr-10')
 
 const { draft, dirty, error, saving, edit, dispose, flush } = useCardDraft(props.card, props.persist)
 
@@ -94,7 +96,7 @@ defineExpose({ flush, isDirty: () => dirty.value })
     <div v-if="jeopardy" class="mt-4 grid gap-3 rounded-control border-2 border-dashed border-divider bg-canvas p-3 sm:grid-cols-[minmax(0,1fr)_180px]">
       <label class="block min-w-0 text-sm font-semibold text-content">
         <span class="mb-1.5 block">Категория</span>
-        <USelectMenu class="w-full" :select-class="retroFieldClass" :model-value="draft.categoryId ?? ''" :options="(categories ?? []).map(category => ({ label: category.title, value: category.id }))" value-attribute="value" searchable searchable-placeholder="Поиск категории" placeholder="Выберите категорию" @update:model-value="changeCategory">
+        <USelectMenu class="w-full" :select-class="retroSelectClass" :model-value="draft.categoryId ?? ''" :options="(categories ?? []).map(category => ({ label: category.title, value: category.id }))" value-attribute="value" searchable searchable-placeholder="Поиск категории" placeholder="Выберите категорию" @update:model-value="changeCategory">
           <template #empty>Категорий пока нет — создайте первую в разделе «Категории».</template>
           <template #option-empty="{ query }">Ничего не найдено по «{{ query }}»</template>
         </USelectMenu>
@@ -113,7 +115,7 @@ defineExpose({ flush, isDirty: () => dirty.value })
         <UButton type="button" color="red" variant="ghost" :aria-label="`Удалить вариант ${index + 1}`" @click="removeOption(index)">Удалить</UButton>
       </div>
       <UButton type="button" variant="ghost" @click="addOption">Добавить вариант</UButton>
-      <label class="mt-3 block text-sm font-semibold text-content">Правило проверки <USelect class="mt-1.5" :select-class="retroFieldClass" :model-value="draft.answerRule ?? 'ANY'" :options="[{ label: 'Достаточно одного правильного', value: 'ANY' }, { label: 'Нужно выбрать все правильные', value: 'ALL' }]" @update:model-value="changeRule" /></label>
+      <label class="mt-3 block text-sm font-semibold text-content">Правило проверки <USelect class="mt-1.5" :select-class="retroSelectClass" :model-value="draft.answerRule ?? 'ANY'" :options="[{ label: 'Достаточно одного правильного', value: 'ANY' }, { label: 'Нужно выбрать все правильные', value: 'ALL' }]" @update:model-value="changeRule" /></label>
     </fieldset>
 
   </article>
