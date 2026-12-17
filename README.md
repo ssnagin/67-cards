@@ -177,4 +177,4 @@ docker compose --env-file credentials.env -f docker-compose.yml -f docker-compos
 
 ## Production
 
-Бэкенд выкладывается вручную из `main` через [workflow бэкенда](.github/workflows/backend.yml). Фронтенд публикуется на GitHub Pages через [отдельный workflow](.github/workflows/github_pages.yml). Секреты production хранятся в GitHub. Действия на production-сервере требуют подтверждения владельца.
+Бэкенд выкладывается при пуше в `main` (и вручную через `workflow_dispatch`) через [workflow бэкенда](.github/workflows/backend.yml). Фронтенд публикуется на GitHub Pages при пуше в `main` через [отдельный workflow](.github/workflows/github_pages.yml). Секреты production хранятся в GitHub. Действия на production-сервере требуют подтверждения владельца.
