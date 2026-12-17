@@ -36,6 +36,9 @@ class DemoIntegrationTest extends AuthenticatedApiTest {
             assertThat(ownerDecks).hasSize(1);
             assertThat(events).hasSize(1);
             assertThat(events.getFirst().publishedVersionId()).isNotNull();
+            assertThat(events.getFirst().stages()).extracting(stage -> stage.type())
+                .containsExactly("QUIZ", "MARKET", "JEOPARDY", "AUCTION", "ROULETTE", "CASE");
+            assertThat(events.getFirst().stages().get(2).jeopardy().selectionMode()).isEqualTo("VOTE");
             assertThat(cards.findByDeckId(ownerDecks.getFirst().getId())).allMatch(card -> card.getImageId() != null).hasSize(2);
             assertThat(events.getFirst().stages().get(1).market().imageId()).isNotNull();
         } finally {

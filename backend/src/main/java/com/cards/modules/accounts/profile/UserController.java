@@ -19,9 +19,9 @@ public class UserController {
 
   @GetMapping("/me")
   public ResponseEntity<UserResponse> me() {
-    // Идентичность берётся из проверенного Spring Security токена (claim uid),
-    // а не из запроса: CurrentUserService сам достаёт пользователя по uid.
+
     Users user = currentUserService.getCurrentUser();
+
     return ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
         .body(new UserResponse(user.getId(), user.getUsername(), user.getEmail(), user.getRole().name(), user.getDescription()));

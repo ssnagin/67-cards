@@ -12,6 +12,7 @@ import com.cards.modules.content.deck.DeckService;
 import com.cards.commons.web.NotFoundException;
 
 import lombok.RequiredArgsConstructor;
+import java.nio.CharBuffer;
 
 @Service
 @RequiredArgsConstructor
@@ -29,21 +30,36 @@ public class UserService {
 
     @Transactional
     public Users updateProfile(Long userId, UpdateProfileRequest request) {
+      try {
         Users user = getById(userId);
 
         String newEmail = request.email();
+
         boolean emailChanged = newEmail != null && !newEmail.isBlank() && !newEmail.equals(user.getEmail());
-        boolean passwordChanged = request.password() != null && !request.password().isBlank();
-        if ((emailChanged || passwordChanged) && (request.currentPassword() == null || user.getPasswordHash() == null
-                || !passwordEncoder.matches(request.currentPassword(), user.getPasswordHash()))) {
+
+        boolean passwordChanged = request.password() != null && !CharBuffer.wrap(request.password()).chars().allMatch(Character::isWhitespace);
+
+        if (
+                (emailChanged || passwordChanged)
+                        && (request.currentPassword() == null || user.getPasswordHash() == null
+                || !passwordEncoder.matches(CharBuffer.wrap(request.currentPassword()), user.getPasswordHash()))
+        ) {
             throw new IllegalArgumentException("Неверный текущий пароль");
         }
+
+
         if (request.username() != null || request.description() != null) {
             String username = request.username() == null ? user.getUsername() : request.username().strip();
-            if (username.isBlank()) throw new IllegalArgumentException("Введите имя пользователя");
+
+            if (username.isBlank())
+                throw new IllegalArgumentException("Введите имя пользователя");
+
             user.changeProfile(username, request.description() == null ? user.getDescription() : request.description().strip());
         }
+
         // @Email считает пустую строку корректной, поэтому "не передано" и "пусто" обрабатываем одинаково.
+
+
         if (emailChanged) {
             if (userRepository.existsByEmail(newEmail)) {
                 throw new IllegalArgumentException("Этот адрес уже зарегистрирован");
@@ -55,7 +71,11 @@ public class UserService {
             // All existing sessions become invalid after a password change.
             refreshTokens.revokeAllForUser(userId);
         }
+
         return userRepository.save(user);
+      } finally {
+        request.clearPasswords();
+      }
     }
 
     /**

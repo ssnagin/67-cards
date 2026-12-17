@@ -9,10 +9,12 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration(proxyBeanMethods = false)
 public class RedisConfig {
+
     @Bean(destroyMethod = "shutdown")
     RedissonClient redissonClient(@Value("${app.redis.host}") String host, @Value("${app.redis.port}") int port) {
+
         Config config = new Config();
-        // Redis обслуживает восстанавливаемые данные. Подключение откладывается до первой операции.
+
         config.setLazyInitialization(true);
         config.useSingleServer()
             .setAddress("redis://" + host + ":" + port)
@@ -21,5 +23,6 @@ public class RedisConfig {
             .setRetryAttempts(0)
             .setConnectionMinimumIdleSize(1);
         return Redisson.create(config);
+
     }
 }

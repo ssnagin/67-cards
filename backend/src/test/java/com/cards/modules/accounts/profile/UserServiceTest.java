@@ -6,8 +6,11 @@ import com.cards.modules.accounts.persistence.Users;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -52,7 +55,7 @@ class UserServiceTest {
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
         when(userRepository.save(user)).thenReturn(user);
 
-        userService.updateProfile(1L, new UpdateProfileRequest("   ", "  ", null, null, null));
+        userService.updateProfile(1L, request("   ", "  ", null, null, null));
 
         assertEquals("user@example.com", user.getEmail());
         assertEquals("old-hash", user.getPasswordHash());
@@ -65,10 +68,10 @@ class UserServiceTest {
         Users user = user("old@example.com", "hash");
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
         when(userRepository.existsByEmail("new@example.com")).thenReturn(false);
-        when(passwordEncoder.matches("current", "hash")).thenReturn(true);
+        when(passwordEncoder.matches(argThat(value -> value.toString().equals("current")), eq("hash"))).thenReturn(true);
         when(userRepository.save(user)).thenReturn(user);
 
-        userService.updateProfile(1L, new UpdateProfileRequest("new@example.com", null, null, null, "current"));
+        userService.updateProfile(1L, request("new@example.com", null, null, null, "current"));
 
         assertEquals("new@example.com", user.getEmail());
         verify(userRepository).existsByEmail("new@example.com");
@@ -79,10 +82,10 @@ class UserServiceTest {
         Users user = user("old@example.com", "hash");
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
         when(userRepository.existsByEmail("taken@example.com")).thenReturn(true);
-        when(passwordEncoder.matches("current", "hash")).thenReturn(true);
+        when(passwordEncoder.matches(argThat(value -> value.toString().equals("current")), eq("hash"))).thenReturn(true);
 
         assertThrows(IllegalArgumentException.class,
-            () -> userService.updateProfile(1L, new UpdateProfileRequest("taken@example.com", null, null, null, "current")));
+            () -> userService.updateProfile(1L, request("taken@example.com", null, null, null, "current")));
 
         assertEquals("old@example.com", user.getEmail());
         verify(userRepository, never()).save(any());
@@ -92,13 +95,34 @@ class UserServiceTest {
     void passwordIsHashedBeforeSaving() {
         Users user = user("user@example.com", "old-hash");
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
-        when(passwordEncoder.encode("password123")).thenReturn("new-hash");
-        when(passwordEncoder.matches("current", "old-hash")).thenReturn(true);
+        when(passwordEncoder.encode(argThat(value -> value.toString().equals("password123")))).thenReturn("new-hash");
+        when(passwordEncoder.matches(argThat(value -> value.toString().equals("current")), eq("old-hash"))).thenReturn(true);
         when(userRepository.save(user)).thenReturn(user);
 
-        userService.updateProfile(1L, new UpdateProfileRequest(null, "password123", null, null, "current"));
+        userService.updateProfile(1L, request(null, "password123", null, null, "current"));
 
         assertEquals("new-hash", user.getPasswordHash());
+    }
+
+    @Test
+    void clearsPasswordArraysAfterSuccessAndFailure() {
+        Users user = user("user@example.com", "old-hash");
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches(any(), eq("old-hash"))).thenReturn(true);
+        when(passwordEncoder.encode(any())).thenReturn("new-hash");
+        when(userRepository.save(user)).thenReturn(user);
+        char[] password = "password123".toCharArray();
+        char[] current = "current".toCharArray();
+        userService.updateProfile(1L, new UpdateProfileRequest(null, password, null, null, current));
+        assertArrayEquals(new char[password.length], password);
+        assertArrayEquals(new char[current.length], current);
+
+        char[] rejected = "another123".toCharArray();
+        char[] wrong = "bad".toCharArray();
+        assertThrows(IllegalArgumentException.class, () -> userService.updateProfile(1L,
+            new UpdateProfileRequest(null, rejected, null, null, wrong)));
+        assertArrayEquals(new char[rejected.length], rejected);
+        assertArrayEquals(new char[wrong.length], wrong);
     }
 
     @Test
@@ -106,10 +130,10 @@ class UserServiceTest {
         Users user = user("user@example.com", "hash");
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
         when(userRepository.save(user)).thenReturn(user);
-        userService.updateProfile(1L, new UpdateProfileRequest(null, null, " Имя ", " О себе ", null));
+        userService.updateProfile(1L, request(null, null, " Имя ", " О себе ", null));
         assertEquals("Имя", user.getUsername());
         assertEquals("О себе", user.getDescription());
-        userService.updateProfile(1L, new UpdateProfileRequest(null, null, null, "", null));
+        userService.updateProfile(1L, request(null, null, null, "", null));
         assertEquals("", user.getDescription());
     }
 
@@ -118,7 +142,7 @@ class UserServiceTest {
         Users user = user("user@example.com", "hash");
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
         assertThrows(IllegalArgumentException.class, () -> userService.updateProfile(1L,
-            new UpdateProfileRequest("new@example.com", null, null, null, null)));
+            request("new@example.com", null, null, null, null)));
         assertEquals("user@example.com", user.getEmail());
         verify(userRepository, never()).save(any());
     }
@@ -133,6 +157,11 @@ class UserServiceTest {
         var order = inOrder(deckService, userRepository);
         order.verify(deckService).deleteOwnedContent(1L);
         order.verify(userRepository).delete(user);
+    }
+
+    private static UpdateProfileRequest request(String email, String password, String username, String description, String currentPassword) {
+        return new UpdateProfileRequest(email, password == null ? null : password.toCharArray(), username, description,
+            currentPassword == null ? null : currentPassword.toCharArray());
     }
 
     private static Users user(String email, String passwordHash) {

@@ -1,6 +1,9 @@
 package com.cards.modules.content.card;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import jakarta.validation.constraints.Pattern;
 import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.Transient;
 import org.springframework.data.annotation.TypeAlias;
 import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
@@ -11,6 +14,8 @@ import jakarta.validation.constraints.Min;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+
+import java.util.List;
 
 @Document(collection = "cards")
 @TypeAlias("com.cards.content.card.Card")
@@ -26,18 +31,21 @@ public class Card {
     private String deckId;          // ← decks.id из Mongo
     private CardSide front;
     private CardSide back;
-    private java.util.List<String> quizOptions;
+    private List<String> quizOptions;
     private Integer correctOption;
+
     // Null means the legacy single-correct-option representation.
-    private java.util.List<Integer> correctOptions;
-    @jakarta.validation.constraints.Pattern(regexp = "ANY|ALL")
+    private List<Integer> correctOptions;
+    @Pattern(regexp = "ANY|ALL")
     private String answerRule;
     private String categoryId;
     @Min(1) @Max(1000000) private Integer points;
-    @org.springframework.data.annotation.Transient @com.fasterxml.jackson.annotation.JsonIgnore private boolean categoryIdPresent;
+    @Transient
+    @JsonIgnore
+    private boolean categoryIdPresent;
     public void setCategoryId(String categoryId) { this.categoryId = categoryId; this.categoryIdPresent = true; }
-    // Image belongs to this card's deck and is stored in Garage.
-    @jakarta.validation.constraints.Pattern(regexp = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+    @Pattern(regexp = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
     private String imageId;
     @org.springframework.data.annotation.Transient
     @com.fasterxml.jackson.annotation.JsonIgnore
