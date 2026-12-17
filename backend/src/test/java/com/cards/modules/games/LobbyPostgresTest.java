@@ -509,6 +509,55 @@ class LobbyPostgresTest {
     }
 
     @Test
+    void jeopardyVoteAndRoundRobinRespectSelectionRules() {
+        var source = question(); source.setId("choice-card");
+        var source2 = question(); source2.setId("second-card");
+        var access = mock(AccessService.class);
+        var cards = mock(CardService.class);
+        var deck = new Deck(); deck.setTitle("Космос"); deck.setType(DeckType.QUIZ);
+        when(access.getDeckForRead("astronomy", owner)).thenReturn(deck);
+        when(cards.list("astronomy", owner)).thenReturn(List.of(source, source2));
+        var transaction = new TransactionInterceptor();
+        transaction.setTransactionManager(new JdbcTransactionManager(db.getDataSource()));
+        transaction.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
+        var gameService = transactional(new GameService(db, cards, access, new JsonMapper()), GameService.class, transaction);
+        var lobbyService = transactional(new LobbyService(db, new SecretKeySpec(randomBytes(), "HmacSHA256"), gameService), LobbyService.class, transaction);
+        for (String selection : List.of("VOTE", "VOTE_HOST", "ROUND_ROBIN")) {
+            UUID event = UUID.randomUUID();
+            var category = new GameModels.JeopardyCategory(UUID.randomUUID(), "Космос", "astronomy", List.of(new GameModels.JeopardyPrice("choice-card", 500), new GameModels.JeopardyPrice("second-card", 600)));
+            var settings = new GameModels.JeopardySettings(List.of(category), 30, null, "MANUAL", 100, selection.equals("VOTE_HOST") ? "VOTE" : selection, selection.equals("VOTE_HOST") ? "HOST" : "ALL");
+            var stage = new GameModels.Stage(UUID.randomUUID(), "JEOPARDY", "Своя игра", null, null, null, settings);
+            gameService.save(event, owner, new GameModels.SaveRequest("Игра", 0L, List.of(stage)));
+            var lobby = lobbyService.open(event, owner);
+            var first = lobbyService.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+            var second = lobbyService.join(new LobbyModels.JoinRequest(lobby.code(), "Борис", null), UUID.randomUUID(), joinSecret());
+            var board = play.start(lobby.id(), owner);
+            var state = play.jeopardyGuest(lobby.id(), first.token());
+            UUID questionId = state.categories().getFirst().questions().getFirst().id();
+            UUID secondQuestionId = state.categories().getFirst().questions().get(1).id();
+            assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.selectJeopardy(lobby.id(), owner, board.roundId(), questionId));
+            if (selection.startsWith("VOTE")) {
+                assertThat(play.selectJeopardyPlayer(lobby.id(), first.token(), board.roundId(), questionId).phase()).isEqualTo("BOARD");
+                assertThat(play.jeopardyGuest(lobby.id(), first.token()).myVote()).isEqualTo(questionId);
+                if (selection.equals("VOTE_HOST")) {
+                    assertThat(play.selectJeopardyPlayer(lobby.id(), second.token(), board.roundId(), secondQuestionId).phase()).isEqualTo("BOARD");
+                    assertThat(play.closeJeopardyVote(lobby.id(), owner, board.roundId()).phase()).isEqualTo("PREPARING");
+                    assertThat(db.queryForObject("SELECT question_id FROM game_rounds WHERE id=?", UUID.class, board.roundId())).isIn(questionId, secondQuestionId);
+                } else assertThat(play.selectJeopardyPlayer(lobby.id(), second.token(), board.roundId(), questionId).phase()).isEqualTo("PREPARING");
+                assertThat(play.selectJeopardyPlayer(lobby.id(), first.token(), board.roundId(), questionId).phase()).isEqualTo("PREPARING");
+            } else {
+                assertThat(state.canSelect()).isTrue();
+                assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.selectJeopardyPlayer(lobby.id(), second.token(), board.roundId(), questionId));
+                lobbyService.leave(lobby.id(), first.token());
+                assertThat(play.jeopardyGuest(lobby.id(), second.token()).canSelect()).isTrue();
+                assertThat(play.selectJeopardyPlayer(lobby.id(), second.token(), board.roundId(), questionId).phase()).isEqualTo("PREPARING");
+                assertThat(play.selectJeopardyPlayer(lobby.id(), second.token(), board.roundId(), questionId).phase()).isEqualTo("PREPARING");
+            }
+            lobbyService.close(lobby.id(), owner);
+        }
+    }
+
+    @Test
     void jeopardyChoiceAcceptsOnlyFirstReadyPlayerAndScoresOnce() {
         UUID event = UUID.randomUUID();
         var source = question();

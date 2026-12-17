@@ -36,10 +36,13 @@ public final class GameModels {
                                    @Min(1) @Max(3600) Integer seconds,
                                    @Min(0) @Max(1000000) Integer wrongPenalty,
                                    @jakarta.validation.constraints.Pattern(regexp="MANUAL|CHOICE") String answerMode,
-                                   @Min(100) @Max(1000) Integer manualBonusPercent) {
-        public JeopardySettings { if (seconds == null) seconds = 30; if (answerMode == null) answerMode = "MANUAL"; if (manualBonusPercent == null) manualBonusPercent = 100; }
-        public JeopardySettings(List<JeopardyCategory> categories) { this(categories, 30, null, null, null); }
-        public JeopardySettings(List<JeopardyCategory> categories, Integer seconds, Integer wrongPenalty) { this(categories, seconds, wrongPenalty, null, null); }
+                                   @Min(100) @Max(1000) Integer manualBonusPercent,
+                                   @jakarta.validation.constraints.Pattern(regexp="HOST|VOTE|ROUND_ROBIN") String selectionMode,
+                                   @jakarta.validation.constraints.Pattern(regexp="ALL|HOST") String voteCloseMode) {
+        public JeopardySettings { if (seconds == null) seconds = 30; if (answerMode == null) answerMode = "MANUAL"; if (manualBonusPercent == null) manualBonusPercent = 100; if (selectionMode == null) selectionMode = "HOST"; if (voteCloseMode == null) voteCloseMode = "ALL"; }
+        public JeopardySettings(List<JeopardyCategory> categories) { this(categories, 30, null, null, null, null, null); }
+        public JeopardySettings(List<JeopardyCategory> categories, Integer seconds, Integer wrongPenalty) { this(categories, seconds, wrongPenalty, null, null, null, null); }
+        public JeopardySettings(List<JeopardyCategory> categories, Integer seconds, Integer wrongPenalty, String answerMode, Integer manualBonusPercent) { this(categories, seconds, wrongPenalty, answerMode, manualBonusPercent, null, null); }
     }
     public record AuctionLot(@NotNull UUID id, @NotNull @Size(max=200) String title,
                              @NotNull @Size(max=5000) String description, @NotNull @Size(max=2000) String reward,

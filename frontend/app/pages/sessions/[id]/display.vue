@@ -170,6 +170,7 @@ onBeforeUnmount(() => { stopped = true; clearTimeout(timer); clearTimeout(roulet
 
           <!-- Поле «Своей игры» -->
           <div v-else-if="matchingBoard?.phase === 'BOARD'" class="overflow-x-auto rounded-card border-2 border-divider bg-surface p-4 shadow-retro">
+            <p class="mb-4 text-center text-2xl font-semibold" role="status">{{ matchingBoard.selectionMode === 'VOTE' ? `Голосование за вопрос · ${matchingBoard.votes} / ${matchingBoard.voters}` : matchingBoard.selectionMode === 'ROUND_ROBIN' ? (matchingBoard.selectorName ? `Вопрос выбирает ${matchingBoard.selectorName}` : 'Ожидаем игрока для выбора вопроса') : 'Ведущий выбирает вопрос' }}</p>
             <div class="grid min-w-max gap-3" :style="{ gridTemplateColumns: `7rem repeat(${matchingBoard.categories.length}, minmax(12rem, 1fr))` }">
               <span class="p-4 font-display text-2xl text-muted">Баллы</span>
               <strong v-for="category in matchingBoard.categories" :key="category.id" class="break-words rounded-control border-2 border-navy-700 bg-navy-600 p-4 text-center font-display text-2xl font-normal text-peach-100">{{ category.title }}</strong>

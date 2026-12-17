@@ -3,7 +3,7 @@ export type GameStage = {
   type: string
   title: string
   deckId?: string | null
-  jeopardy?: { seconds: number; wrongPenalty: number | null; answerMode?: 'MANUAL' | 'CHOICE'; manualBonusPercent?: number; categories: { id: string; title: string; deckId: string; prices: { cardId: string; points: number }[] }[] } | null
+  jeopardy?: { seconds: number; wrongPenalty: number | null; answerMode?: 'MANUAL' | 'CHOICE'; manualBonusPercent?: number; selectionMode?: 'HOST' | 'VOTE' | 'ROUND_ROBIN'; voteCloseMode?: 'ALL' | 'HOST'; categories: { id: string; title: string; deckId: string; prices: { cardId: string; points: number }[] }[] } | null
   quiz?: { seconds: number; points: number; speedBonus: number; wrongPenalty: number } | null
   market?: { question: string; outcomeA: string; outcomeB: string; seconds: number; minBet: number; maxBet: number; allowChange: boolean; showPool: boolean; noWinners: 'NONE' | 'RETURN' | 'REWARD' | 'PENALTY'; noWinnersAmount: number; noBets: 'NONE' | 'REWARD' | 'PENALTY'; noBetsAmount: number; imageId?: string | null } | null
   roulette?: { seconds: number; minBet: number; maxBet: number; weights: number[]; multipliers: number[] } | null

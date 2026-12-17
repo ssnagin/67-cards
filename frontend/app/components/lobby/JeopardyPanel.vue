@@ -76,8 +76,15 @@ async function closeRound() {
 async function select(questionId: string) {
   if (!state.value || busy.value || props.disconnected) return
   busy.value = true
-  try { const game = await api.request(apiEndpoints.sessions.jeopardySelect(props.sessionId), { body: { roundId: state.value.roundId, questionId } }); emit('updated', game); applyPhase(game.phase); backgroundRefresh() }
+  try { const body = { roundId: state.value.roundId, questionId }; const game = props.host ? await api.request(apiEndpoints.sessions.jeopardySelect(props.sessionId), { body }) : await api.request(apiEndpoints.lobby.jeopardySelect(props.sessionId), { body, headers: { 'X-Player-Token': props.token ?? '' } }); emit('updated', game); applyPhase(game.phase); backgroundRefresh() }
   catch (failure) { error.value = (failure as { data?: { message?: string } }).data?.message || 'Не удалось выбрать вопрос.' }
+  finally { busy.value = false }
+}
+async function closeVote() {
+  if (!state.value || busy.value || props.disconnected) return
+  busy.value = true
+  try { const game = await api.request(apiEndpoints.sessions.jeopardyCloseVote(props.sessionId), { body: { roundId: state.value.roundId } }); emit('updated', game); applyPhase(game.phase); backgroundRefresh() }
+  catch (failure) { error.value = (failure as { data?: { message?: string } }).data?.message || 'Не удалось завершить голосование.' }
   finally { busy.value = false }
 }
 async function ready() {
@@ -114,7 +121,12 @@ async function judge() {
     <p v-if="!state" class="mt-3 flex items-center gap-2 text-muted" role="status"><span class="skeleton h-4 w-4 !rounded-full" /> Загружаем поле…</p>
     <template v-else>
       <div v-if="state.phase === 'BOARD'" class="mt-4 space-y-3">
-        <p class="text-sm font-semibold text-muted">{{ host ? 'Выберите вопрос на поле.' : 'Ведущий выбирает вопрос.' }}</p>
+        <p v-if="state.selectionMode === 'HOST'" class="text-sm font-semibold text-muted">{{ host ? 'Выберите вопрос на поле.' : 'Ведущий выбирает вопрос.' }}</p>
+        <p v-else-if="state.selectionMode === 'ROUND_ROBIN'" class="text-sm font-semibold text-muted">{{ state.canSelect ? 'Ваша очередь выбрать вопрос.' : state.selectorName ? `Вопрос выбирает ${state.selectorName}.` : 'Нет активных игроков для выбора вопроса.' }}</p>
+        <div v-else class="space-y-2">
+          <p class="text-sm font-semibold text-muted">{{ state.myVote ? 'Ваш голос принят.' : host ? 'Игроки голосуют за вопрос.' : 'Выберите вопрос для голосования.' }} Голосов: {{ state.votes }} / {{ state.voters }}.</p>
+          <button v-if="host" type="button" class="btn-secondary" :disabled="busy || disconnected || !state.votes" @click="closeVote">Завершить голосование</button>
+        </div>
         <div class="overflow-x-auto rounded-control border-2 border-divider bg-surface p-3" tabindex="0" aria-label="Игровое поле. Прокрутите для просмотра всех категорий">
           <div class="grid min-w-max gap-2 pb-1" :style="{ gridTemplateColumns: `5rem repeat(${state.categories.length}, minmax(9rem, 11rem))` }">
             <div class="flex h-20 items-center justify-center font-display text-sm text-muted">Баллы</div>
@@ -126,7 +138,7 @@ async function judge() {
                   v-if="boardQuestion(category, row)"
                   type="button"
                   class="min-h-14 rounded-control border-2 border-divider bg-peach-100 px-3 py-2 text-center font-display text-lg text-navy-700 shadow-retro-sm transition-all duration-150 hover:-translate-y-0.5 hover:border-brand-primary hover:bg-orange-100 hover:shadow-retro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:shadow-retro-sm"
-                  :disabled="!host || boardQuestion(category, row)!.played || busy || disconnected"
+                  :disabled="!(host ? state.selectionMode === 'HOST' : state.canSelect) || boardQuestion(category, row)!.played || busy || disconnected"
                   :aria-label="`${category.title}, ${row.points} баллов${boardQuestion(category, row)!.played ? ', сыграно' : ''}`"
                   @click="select(boardQuestion(category, row)!.id)"
                 >{{ boardQuestion(category, row)!.played ? '✓ Сыграно' : '?' }}</button>

@@ -86,16 +86,16 @@ public class GameService {
             String placeholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
             record CategoryRow(UUID event, UUID stage, UUID id, String title, String deck) {}
             var rowsByCategory = db.query("SELECT event_id,stage_id,id,title,deck_id FROM event_draft_jeopardy_categories WHERE stage_id IN (" + placeholders + ") ORDER BY position", (rs, row) -> new CategoryRow(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5)), ids.toArray());
-            record SettingsRow(UUID event, UUID stage, int seconds, Integer penalty, String answerMode, int bonus) {}
-            var settings = db.query("SELECT event_id,stage_id,seconds,wrong_penalty,answer_mode,manual_bonus_percent FROM event_draft_jeopardy_settings WHERE stage_id IN (" + placeholders + ")", (rs, row) -> new SettingsRow(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getInt(3), rs.getObject(4, Integer.class), rs.getString(5), rs.getInt(6)), ids.toArray());
+            record SettingsRow(UUID event, UUID stage, int seconds, Integer penalty, String answerMode, int bonus, String selectionMode, String voteCloseMode) {}
+            var settings = db.query("SELECT event_id,stage_id,seconds,wrong_penalty,answer_mode,manual_bonus_percent,selection_mode,vote_close_mode FROM event_draft_jeopardy_settings WHERE stage_id IN (" + placeholders + ")", (rs, row) -> new SettingsRow(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getInt(3), rs.getObject(4, Integer.class), rs.getString(5), rs.getInt(6), rs.getString(7), rs.getString(8)), ids.toArray());
             record PriceRow(UUID event, UUID stage, UUID category, GameModels.JeopardyPrice price) {}
             var prices = db.query("SELECT event_id,stage_id,category_id,source_card_id,points FROM event_draft_jeopardy_prices WHERE stage_id IN (" + placeholders + ") ORDER BY source_card_id", (rs, row) -> new PriceRow(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), new GameModels.JeopardyPrice(rs.getString(4), rs.getInt(5))), ids.toArray());
             for (Draft draft : drafts) for (int i = 0; i < draft.stages().size(); i++) {
                 Stage stage = draft.stages().get(i);
                 if (!stage.type().equals("JEOPARDY")) continue;
                 var categories = rowsByCategory.stream().filter(c -> c.event().equals(draft.id()) && c.stage().equals(stage.id())).map(c -> new GameModels.JeopardyCategory(c.id(), c.title(), c.deck(), prices.stream().filter(p -> p.event().equals(c.event()) && p.stage().equals(c.stage()) && p.category().equals(c.id())).map(PriceRow::price).toList())).toList();
-                var config = settings.stream().filter(c -> c.event().equals(draft.id()) && c.stage().equals(stage.id())).findFirst().orElse(new SettingsRow(draft.id(), stage.id(), 30, null, "MANUAL", 100));
-                draft.stages().set(i, new Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), stage.quiz(), stage.market(), new GameModels.JeopardySettings(categories, config.seconds(), config.penalty(), config.answerMode(), config.bonus())));
+                var config = settings.stream().filter(c -> c.event().equals(draft.id()) && c.stage().equals(stage.id())).findFirst().orElse(new SettingsRow(draft.id(), stage.id(), 30, null, "MANUAL", 100, "HOST", "ALL"));
+                draft.stages().set(i, new Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), stage.quiz(), stage.market(), new GameModels.JeopardySettings(categories, config.seconds(), config.penalty(), config.answerMode(), config.bonus(), config.selectionMode(), config.voteCloseMode())));
             }
         }
         for (Draft draft : drafts) for (int i = 0; i < draft.stages().size(); i++) {
@@ -199,7 +199,7 @@ public class GameService {
             if (stage.type().equals("QUIZ") && stage.quiz() == null) return new Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), new GameModels.QuizSettings(30, 100, 0, 0), null);
             if (stage.type().equals("JEOPARDY") && stage.jeopardy() != null) {
                 var categories = stage.jeopardy().categories().stream().map(c -> new GameModels.JeopardyCategory(c.id(), c.title(), c.deckId(), c.prices().stream().sorted(java.util.Comparator.comparing(GameModels.JeopardyPrice::cardId)).toList())).toList();
-                return new Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), null, null, new GameModels.JeopardySettings(categories, stage.jeopardy().seconds(), stage.jeopardy().wrongPenalty(), stage.jeopardy().answerMode(), stage.jeopardy().manualBonusPercent()));
+                return new Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), null, null, new GameModels.JeopardySettings(categories, stage.jeopardy().seconds(), stage.jeopardy().wrongPenalty(), stage.jeopardy().answerMode(), stage.jeopardy().manualBonusPercent(), stage.jeopardy().selectionMode(), stage.jeopardy().voteCloseMode()));
             }
             return stage;
         }).toList();
@@ -268,7 +268,7 @@ public class GameService {
                 var q = stage.quiz() == null ? new GameModels.QuizSettings(30, 100, 0, 0) : stage.quiz();
                 db.update("INSERT INTO event_draft_quiz_settings VALUES (?, ?, ?, ?, ?, ?)", id, stage.id(), q.seconds(), q.points(), q.speedBonus(), q.wrongPenalty());
             } else if (stage.type().equals("JEOPARDY")) {
-                db.update("INSERT INTO event_draft_jeopardy_settings(event_id,stage_id,seconds,wrong_penalty,answer_mode,manual_bonus_percent) VALUES (?,?,?,?,?,?)", id, stage.id(), stage.jeopardy().seconds(), stage.jeopardy().wrongPenalty(), stage.jeopardy().answerMode(), stage.jeopardy().manualBonusPercent());
+                db.update("INSERT INTO event_draft_jeopardy_settings(event_id,stage_id,seconds,wrong_penalty,answer_mode,manual_bonus_percent,selection_mode,vote_close_mode) VALUES (?,?,?,?,?,?,?,?)", id, stage.id(), stage.jeopardy().seconds(), stage.jeopardy().wrongPenalty(), stage.jeopardy().answerMode(), stage.jeopardy().manualBonusPercent(), stage.jeopardy().selectionMode(), stage.jeopardy().voteCloseMode());
                 int categoryPosition = 0;
                 for (var c : stage.jeopardy().categories()) {
                     db.update("INSERT INTO event_draft_jeopardy_categories(event_id,stage_id,id,position,title,deck_id) VALUES (?,?,?,?,?,?)", id, stage.id(), c.id(), categoryPosition++, c.title(), c.deckId());
@@ -478,12 +478,12 @@ public class GameService {
             String categoryDeckId = stage.deckId();
             var sections = collectionCategories.stream().map(category -> new GameModels.JeopardyCategory(UUID.fromString(category.id()), category.title(), categoryDeckId, source.stream().filter(card -> category.id().equals(card.getCategoryId())).map(card -> new GameModels.JeopardyPrice(card.getId(), card.getPoints() == null ? 100 : card.getPoints())).toList())).filter(category -> !category.prices().isEmpty()).toList();
             if (sections.isEmpty()) throw new IllegalArgumentException("Добавьте карточки в категории коллекции");
-            stage = new Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), stage.quiz(), stage.market(), new GameModels.JeopardySettings(sections, stage.jeopardy().seconds(), stage.jeopardy().wrongPenalty(), stage.jeopardy().answerMode(), stage.jeopardy().manualBonusPercent()));
+            stage = new Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), stage.quiz(), stage.market(), new GameModels.JeopardySettings(sections, stage.jeopardy().seconds(), stage.jeopardy().wrongPenalty(), stage.jeopardy().answerMode(), stage.jeopardy().manualBonusPercent(), stage.jeopardy().selectionMode(), stage.jeopardy().voteCloseMode()));
         }
         if (stage.jeopardy().categories().isEmpty()) throw new IllegalArgumentException("Добавьте категории для «Своей игры»");
         UUID stageId = UUID.randomUUID();
         db.update("INSERT INTO event_version_stages(id,version_id,position,title,type,seconds,points) VALUES (?,?,?,?, 'JEOPARDY',?,0)", stageId, version, position, stage.title(), stage.jeopardy().seconds());
-        db.update("INSERT INTO event_version_jeopardy_settings(stage_id,wrong_penalty,answer_mode,manual_bonus_percent) VALUES (?,?,?,?)", stageId, stage.jeopardy().wrongPenalty(), stage.jeopardy().answerMode(), stage.jeopardy().manualBonusPercent());
+        db.update("INSERT INTO event_version_jeopardy_settings(stage_id,wrong_penalty,answer_mode,manual_bonus_percent,selection_mode,vote_close_mode) VALUES (?,?,?,?,?,?)", stageId, stage.jeopardy().wrongPenalty(), stage.jeopardy().answerMode(), stage.jeopardy().manualBonusPercent(), stage.jeopardy().selectionMode(), stage.jeopardy().voteCloseMode());
         int categoryPosition = 0;
         int questionPosition = 0;
         for (var category : stage.jeopardy().categories()) {
