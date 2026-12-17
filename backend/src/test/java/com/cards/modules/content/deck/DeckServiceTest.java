@@ -25,6 +25,8 @@ class DeckServiceTest {
     @Mock
     private CardRepository cardRepository;
     @Mock
+    private DeckCategoryRepository categories;
+    @Mock
     private AccessService accessService;
     @Mock
     private RecentDecksCache recentDecks;
