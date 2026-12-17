@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import MediaImage from '~/components/content/MediaImage.vue'
+import { useAuthSession } from '~/composables/auth/useAuthSession'
 const props = defineProps<{ path: string; imageId?: string | null }>()
 const emit = defineEmits<{ 'update:imageId': [id: string | null] }>()
 const config = useRuntimeConfig()
-const auth = useAuth()
+const session = useAuthSession()
 const busy = ref(false)
 const error = ref('')
 async function upload(event: Event) {
@@ -19,7 +20,8 @@ async function upload(event: Event) {
   body.append('file', file)
   try {
     const headers = new Headers()
-    if (auth.token.value) headers.set('Authorization', auth.token.value)
+    const token = await session.ensureFreshToken()
+    if (token) headers.set('Authorization', token)
     const response = await fetch(`${config.public.apiBase}${props.path}`, { method: 'POST', headers, body })
     if (!response.ok) {
       const data = await response.json().catch(() => null)

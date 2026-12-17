@@ -7,7 +7,9 @@ import useAppAuth, { SessionConfirmationError } from '~/composables/auth/useAppA
 // поля 48 px, понятные сообщения об ошибках и статусах.
 const props = defineProps<{ mode: 'login' | 'register' }>()
 
+const route = useRoute()
 const auth = useAppAuth()
+const sessionExpired = computed(() => route.query.expired === '1')
 const email = ref('')
 const username = ref('')
 const password = ref('')
@@ -68,6 +70,11 @@ async function submit() {
         <p class="mt-2 text-sm leading-6 text-muted">
           {{ isRegistration ? 'Создайте аккаунт, чтобы собирать коллекции карточек и проводить игры.' : 'Войдите, чтобы открыть свои коллекции карточек и игры.' }}
         </p>
+
+        <div v-if="sessionExpired && !error && !notice" class="mt-5 flex items-start gap-2.5 rounded-control border-2 border-orange-300 bg-orange-50 px-3.5 py-3 text-sm font-medium leading-5 text-orange-800" role="status">
+          <span class="grid h-5 w-5 shrink-0 place-items-center rounded-full border border-current text-[11px] font-bold" aria-hidden="true">!</span>
+          <span class="min-w-0 break-words">Сессия истекла. Войдите снова, чтобы продолжить работу.</span>
+        </div>
 
         <form class="mt-6" :aria-busy="pending" @submit.prevent="submit">
           <fieldset class="min-w-0 disabled:opacity-60" :disabled="pending">

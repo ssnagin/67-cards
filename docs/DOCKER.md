@@ -100,6 +100,9 @@ Redisson подключается к одному экземпляру Redis п�
 `APP_REDIS_HOST=redis-db` и `APP_REDIS_PORT=6379`. При запуске Spring из IDE передайте
 `REDIS_HOST` и `REDIS_PORT` из `credentials.env` в окружение процесса. По умолчанию клиент
 использует `localhost:6379`. Redis имеет собственный healthcheck, а запуск Spring от него не зависит.
+В `redis.conf` задан `maxmemory 256mb` и политика `allkeys-lru`: при заполнении
+Redis вытесняет давно не используемые ключи. Это начальный лимит кэша, а не жёсткий
+предел памяти процесса; его следует проверить под нагрузкой с запасом для служебной памяти.
 
 Ведущий задаёт автоматический переход после ответа викторины и задержку от 3 до
 120 секунд в общих настройках игры. Эти значения сохраняются в черновике и
@@ -126,6 +129,8 @@ Redisson подключается к одному экземпляру Redis п�
 Запланированный потребитель Redis в игровом модуле — снимок состояния активной комнаты с версией и TTL
 для переподключений. Данные о присутствии можно хранить отдельно с коротким TTL. Принятые команды,
 ставки, дедлайны и журнал баллов хранятся в PostgreSQL, откуда восстанавливается снимок.
+Опубликованный текст вопроса, варианты и правило ответа кэшируются в Redis на 10 минут;
+при недоступности Redis они читаются из PostgreSQL. Правильные и личные ответы в этом кэше не хранятся.
 
 Колоды и карточки хранятся в MongoDB, пользователи — в PostgreSQL.
 Для локального просмотра MongoDB, PostgreSQL и Redis доступны [Compooss, Adminer и Zedis Web](../README.md#просмотр-баз-данных). Они запускаются через отдельный локальный Compose-файл. Zedis хранит локальную учётную запись и настройки в томе `zedis_data`; его HTTP-порт привязан только к localhost.
@@ -150,6 +155,29 @@ Redis сохраняет данные в `./redis_data`.
 завершался с `ClassNotFoundException: jar`, а `restart: on-failure`
 вызывал повторные запуски контейнера.
 
+## Полный сброс локальных данных
+
+Если после правки уже применённых Flyway-миграций backend падает с
+`Migration checksum mismatch`, для локального окружения можно пересоздать данные
+с нуля. Это **уничтожает** локальные PostgreSQL, MongoDB, Garage и Redis:
+
+```bash
+docker compose --env-file credentials.env -f docker-compose.yml -f docker-compose.db-tools.yml down -v --remove-orphans
+# redis_data — bind-каталог, а не том Compose, и очищается отдельно
+docker run --rm -v "$PWD/redis_data:/data" alpine sh -c 'rm -rf /data/* /data/.[!.]* /data/..?*'
+docker compose --env-file credentials.env -f docker-compose.yml -f docker-compose.db-tools.yml up -d --build
+
+# После пересоздания Garage заново создаём бакет и импортируем ключ из credentials.env
+set -a; . ./credentials.env; set +a
+docker compose --env-file credentials.env exec -T garage /garage bucket create cards-images
+docker compose --env-file credentials.env exec -T garage /garage key import --yes -n cards-backend "$GARAGE_ACCESS_KEY" "$GARAGE_SECRET_KEY"
+docker compose --env-file credentials.env exec -T garage /garage bucket allow --read --write --owner --key cards-backend cards-images
+```
+
+Правильное решение для уже применённых миграций — не редактировать их, а добавлять
+новую миграцию `V<N>__...sql`. `V1__baseline.sql` после изменения применённой версии
+требует `flyway repair` или полного сброса локальной БД.
+
 ## Локальный запуск backend без Docker
 
 Для отладки из IDE достаточно поднять только БД:
@@ -160,7 +188,7 @@ docker compose --env-file credentials.env up -d postgresql mongo
 
 Spring не читает `backend/.env` автоматически. Переменные нужно передать
 процессу: `POSTGRES_PORT` (опубликованный порт из `credentials.env`),
-`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `JWT_SECRET`,
+`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `JWT_SECRET` (при необходимости `JWT_ACCESS_TTL`, `JWT_REFRESH_TTL`),
 `SPRING_MONGODB_URI=mongodb://localhost:27017/cards`.
 По умолчанию backend слушает 8080; порт 16768 публикует Compose.
 
@@ -200,19 +228,16 @@ docker compose --env-file credentials.env -f docker-compose.yml -f docker-compos
 
 ## Обновление backend
 
-### Несовместимость истории миграций
+### История миграций
 
-Коммит `8ed1e97` заменил применявшиеся миграции V1–V32 единым
-`V1__baseline.sql`. Поэтому существующая база со старой историей не проходит
-проверку Flyway: контрольная сумма V1 отличается. Для базы с исходной V1
-приложение выбирает восстановленную цепочку `db/legacy-migration`; для новой
-базы и базы с `V1__baseline.sql` остаётся цепочка `db/migration`. В старой
-цепочке V29 содержит добавление игрока-аккаунта, а недостающий индекс и режим
-CASE применяются как V31 и V32. Проверены контрольные суммы истории локальной
-базы до V30. Другие разветвления истории могут потребовать отдельного разбора;
-Flyway продолжает проверять их и не исправляет автоматически.
-Не выполняйте `flyway repair` и не удаляйте историю или том базы наугад:
-это не приводит схему к нужному состоянию и может скрыть различия схем.
+Все изменения схемы схлопнуты в один файл `db/migration/V1__baseline.sql`:
+он содержит актуальную схему целиком, включая выбор вопроса и голосование в
+«Своей игре», preset outcome и видео рынка, рулетку, кейс и остальные механики.
+Старые цепочки и каталог `db/legacy-migration` удалены; совместимость со старыми
+базами не поддерживается. Для существующей локальной или стендовой базы со
+старой историей Flyway пересоздайте базу (проект ещё не выведен в продакшен).
+После применения baseline файл не редактируется: изменения схемы оформляются
+новыми миграциями `V2__*.sql`, `V3__*.sql` и далее.
 
 Workflow запускается вручную из `main` в окружении GitHub `production`.
 Укажите `JWT_SECRET` в секретах GitHub и сохраните текущее значение ключа

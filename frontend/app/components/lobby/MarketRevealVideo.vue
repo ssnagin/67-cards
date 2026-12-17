@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { apiEndpoints, type GameView } from '~/utils/apiEndpoints'
 import { useApi } from '~/composables/api/useApi'
+import { useAuthSession } from '~/composables/auth/useAuthSession'
 
 const props = defineProps<{ sessionId: string; roundId: string; videoId: string }>()
 const emit = defineEmits<{ completed: [game: GameView] }>()
 const config = useRuntimeConfig()
-const auth = useAuth()
+const session = useAuthSession()
 const api = useApi()
 const player = ref<HTMLVideoElement>()
 const source = ref('')
@@ -21,7 +22,8 @@ async function load() {
   if (source.value) URL.revokeObjectURL(source.value)
   source.value = ''; error.value = ''; ended.value = false
   const headers = new Headers()
-  if (auth.token.value) headers.set('Authorization', auth.token.value)
+  const token = await session.ensureFreshToken()
+  if (token) headers.set('Authorization', token)
   try {
     const response = await fetch(`${config.public.apiBase}/api/sessions/${props.sessionId}/game/market/videos/${props.videoId}`, { headers, signal: abort.signal })
     if (!response.ok) throw new Error('Не удалось загрузить видео. Повторите или попросите ведущего раскрыть исход без видео.')

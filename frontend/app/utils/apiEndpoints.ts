@@ -120,7 +120,9 @@ export const apiEndpoints = {
         register: {
             path: '/api/auth/register',
             method: 'POST'
-        } as EndpointConfig<RegisterData, StatusResponse>
+        } as EndpointConfig<RegisterData, StatusResponse>,
+        refresh: { path: '/api/auth/refresh', method: 'POST' } as EndpointConfig<{ refreshToken: string }, AuthResponse>,
+        logout: { path: '/api/auth/logout', method: 'POST' } as EndpointConfig<{ refreshToken?: string | null }, void>,
     },
     categories: (deckId: string) => ({
         list: { path: `/api/decks/${deckId}/categories`, method: 'GET' } as EndpointConfig<undefined, DeckCategory[]>,

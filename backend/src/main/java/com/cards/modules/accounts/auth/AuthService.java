@@ -30,6 +30,8 @@ public class AuthService {
   private final PasswordEncoder passwordEncoder;
   private final AuthenticationManager authenticationManager;
   private final JwtService jwtService;
+  private final RefreshTokenService refreshTokens;
+  private final CustomUserDetailsService userDetailsService;
 
   public StatusResponse register(RegisterRequest request){
 
@@ -60,7 +62,7 @@ public class AuthService {
     return new StatusResponse(Status.OK);
   }
 
-  @Transactional(readOnly = true)
+  @Transactional
   public LoginResponse login(LoginRequest request){
     Authentication authentication = authenticationManager.authenticate(
       new UsernamePasswordAuthenticationToken(request.email(), request.password())
@@ -69,6 +71,22 @@ public class AuthService {
     Users user = userRepository.findByEmail(userDetails.getUsername())
       .orElseThrow(() -> new UsernameNotFoundException("Пользователь не найден: " + userDetails.getUsername()));
     String token = jwtService.generateAccessToken(userDetails, user.getId());
-    return new LoginResponse(token,"Bearer");
+    String refreshToken = refreshTokens.issue(user.getId());
+    return new LoginResponse(token, "Bearer", refreshToken);
+  }
+
+  /** Rotates a refresh token and issues a fresh short-lived access JWT. */
+  public LoginResponse refresh(String refreshToken) {
+    RefreshTokenService.Rotation rotation = refreshTokens.rotate(refreshToken);
+    Users user = userRepository.findById(rotation.userId())
+      .orElseThrow(InvalidRefreshTokenException::new);
+    UserDetails details = userDetailsService.loadUserByUsername(user.getEmail());
+    String accessToken = jwtService.generateAccessToken(details, user.getId());
+    return new LoginResponse(accessToken, "Bearer", rotation.refreshToken());
+  }
+
+  /** Ends the login chain of the presented refresh token (current device only). */
+  public void logout(String refreshToken) {
+    refreshTokens.revokeFamily(refreshToken);
   }
 }

@@ -54,8 +54,12 @@ public class ImageStorage {
     public UUID upload(String scope, MultipartFile file) throws IOException, InterruptedException {
         if (file.isEmpty() || file.getSize() > MAX_BYTES) throw new IllegalArgumentException("Размер изображения должен быть не больше 10 МБ");
         acquire();
-        try { return process(scope, file.getBytes()); }
-        finally { ENCODERS.release(); }
+        try {
+            return process(scope, file.getBytes());
+        }
+        finally {
+            ENCODERS.release();
+        }
     }
 
     public UUID upload(String scope, byte[] source) throws IOException, InterruptedException {

@@ -43,6 +43,9 @@ class UserServiceTest {
     @Mock
     private PasswordEncoder passwordEncoder;
 
+    @Mock
+    private com.cards.modules.accounts.auth.RefreshTokenService refreshTokenService;
+
     @InjectMocks
     private UserService userService;
 

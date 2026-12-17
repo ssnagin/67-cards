@@ -102,16 +102,21 @@ function onKey(event: KeyboardEvent) {
         <fieldset class="mt-5">
           <legend class="mb-1.5 text-sm font-semibold">Стартовые карточки</legend>
           <div class="grid gap-2 sm:grid-cols-2">
-            <label v-for="template in templates" :key="template.id" class="flex min-h-11 cursor-pointer gap-2.5 rounded-control border-2 p-3 transition-colors" :class="newTemplate === template.id ? 'border-teal-500 bg-teal-50' : 'border-divider bg-surface hover:border-navy-300 hover:bg-peach-50'">
-              <input v-model="newTemplate" type="radio" :value="template.id" :disabled="saving" class="mt-1 accent-teal-600" @change="selectTemplateTitle(template.title)">
-              <span class="min-w-0 text-sm">
-                <span class="block font-semibold">{{ template.title }}</span>
+            <label v-for="template in templates" :key="template.id" class="relative flex min-h-11 cursor-pointer items-start gap-2.5 rounded-control border-2 p-3 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-teal-600 has-[:focus-visible]:ring-offset-2" :class="newTemplate === template.id ? 'border-teal-500 bg-teal-50' : 'border-divider bg-surface hover:border-navy-300 hover:bg-peach-50'">
+              <input v-model="newTemplate" type="radio" :value="template.id" :disabled="saving" class="sr-only" @change="selectTemplateTitle(template.title)">
+              <span class="min-w-0 flex-1 text-sm">
+                <span class="flex items-start gap-2 font-semibold">
+                  <span class="min-w-0 flex-1">{{ template.title }}</span>
+                  <AppIcon v-if="newTemplate === template.id" name="check" :size="16" class="mt-0.5 shrink-0 text-teal-700" aria-hidden="true" />
+                </span>
                 <span class="mt-0.5 line-clamp-1 block text-xs text-muted">Вопрос: {{ template.cards[0]?.front?.blocks[0]?.content }}</span>
                 <span class="line-clamp-1 block text-xs text-muted">Ответ: {{ template.cards[0]?.back?.blocks[0]?.content }}</span>
               </span>
             </label>
-            <label class="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-control border-2 p-3 text-sm font-medium transition-colors sm:col-span-2" :class="newTemplate === '' ? 'border-teal-500 bg-teal-50' : 'border-divider bg-surface hover:border-navy-300 hover:bg-peach-50'">
-              <input v-model="newTemplate" type="radio" value="" :disabled="saving" class="accent-teal-600"> Пустая коллекция — добавлю карточки сам
+            <label class="relative flex min-h-11 cursor-pointer items-center gap-2.5 rounded-control border-2 p-3 text-sm font-medium transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-teal-600 has-[:focus-visible]:ring-offset-2 sm:col-span-2" :class="newTemplate === '' ? 'border-teal-500 bg-teal-50' : 'border-divider bg-surface hover:border-navy-300 hover:bg-peach-50'">
+              <input v-model="newTemplate" type="radio" value="" :disabled="saving" class="sr-only">
+              <span class="min-w-0 flex-1">Пустая коллекция — добавлю карточки сам</span>
+              <AppIcon v-if="newTemplate === ''" name="check" :size="16" class="shrink-0 text-teal-700" aria-hidden="true" />
             </label>
           </div>
         </fieldset>

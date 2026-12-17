@@ -5,7 +5,7 @@ const { user } = useAppAuth()
 
 // Потеря подтверждённой сессии отправляет пользователя на страницу входа.
 watch(user, (current, previous) => {
-  if (!current && previous) void navigateTo('/auth/login', { replace: true })
+  if (!current && previous) void navigateTo({ path: '/auth/login', query: { expired: '1' } }, { replace: true })
 })
 </script>
 

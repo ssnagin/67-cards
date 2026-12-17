@@ -1,0 +1,124 @@
+package com.cards.modules.games.engine.modes;
+
+import com.cards.modules.games.engine.DynamicBalance;
+import com.cards.modules.games.engine.PlayService;
+import com.cards.modules.games.model.play.*;
+import com.cards.modules.games.persistence.PlayRepository;
+import com.cards.modules.games.persistence.PlayRepository.*;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import static com.cards.modules.games.engine.PlayService.conflict;
+
+import com.cards.modules.games.rules.CaseRules;
+/** CaseMode operations run inside the session transaction managed by PlayService. */
+public final class CaseMode {
+    private final PlayService play;
+    private final JdbcTemplate db;
+    private final PlayRepository repository;
+    private static final java.security.SecureRandom CASE_RANDOM = new java.security.SecureRandom();
+    private final com.cards.modules.games.persistence.RankingSnapshotRepository rankingSnapshots;
+    public CaseMode(PlayService play, JdbcTemplate db, PlayRepository repository, com.cards.modules.games.persistence.RankingSnapshotRepository rankingSnapshots) {
+        this.play = play; this.db = db; this.repository = repository; this.rankingSnapshots = rankingSnapshots;
+    }
+
+    /** AUTO keeps the shared six-second countdown and reveals the stored roll by itself; HOST waits for spinCase. */
+    public void openCase(UUID session, UUID stage, int sequence) {
+        String launchMode = db.queryForObject("SELECT launch_mode FROM event_version_case_settings WHERE stage_id=?", String.class, stage);
+        Instant now = repository.dbNow();
+        Instant opens = now.plusSeconds(6);
+        UUID roundId = UUID.randomUUID();
+        if ("HOST".equals(launchMode)) {
+            db.update("INSERT INTO game_rounds(id,session_id,stage_id,sequence_no,phase,opened_at,deadline) VALUES (?,?,?,?,'AWAIT_RESULT',?,?)", roundId, session, stage, sequence, Timestamp.from(now), Timestamp.from(now));
+        } else {
+            db.update("INSERT INTO game_rounds(id,session_id,stage_id,sequence_no,phase,opened_at,deadline) VALUES (?,?,?,?,'PREPARING',?,?)", roundId, session, stage, sequence, Timestamp.from(opens), Timestamp.from(opens));
+        }
+        rankingSnapshots.snapshot(session, roundId);
+    }
+
+    /** Every active player gets an independent weighted roll, then the positive result goes through rank modifiers. */
+    public void settleCase(UUID session, Round round) {
+        record Sector(UUID id, String title, int weight, String kind, Long amount, Integer minPercent, Integer maxPercent) {}
+        var sectors = db.query("SELECT id,title,weight,kind,amount,min_percent,max_percent FROM event_version_case_sectors WHERE stage_id=? ORDER BY position",
+            (rs, row) -> new Sector(rs.getObject(1, UUID.class), rs.getString(2), rs.getInt(3), rs.getString(4), rs.getObject(5, Long.class), rs.getObject(6, Integer.class), rs.getObject(7, Integer.class)), round.stageId());
+        long total = sectors.stream().mapToLong(Sector::weight).sum();
+        if (sectors.isEmpty() || total <= 0) throw new IllegalStateException("Invalid case sector weights");
+        var weights = sectors.stream().map(Sector::weight).toList();
+        var dynamic = new DynamicBalance(db);
+        for (UUID player : repository.activePlayerIds(session)) {
+            Sector sector = sectors.get(CaseRules.pick(CASE_RANDOM.nextLong(total), weights));
+            Integer percent = null;
+            long base;
+            if ("PERCENT".equals(sector.kind())) {
+                percent = CaseRules.percent(sector.minPercent(), sector.maxPercent(), CASE_RANDOM.nextInt(sector.maxPercent() - sector.minPercent() + 1));
+                base = CaseRules.percentDelta(repository.balance(session, player), percent);
+            } else {
+                base = sector.amount();
+            }
+            long change = dynamic.reward(session, round.id(), player, base);
+            int inserted = db.update("INSERT INTO game_case_results(round_id,player_id,sector_id,percent,base_amount,amount) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING", round.id(), player, sector.id(), percent, base, change);
+            if (inserted == 1) repository.score(session, player, round.id(), "CASE", change);
+        }
+        dynamic.draw(session, round.id());
+        db.update("UPDATE game_rounds SET phase='RESULT', result_at=clock_timestamp() WHERE id=?", round.id());
+    }
+
+    public CaseState caseHost(UUID id, long owner) {
+        Session session = repository.hostSession(id, owner);
+        if (session.status().equals("RUNNING") && repository.needsSettlement(id)) play.settleLocked(id);
+        return play.inRead(() -> caseState(id, null));
+    }
+
+    public CaseState caseGuest(UUID id, String token) {
+        Session session = repository.session(id, false);
+        if (!session.status().equals("RUNNING")) throw conflict("Игра не идёт");
+        UUID player = repository.player(id, token);
+        if (repository.needsSettlement(id)) play.settleLocked(id);
+        return play.inRead(() -> caseState(id, player));
+    }
+
+    public CaseState spinCase(UUID id, long owner, UUID expected) {
+        Session session = repository.hostLock(id, owner);
+        if (!session.status().equals("RUNNING")) throw conflict("Игра не идёт");
+        Round round = repository.current(id);
+        if (round == null || !repository.stageType(round).equals("CASE")) throw conflict("Сейчас не кейс");
+        if (!round.id().equals(expected)) throw conflict("Раунд изменился");
+        if (round.phase().equals("RESULT")) return caseState(id, null);
+        String launchMode = db.queryForObject("SELECT launch_mode FROM event_version_case_settings WHERE stage_id=?", String.class, round.stageId());
+        if (!"HOST".equals(launchMode)) throw conflict("Кейс запускается автоматически");
+        if (!round.phase().equals("AWAIT_RESULT")) throw conflict("Дождитесь запуска кейса");
+        settleCase(id, round);
+        return caseState(id, null);
+    }
+
+    private CaseState caseState(UUID session, UUID viewer) {
+        Round round = repository.current(session);
+        if (round == null || !repository.stageType(round).equals("CASE")) throw conflict("Сейчас не кейс");
+        String launchMode = db.queryForObject("SELECT launch_mode FROM event_version_case_settings WHERE stage_id=?", String.class, round.stageId());
+        String title = db.queryForObject("SELECT title FROM event_version_stages WHERE id=?", String.class, round.stageId());
+        var sectors = db.query("SELECT id,title,weight,kind,amount,min_percent,max_percent FROM event_version_case_sectors WHERE stage_id=? ORDER BY position",
+            (rs, row) -> new CaseSectorView(rs.getObject(1, UUID.class), rs.getString(2), rs.getInt(3), rs.getString(4), rs.getObject(5, Long.class), rs.getObject(6, Integer.class), rs.getObject(7, Integer.class)), round.stageId());
+        List<CaseResult> results = List.of();
+        CaseResult myResult = null;
+        if (round.phase().equals("RESULT")) {
+            String sql = """
+                SELECT r.player_id, p.name, r.sector_id, s.title, s.kind, s.amount, s.min_percent, s.max_percent, r.percent, r.base_amount, r.amount
+                FROM game_case_results r
+                JOIN session_players p ON p.id=r.player_id
+                JOIN event_version_case_sectors s ON s.id=r.sector_id
+                WHERE r.round_id=?
+                """ + (viewer == null ? "" : " AND r.player_id=?") + " ORDER BY p.seat";
+            Object[] args = viewer == null ? new Object[]{round.id()} : new Object[]{round.id(), viewer};
+            var rows = db.query(sql, (rs, row) -> {
+                UUID playerId = rs.getObject(1, UUID.class);
+                return new CaseResult(playerId, rs.getString(2), rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5), rs.getObject(6, Long.class), rs.getObject(7, Integer.class), rs.getObject(8, Integer.class), rs.getObject(9, Integer.class), rs.getLong(10), rs.getLong(11), repository.balance(session, playerId));
+            }, args);
+            if (viewer == null) results = rows;
+            else myResult = rows.stream().findFirst().orElse(null);
+        }
+        return new CaseState(round.id(), round.phase(), launchMode, title, sectors, results, myResult, round.opened(), repository.dbNow());
+    }
+
+}

@@ -12,6 +12,7 @@ export type RegisterData = LoginData & {
 export type AuthResponse = {
   accessToken: string
   tokenType: 'Bearer'
+  refreshToken?: string
 }
 
 export type StatusResponse = { status: 'OK' }

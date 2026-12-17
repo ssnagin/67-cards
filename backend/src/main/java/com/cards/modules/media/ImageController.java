@@ -2,7 +2,7 @@ package com.cards.modules.media;
 
 import com.cards.commons.security.CurrentUserId;
 import com.cards.modules.content.access.AccessService;
-import com.cards.modules.games.GameService;
+import com.cards.modules.games.engine.GameService;
 import java.io.IOException;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
