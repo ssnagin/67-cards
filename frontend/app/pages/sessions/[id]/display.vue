@@ -96,10 +96,12 @@ onBeforeUnmount(() => { stopped = true; clearTimeout(timer); clearTimeout(roulet
       <section v-if="session.status === 'LOBBY'" class="mx-auto max-w-6xl text-center">
         <div class="flex justify-center"><BrandLogo /></div>
         <p class="eyebrow mt-8 !text-base">Присоединяйтесь к игре</p>
-        <div class="mx-auto mt-4 inline-block rounded-card border-4 border-navy-600 bg-surface px-8 py-5 shadow-retro-lg sm:px-16">
-          <p class="font-display text-6xl leading-none tracking-[0.16em] text-navy-700 sm:text-8xl">{{ session.code }}</p>
+        <div class="mt-4 flex flex-col items-center justify-center gap-5 sm:flex-row sm:gap-8">
+          <div class="max-w-full rounded-card border-4 border-navy-600 bg-surface px-5 py-5 shadow-retro-lg sm:px-10">
+            <p class="font-display text-5xl leading-none tracking-[0.12em] text-navy-700 sm:text-7xl lg:text-8xl">{{ session.code }}</p>
+          </div>
+          <div class="w-48 shrink-0 rounded-card border-2 border-divider bg-white p-2 shadow-retro-sm sm:w-56 lg:w-64"><InviteQr :url="inviteUrl" /></div>
         </div>
-        <div class="mx-auto mt-5 w-56 rounded-card border-2 border-divider bg-white p-2 shadow-retro-sm sm:w-64"><InviteQr :url="inviteUrl" /></div>
         <p class="mt-2 text-xl font-semibold">Отсканируйте QR-код или введите код игры</p>
         <p class="mt-6 text-2xl font-semibold">Игроки · {{ session.players.length }} <span class="font-normal text-muted">/ 30</span></p>
         <ul v-if="session.players.length" class="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-5">
