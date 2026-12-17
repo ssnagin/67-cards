@@ -797,7 +797,7 @@ const saveStatus = computed(() => {
             <li class="flex items-center gap-3 rounded-control border-2 border-dashed border-divider bg-surface px-4 py-3 text-sm font-semibold text-muted">
               <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-raised text-navy-600" aria-hidden="true"><AppIcon name="user" :size="16" /></span>
               <span>Лобби</span>
-              <span class="text-xs font-normal"></span>
+              <span class="text-xs font-normal" />
             </li>
 
             <li
@@ -1126,7 +1126,7 @@ const saveStatus = computed(() => {
             <li class="flex items-center gap-3 rounded-control border-2 border-dashed border-divider bg-surface px-4 py-3 text-sm font-semibold text-muted">
               <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-raised text-teal-700" aria-hidden="true"><AppIcon name="list" :size="16" /></span>
               <span>Результаты</span>
-              <span class="text-xs font-normal"></span>
+              <span class="text-xs font-normal" />
             </li>
           </ol>
         </fieldset>

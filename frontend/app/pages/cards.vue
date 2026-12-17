@@ -6,7 +6,6 @@ import DeckCreateDialog from '~/components/workspace/DeckCreateDialog.vue'
 import PageHeader from '~/components/ui/PageHeader.vue'
 import EmptyState from '~/components/ui/EmptyState.vue'
 import InlineAlert from '~/components/ui/InlineAlert.vue'
-import useAppAuth from '~/composables/auth/useAppAuth'
 import { useWorkspace } from '~/composables/content/useWorkspace'
 import auth from '~/middleware/auth/auth'
 import type { Deck } from '~/types/content/deck'
@@ -14,7 +13,6 @@ import type { Deck } from '~/types/content/deck'
 definePageMeta({ layout: 'default', middleware: auth })
 useHead({ title: '67 Cards — Мои карточки' })
 
-const { user } = useAppAuth()
 const { collections, pending, error, refresh, hasMore, loadingMore, loadMore, loadMoreError } = useWorkspace()
 
 const query = ref('')
