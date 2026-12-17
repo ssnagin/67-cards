@@ -44,6 +44,10 @@ docker compose --env-file credentials.env logs --tail=100 spring-app
 
 ## Сервисы и подключения
 
+MongoDB закреплена на образе `mongo:7`: `mongo:8` на Raspberry Pi 5 (ARM64 с 39-битным
+виртуальным адресным пространством) падает при старте с ошибкой tcmalloc
+`mmap failed` / `Out of memory trying to allocate internal tcmalloc data`.
+
 Garage запускается в односерверном режиме. Перед запуском добавьте в
 `credentials.env` значение `GARAGE_RPC_SECRET`, созданное командой
 `openssl rand -hex 32`. Метаданные и объекты сохраняются в томах
