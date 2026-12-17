@@ -1,8 +1,7 @@
 -- Baseline schema for 67 Cards.
--- Squashes the historical Flyway migrations V1-V32 (accounts, content, events, lobby and live games) into one file.
+-- Single squashed baseline (accounts, content, events, lobby, live games: quiz, jeopardy, market, auction, roulette, case).
 -- Objects are intentionally unqualified so Flyway applies them to the schema selected by its configuration.
 -- Never edit this file after it has been applied to a database: add a new V2__*.sql migration instead.
-
 --
 -- PostgreSQL database dump
 --
@@ -160,9 +159,13 @@ CREATE TABLE event_draft_jeopardy_settings (
     wrong_penalty integer,
     answer_mode text DEFAULT 'MANUAL'::text NOT NULL,
     manual_bonus_percent integer DEFAULT 100 NOT NULL,
+    selection_mode text DEFAULT 'HOST'::text NOT NULL,
+    vote_close_mode text DEFAULT 'ALL'::text NOT NULL,
     CONSTRAINT event_draft_jeopardy_settings_answer_mode_check CHECK ((answer_mode = ANY (ARRAY['MANUAL'::text, 'CHOICE'::text]))),
     CONSTRAINT event_draft_jeopardy_settings_manual_bonus_percent_check CHECK (((manual_bonus_percent >= 100) AND (manual_bonus_percent <= 1000))),
     CONSTRAINT event_draft_jeopardy_settings_seconds_check CHECK (((seconds >= 1) AND (seconds <= 3600))),
+    CONSTRAINT event_draft_jeopardy_settings_selection_mode_check CHECK ((selection_mode = ANY (ARRAY['HOST'::text, 'VOTE'::text, 'ROUND_ROBIN'::text]))),
+    CONSTRAINT event_draft_jeopardy_settings_vote_close_mode_check CHECK ((vote_close_mode = ANY (ARRAY['ALL'::text, 'HOST'::text]))),
     CONSTRAINT event_draft_jeopardy_settings_wrong_penalty_check CHECK (((wrong_penalty >= 0) AND (wrong_penalty <= 1000000)))
 );
 
@@ -187,12 +190,15 @@ CREATE TABLE event_draft_market_settings (
     no_bets text NOT NULL,
     no_bets_amount integer NOT NULL,
     image_id uuid,
+    preset_outcome smallint,
+    video_id uuid,
     CONSTRAINT event_draft_market_settings_check CHECK (((max_bet >= min_bet) AND (max_bet <= 1000000))),
     CONSTRAINT event_draft_market_settings_min_bet_check CHECK (((min_bet >= 0) AND (min_bet <= 1000000))),
     CONSTRAINT event_draft_market_settings_no_bets_amount_check CHECK (((no_bets_amount >= 0) AND (no_bets_amount <= 1000000))),
     CONSTRAINT event_draft_market_settings_no_bets_check CHECK ((no_bets = ANY (ARRAY['NONE'::text, 'REWARD'::text, 'PENALTY'::text]))),
     CONSTRAINT event_draft_market_settings_no_winners_amount_check CHECK (((no_winners_amount >= 0) AND (no_winners_amount <= 1000000))),
     CONSTRAINT event_draft_market_settings_no_winners_check CHECK ((no_winners = ANY (ARRAY['NONE'::text, 'RETURN'::text, 'REWARD'::text, 'PENALTY'::text]))),
+    CONSTRAINT event_draft_market_settings_preset_outcome_check CHECK ((preset_outcome = ANY (ARRAY[0, 1]))),
     CONSTRAINT event_draft_market_settings_seconds_check CHECK (((seconds >= 1) AND (seconds <= 3600)))
 );
 
@@ -458,8 +464,12 @@ CREATE TABLE event_version_jeopardy_settings (
     wrong_penalty integer,
     answer_mode text DEFAULT 'MANUAL'::text NOT NULL,
     manual_bonus_percent integer DEFAULT 100 NOT NULL,
+    selection_mode text DEFAULT 'HOST'::text NOT NULL,
+    vote_close_mode text DEFAULT 'ALL'::text NOT NULL,
     CONSTRAINT event_version_jeopardy_settings_answer_mode_check CHECK ((answer_mode = ANY (ARRAY['MANUAL'::text, 'CHOICE'::text]))),
     CONSTRAINT event_version_jeopardy_settings_manual_bonus_percent_check CHECK (((manual_bonus_percent >= 100) AND (manual_bonus_percent <= 1000))),
+    CONSTRAINT event_version_jeopardy_settings_selection_mode_check CHECK ((selection_mode = ANY (ARRAY['HOST'::text, 'VOTE'::text, 'ROUND_ROBIN'::text]))),
+    CONSTRAINT event_version_jeopardy_settings_vote_close_mode_check CHECK ((vote_close_mode = ANY (ARRAY['ALL'::text, 'HOST'::text]))),
     CONSTRAINT event_version_jeopardy_settings_wrong_penalty_check CHECK (((wrong_penalty >= 0) AND (wrong_penalty <= 1000000)))
 );
 
@@ -482,12 +492,15 @@ CREATE TABLE event_version_market_settings (
     no_bets text NOT NULL,
     no_bets_amount integer NOT NULL,
     image_id uuid,
+    preset_outcome smallint,
+    video_id uuid,
     CONSTRAINT event_version_market_settings_check CHECK (((max_bet >= min_bet) AND (max_bet <= 1000000))),
     CONSTRAINT event_version_market_settings_min_bet_check CHECK (((min_bet >= 0) AND (min_bet <= 1000000))),
     CONSTRAINT event_version_market_settings_no_bets_amount_check CHECK (((no_bets_amount >= 0) AND (no_bets_amount <= 1000000))),
     CONSTRAINT event_version_market_settings_no_bets_check CHECK ((no_bets = ANY (ARRAY['NONE'::text, 'REWARD'::text, 'PENALTY'::text]))),
     CONSTRAINT event_version_market_settings_no_winners_amount_check CHECK (((no_winners_amount >= 0) AND (no_winners_amount <= 1000000))),
-    CONSTRAINT event_version_market_settings_no_winners_check CHECK ((no_winners = ANY (ARRAY['NONE'::text, 'RETURN'::text, 'REWARD'::text, 'PENALTY'::text])))
+    CONSTRAINT event_version_market_settings_no_winners_check CHECK ((no_winners = ANY (ARRAY['NONE'::text, 'RETURN'::text, 'REWARD'::text, 'PENALTY'::text]))),
+    CONSTRAINT event_version_market_settings_preset_outcome_check CHECK ((preset_outcome = ANY (ARRAY[0, 1])))
 );
 
 
@@ -709,6 +722,27 @@ CREATE TABLE game_jeopardy_presses (
 
 
 --
+-- Name: game_jeopardy_selectors; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE game_jeopardy_selectors (
+    round_id uuid NOT NULL,
+    player_id uuid NOT NULL
+);
+
+
+--
+-- Name: game_jeopardy_votes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE game_jeopardy_votes (
+    round_id uuid NOT NULL,
+    player_id uuid NOT NULL,
+    question_id uuid NOT NULL
+);
+
+
+--
 -- Name: game_leader_draws; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -753,6 +787,16 @@ CREATE TABLE game_market_bets (
     CONSTRAINT game_market_bets_amount_check CHECK ((amount >= 0)),
     CONSTRAINT game_market_bets_outcome_check CHECK ((outcome = ANY (ARRAY[0, 1]))),
     CONSTRAINT game_market_bets_revision_check CHECK ((revision > 0))
+);
+
+
+--
+-- Name: game_market_reveals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE game_market_reveals (
+    round_id uuid NOT NULL,
+    started_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 );
 
 
@@ -861,6 +905,20 @@ CREATE TABLE game_sessions (
 
 
 --
+-- Name: market_video_assets; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE market_video_assets (
+    id uuid NOT NULL,
+    event_id uuid NOT NULL,
+    duration_ms integer NOT NULL,
+    size_bytes bigint NOT NULL,
+    CONSTRAINT market_video_assets_duration_ms_check CHECK (((duration_ms >= 1) AND (duration_ms <= 300000))),
+    CONSTRAINT market_video_assets_size_bytes_check CHECK (((size_bytes >= 1) AND (size_bytes <= 52428800)))
+);
+
+
+--
 -- Name: session_players; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -892,7 +950,7 @@ CREATE TABLE users (
     created_at timestamp with time zone NOT NULL,
     username character varying(100) NOT NULL,
     description character varying(2000) DEFAULT ''::character varying NOT NULL,
-    CONSTRAINT users_role_check CHECK (((role)::text = ANY ((ARRAY['USER'::character varying, 'ADMIN'::character varying])::text[])))
+    CONSTRAINT users_role_check CHECK (((role)::text = ANY (ARRAY[('USER'::character varying)::text, ('ADMIN'::character varying)::text])))
 );
 
 
@@ -1375,6 +1433,22 @@ ALTER TABLE ONLY game_jeopardy_presses
 
 
 --
+-- Name: game_jeopardy_selectors game_jeopardy_selectors_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY game_jeopardy_selectors
+    ADD CONSTRAINT game_jeopardy_selectors_pkey PRIMARY KEY (round_id);
+
+
+--
+-- Name: game_jeopardy_votes game_jeopardy_votes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY game_jeopardy_votes
+    ADD CONSTRAINT game_jeopardy_votes_pkey PRIMARY KEY (round_id, player_id);
+
+
+--
 -- Name: game_leader_draws game_leader_draws_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1396,6 +1470,14 @@ ALTER TABLE ONLY game_manual_adjustments
 
 ALTER TABLE ONLY game_market_bets
     ADD CONSTRAINT game_market_bets_pkey PRIMARY KEY (round_id, player_id, outcome);
+
+
+--
+-- Name: game_market_reveals game_market_reveals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY game_market_reveals
+    ADD CONSTRAINT game_market_reveals_pkey PRIMARY KEY (round_id);
 
 
 --
@@ -1460,6 +1542,22 @@ ALTER TABLE ONLY game_sessions
 
 ALTER TABLE ONLY game_sessions
     ADD CONSTRAINT game_sessions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: market_video_assets market_video_assets_event_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY market_video_assets
+    ADD CONSTRAINT market_video_assets_event_id_id_key UNIQUE (event_id, id);
+
+
+--
+-- Name: market_video_assets market_video_assets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY market_video_assets
+    ADD CONSTRAINT market_video_assets_pkey PRIMARY KEY (id);
 
 
 --
@@ -1687,6 +1785,14 @@ ALTER TABLE ONLY event_draft_market_settings
 
 
 --
+-- Name: event_draft_market_settings event_draft_market_settings_event_id_video_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY event_draft_market_settings
+    ADD CONSTRAINT event_draft_market_settings_event_id_video_id_fkey FOREIGN KEY (event_id, video_id) REFERENCES market_video_assets(event_id, id);
+
+
+--
 -- Name: event_draft_quiz_settings event_draft_quiz_settings_event_id_stage_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1844,6 +1950,14 @@ ALTER TABLE ONLY event_version_jeopardy_settings
 
 ALTER TABLE ONLY event_version_market_settings
     ADD CONSTRAINT event_version_market_settings_stage_id_fkey FOREIGN KEY (stage_id) REFERENCES event_version_stages(id) ON DELETE CASCADE;
+
+
+--
+-- Name: event_version_market_settings event_version_market_settings_video_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY event_version_market_settings
+    ADD CONSTRAINT event_version_market_settings_video_id_fkey FOREIGN KEY (video_id) REFERENCES market_video_assets(id);
 
 
 --
@@ -2023,6 +2137,46 @@ ALTER TABLE ONLY game_jeopardy_presses
 
 
 --
+-- Name: game_jeopardy_selectors game_jeopardy_selectors_player_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY game_jeopardy_selectors
+    ADD CONSTRAINT game_jeopardy_selectors_player_id_fkey FOREIGN KEY (player_id) REFERENCES session_players(id);
+
+
+--
+-- Name: game_jeopardy_selectors game_jeopardy_selectors_round_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY game_jeopardy_selectors
+    ADD CONSTRAINT game_jeopardy_selectors_round_id_fkey FOREIGN KEY (round_id) REFERENCES game_rounds(id) ON DELETE CASCADE;
+
+
+--
+-- Name: game_jeopardy_votes game_jeopardy_votes_player_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY game_jeopardy_votes
+    ADD CONSTRAINT game_jeopardy_votes_player_id_fkey FOREIGN KEY (player_id) REFERENCES session_players(id);
+
+
+--
+-- Name: game_jeopardy_votes game_jeopardy_votes_question_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY game_jeopardy_votes
+    ADD CONSTRAINT game_jeopardy_votes_question_id_fkey FOREIGN KEY (question_id) REFERENCES event_version_questions(id);
+
+
+--
+-- Name: game_jeopardy_votes game_jeopardy_votes_round_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY game_jeopardy_votes
+    ADD CONSTRAINT game_jeopardy_votes_round_id_fkey FOREIGN KEY (round_id) REFERENCES game_rounds(id) ON DELETE CASCADE;
+
+
+--
 -- Name: game_leader_draws game_leader_draws_player_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2076,6 +2230,14 @@ ALTER TABLE ONLY game_market_bets
 
 ALTER TABLE ONLY game_market_bets
     ADD CONSTRAINT game_market_bets_round_id_fkey FOREIGN KEY (round_id) REFERENCES game_rounds(id) ON DELETE CASCADE;
+
+
+--
+-- Name: game_market_reveals game_market_reveals_round_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY game_market_reveals
+    ADD CONSTRAINT game_market_reveals_round_id_fkey FOREIGN KEY (round_id) REFERENCES game_rounds(id) ON DELETE CASCADE;
 
 
 --
@@ -2180,6 +2342,14 @@ ALTER TABLE ONLY game_score_entries
 
 ALTER TABLE ONLY game_sessions
     ADD CONSTRAINT game_sessions_event_id_event_version_id_event_revision_fkey FOREIGN KEY (event_id, event_version_id, event_revision) REFERENCES event_versions(event_id, id, revision) ON DELETE CASCADE;
+
+
+--
+-- Name: market_video_assets market_video_assets_event_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY market_video_assets
+    ADD CONSTRAINT market_video_assets_event_id_fkey FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE;
 
 
 --
