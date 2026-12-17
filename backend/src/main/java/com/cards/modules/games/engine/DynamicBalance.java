@@ -9,10 +9,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public final class DynamicBalance {
     private static final SecureRandom RANDOM = new SecureRandom();
     private final JdbcTemplate db;
-    DynamicBalance(JdbcTemplate db) { this.db = db; }
+    public DynamicBalance(JdbcTemplate db) { this.db = db; }
     public record Draw(UUID playerId, String playerName, int face, int sides, boolean applied, long balanceBefore, long balanceAfter) {}
 
-    long reward(UUID session, UUID round, UUID player, long amount) {
+    public long reward(UUID session, UUID round, UUID player, long amount) {
         if (amount <= 0) return amount;
         int[] percentages = db.query("""
             SELECT coalesce(top.leader_penalty,0), coalesce(bottom.trailing_bonus,0)
@@ -27,7 +27,7 @@ public final class DynamicBalance {
         return BigInteger.valueOf(amount).multiply(BigInteger.valueOf(100L-percentages[0])).multiply(BigInteger.valueOf(100L+percentages[1])).divide(BigInteger.valueOf(10000)).longValueExact();
     }
 
-    void draw(UUID session, UUID round) {
+    public void draw(UUID session, UUID round) {
         var config = db.query("SELECT d.lead_threshold_percent, d.reduction_faces FROM game_sessions s JOIN event_version_dynamic_balance d ON d.version_id=s.event_version_id WHERE s.id=? AND d.reduction_enabled", (rs, row) -> new long[]{rs.getLong(1),rs.getLong(2)}, session).stream().findFirst().orElse(null);
         if (config == null) return;
         record Leader(UUID id, long balance) {}

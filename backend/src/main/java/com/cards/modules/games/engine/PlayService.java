@@ -1,22 +1,19 @@
 package com.cards.modules.games.engine;
 
+import com.cards.modules.games.engine.modes.*;
+import com.cards.modules.games.model.play.*;
+
 import com.cards.modules.games.persistence.PlayRepository;
 import com.cards.modules.games.persistence.RankingSnapshotRepository;
 
 import com.cards.modules.games.cache.PublishedQuestionCache;
 
-import com.cards.modules.games.rules.AuctionRules;
-import com.cards.modules.games.rules.CaseRules;
-import com.cards.modules.games.rules.EconomyRules;
-
 import java.sql.Timestamp;
 import com.cards.modules.games.persistence.PlayRepository.Session;
 import com.cards.modules.games.persistence.PlayRepository.Round;
 import com.cards.modules.games.persistence.PlayRepository.Item;
-import com.cards.modules.games.persistence.PlayRepository.Market;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -33,9 +30,6 @@ import tools.jackson.databind.ObjectMapper;
 /** Server-authoritative rounds. Commands take the session row lock; ordinary reads use a snapshot without it. */
 @Service
 public class PlayService {
-    private static final java.security.SecureRandom ROULETTE_RANDOM = new java.security.SecureRandom();
-    private static final java.security.SecureRandom CASE_RANDOM = new java.security.SecureRandom();
-    private static final java.util.Set<Integer> RED_NUMBERS = java.util.Set.of(1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36);
     private final JdbcTemplate db;
     private final PlayRepository repository;
     private final RankingSnapshotRepository rankingSnapshots;
@@ -44,6 +38,12 @@ public class PlayService {
     private final TransactionTemplate writeTx;
     private final PlayViewReader viewReader;
     private final JeopardyViewReader jeopardyViewReader;
+    private final RouletteMode rouletteMode;
+    private final CaseMode caseMode;
+    private final AuctionMode auctionMode;
+    private final JeopardyMode jeopardyMode;
+    private final MarketMode marketMode;
+    private final QuizMode quizMode;
 
     @org.springframework.beans.factory.annotation.Autowired
     void setQuestionCache(PublishedQuestionCache questionCache) {
@@ -55,6 +55,12 @@ public class PlayService {
         this.rankingSnapshots = new RankingSnapshotRepository(entityManager);
         this.viewReader = new PlayViewReader(db, json, repository);
         this.jeopardyViewReader = new JeopardyViewReader(db, json, repository);
+        this.rouletteMode = new RouletteMode(this, db, repository);
+        this.caseMode = new CaseMode(this, db, repository, rankingSnapshots);
+        this.auctionMode = new AuctionMode(this, db, repository);
+        this.jeopardyMode = new JeopardyMode(this, db, repository, rankingSnapshots, viewReader, jeopardyViewReader);
+        this.marketMode = new MarketMode(this, db, repository, viewReader);
+        this.quizMode = new QuizMode(this, db, repository, viewReader);
         this.json = json;
         // Use the same JPA transaction manager as @Transactional, including for JDBC operations.
         readTx = new TransactionTemplate(transactionManager);
@@ -64,45 +70,17 @@ public class PlayService {
     }
 
     /** Read-only requests never wait for the room lock unless a deadline actually needs settling. */
-    private <T> T inRead(Supplier<T> action) {
+    public <T> T inRead(Supplier<T> action) {
         return readTx.execute(status -> action.get());
     }
 
-    private void settleLocked(UUID session) {
+    public void settleLocked(UUID session) {
         Runnable settle = () -> {
             Session locked = repository.lock(session);
             if (locked.status().equals("RUNNING")) settleDue(session);
         };
         writeTx.executeWithoutResult(status -> settle.run());
     }
-
-    public record Option(int position, String text) {}
-    public record PlayerScore(UUID id, String name, long balance, long change) {}
-    public record Adjustment(UUID id, UUID playerId, String playerName, long authorId, long amount, String reason, Instant createdAt) {}
-    public record BoardQuestion(UUID id, int points, boolean played) {}
-    public record BoardCategory(UUID id, String title, List<BoardQuestion> questions) {}
-    public record AuctionLot(UUID id, String title, String description, String reward, long startPrice, UUID imageId) {}
-    public record AuctionBid(UUID id, UUID playerId, String playerName, long amount, Instant acceptedAt) {}
-    public record AuctionState(UUID roundId, String phase, AuctionLot lot, Long currentBid, UUID leaderId,
-                               String leaderName, long minimumBid, Instant opensAt, Instant deadline, String closeMode,
-                               UUID winnerId, String winnerName, Long winningBid, UUID viewerId, Long myBid,
-                               Long balance, List<AuctionBid> bids, Instant serverNow) {}
-    public record JeopardyState(UUID roundId, String phase, List<BoardCategory> categories, UUID respondentId, String respondentName, Object answer, Boolean correct, Integer correctOption, String answerMode, boolean canAnswer, List<Integer> correctOptions, String selectionMode, String voteCloseMode, UUID selectorId, String selectorName, UUID myVote, int votes, int voters, boolean canSelect) {}
-    public record ImageRef(String scope, UUID id) {}
-    public record AutoAdvance(Integer seconds, int delay) {}
-    public record MarketStats(int playersA, int playersB, long amountA, long amountB, boolean visibleToPlayers) {}
-    public record MarketVideo(UUID eventId, UUID videoId) {}
-    public record View(String status, UUID roundId, String phase, String type, String stageTitle,
-                       Object question, List<Option> options, Instant opensAt, Instant deadline, Integer correctOption,
-                       Integer chosenOption, long betA, long betB, long betRevisionA, long betRevisionB, Long pool, boolean allowChange,
-                       int minBet, int maxBet, List<PlayerScore> scores, Instant serverNow, Long availableBalance, ImageRef image, DynamicBalance.Draw leaderDraw, String answerRule, List<Integer> correctOptions, List<Integer> chosenOptions, MarketStats marketStats, boolean presetOutcomeEnabled, boolean marketVideoAvailable, boolean marketVideoStarted, UUID marketVideoId) {}
-    public record RouletteBet(UUID id, String kind, Integer number, long amount) {}
-    public record RouletteState(UUID roundId, String phase, Integer result, long minBet, long maxBet, Long availableBalance, Long change, List<RouletteBet> bets, Instant deadline, Instant serverNow) {}
-    public record CaseSectorView(UUID id, String title, int weight, String kind, Long amount, Integer minPercent, Integer maxPercent) {}
-    /** baseAmount is the sector effect before rank modifiers; change is the final amount written to the score log. */
-    public record CaseResult(UUID playerId, String playerName, UUID sectorId, String sectorTitle, String kind, Long amount, Integer minPercent, Integer maxPercent, Integer percent, long baseAmount, long change, long balance) {}
-    public record CaseState(UUID roundId, String phase, String launchMode, String stageTitle, List<CaseSectorView> sectors, List<CaseResult> results, CaseResult myResult, Instant opensAt, Instant serverNow) {}
-    private record AuctionConfig(int minimumStep, int extensionSeconds, String closeMode, String stepType) {}
 
     @Transactional
     public View start(UUID id, long owner) {
@@ -250,86 +228,14 @@ public class PlayService {
     }
 
     @Transactional
-    public View resolve(UUID id, long owner, UUID expected, int outcome) {
-        Session session = repository.hostLock(id, owner);
-        if (!session.status().equals("RUNNING")) throw conflict("Игра не идёт");
-        if (outcome != 0 && outcome != 1) throw conflict("Выберите один из исходов");
-        settleDue(id);
-        Round round = repository.current(id);
-        if (round == null || !round.id().equals(expected)) return viewReader.view(id, null);
-        if (round.phase().equals("RESULT")) {
-            if (!Objects.equals(round.result(), outcome)) throw conflict("Результат уже зафиксирован");
-            return viewReader.view(id, null);
-        }
-        if (!round.phase().equals("AWAIT_RESULT")) throw conflict("Дождитесь закрытия ставок");
-        if (!repository.stageType(round).equals("MARKET")) throw conflict("Сейчас не рынок прогнозов");
-        Integer preset = db.queryForObject("SELECT preset_outcome FROM event_version_market_settings WHERE stage_id=?", Integer.class, round.stageId());
-        if (preset != null) throw conflict("Исход задан заранее: используйте раскрытие результата");
-        return settleMarket(id, round, outcome);
-    }
-
+    public View resolve(UUID id, long owner, UUID round, int outcome) { return marketMode.resolve(id, owner, round, outcome); }
     @Transactional
-    public View revealPresetMarket(UUID id, long owner, UUID expected) {
-        Session session = repository.hostLock(id, owner);
-        if (!session.status().equals("RUNNING")) throw conflict("Игра не идёт");
-        settleDue(id);
-        Round round = repository.current(id);
-        if (round == null || !round.id().equals(expected) || !repository.stageType(round).equals("MARKET")) throw conflict("Раунд изменился");
-        Integer outcome = db.queryForObject("SELECT preset_outcome FROM event_version_market_settings WHERE stage_id=?", Integer.class, round.stageId());
-        if (outcome == null) throw conflict("Исход заранее не задан");
-        if (round.phase().equals("RESULT")) return viewReader.view(id, null);
-        if (!round.phase().equals("AWAIT_RESULT")) throw conflict("Дождитесь закрытия ставок");
-        Boolean hasVideo = db.queryForObject("SELECT video_id IS NOT NULL FROM event_version_market_settings WHERE stage_id=?", Boolean.class, round.stageId());
-        if (Boolean.TRUE.equals(hasVideo)) throw conflict("Запустите видео или подтвердите раскрытие без него");
-        return settleMarket(id, round, outcome);
-    }
-
+    public View revealPresetMarket(UUID id, long owner, UUID round) { return marketMode.revealPresetMarket(id, owner, round); }
     @Transactional
-    public View startMarketVideo(UUID id, long owner, UUID expected) {
-        if (!"RUNNING".equals(repository.hostLock(id, owner).status())) throw conflict("Игра не идёт");
-        settleDue(id);
-        Round round = repository.current(id);
-        if (round == null || !round.id().equals(expected) || !repository.stageType(round).equals("MARKET")) throw conflict("Раунд изменился");
-        if (round.phase().equals("RESULT")) return viewReader.view(id, null);
-        if (!round.phase().equals("AWAIT_RESULT")) throw conflict("Дождитесь закрытия ставок");
-        Boolean available = db.queryForObject("SELECT video_id IS NOT NULL AND preset_outcome IS NOT NULL FROM event_version_market_settings WHERE stage_id=?", Boolean.class, round.stageId());
-        if (!Boolean.TRUE.equals(available)) throw conflict("Видео или заданный исход отсутствует");
-        db.update("INSERT INTO game_market_reveals(round_id) VALUES (?) ON CONFLICT DO NOTHING", round.id());
-        return viewReader.view(id, null);
-    }
-
+    public View startMarketVideo(UUID id, long owner, UUID round) { return marketMode.startMarketVideo(id, owner, round); }
     @Transactional
-    public View finishMarketVideo(UUID id, long owner, UUID expected, boolean skip) {
-        if (!"RUNNING".equals(repository.hostLock(id, owner).status())) throw conflict("Игра не идёт");
-        Round round = repository.current(id);
-        if (round == null || !round.id().equals(expected) || !repository.stageType(round).equals("MARKET")) throw conflict("Раунд изменился");
-        if (round.phase().equals("RESULT")) return viewReader.view(id, null);
-        if (!round.phase().equals("AWAIT_RESULT")) throw conflict("Дождитесь закрытия ставок");
-        Integer outcome = db.queryForObject("SELECT preset_outcome FROM event_version_market_settings WHERE stage_id=?", Integer.class, round.stageId());
-        Boolean hasVideo = db.queryForObject("SELECT video_id IS NOT NULL FROM event_version_market_settings WHERE stage_id=?", Boolean.class, round.stageId());
-        if (outcome == null || !Boolean.TRUE.equals(hasVideo)) throw conflict("Видео или заданный исход отсутствует");
-        if (!skip) {
-            Boolean elapsed = db.query("SELECT clock_timestamp() >= r.started_at + a.duration_ms * interval '1 millisecond' - interval '1 second' FROM game_market_reveals r JOIN event_version_market_settings s ON s.stage_id=? JOIN market_video_assets a ON a.id=s.video_id WHERE r.round_id=?", (rs, row) -> rs.getBoolean(1), round.stageId(), round.id()).stream().findFirst().orElse(false);
-            if (!Boolean.TRUE.equals(elapsed)) throw conflict("Видео ещё не завершено");
-        }
-        return settleMarket(id, round, outcome);
-    }
-
-    public MarketVideo marketVideo(UUID id, long owner, UUID video) {
-        Session session = repository.hostSession(id, owner);
-        if (!session.status().equals("RUNNING")) throw conflict("Игра не идёт");
-        return db.query("SELECT s.event_id, m.video_id FROM game_sessions s JOIN game_rounds r ON r.session_id=s.id JOIN event_version_market_settings m ON m.stage_id=r.stage_id JOIN game_market_reveals v ON v.round_id=r.id WHERE s.id=? AND r.phase='AWAIT_RESULT' AND m.video_id=? AND NOT EXISTS (SELECT 1 FROM game_rounds n WHERE n.session_id=s.id AND n.sequence_no>r.sequence_no)", (rs, row) -> new MarketVideo(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)), id, video).stream().findFirst().orElseThrow(() -> new com.cards.commons.web.NotFoundException("Видео недоступно"));
-    }
-
-    private View settleMarket(UUID id, Round round, int outcome) {
-        Market market = repository.market(round.stageId());
-        List<EconomyRules.Bet> bets = db.query("SELECT player_id, outcome, amount FROM game_market_bets WHERE round_id=? AND amount > 0", (rs, row) -> new EconomyRules.Bet(rs.getObject(1, UUID.class), rs.getInt(2), rs.getLong(3)), round.id());
-        Map<UUID, Long> changes = EconomyRules.market(repository.playerIds(id), bets, outcome, market.noWinners(), market.noWinnersAmount(), market.noBets(), market.noBetsAmount());
-        changes.forEach((player, amount) -> repository.score(id, player, round.id(), "MARKET", amount));
-        new DynamicBalance(db).draw(id, round.id());
-        db.update("UPDATE game_rounds SET phase='RESULT', result=?, result_at=clock_timestamp() WHERE id=?", outcome, round.id());
-        return viewReader.view(id, null);
-    }
+    public View finishMarketVideo(UUID id, long owner, UUID round, boolean skip) { return marketMode.finishMarketVideo(id, owner, round, skip); }
+    public MarketVideo marketVideo(UUID id, long owner, UUID video) { return marketMode.marketVideo(id, owner, video); }
 
     @Transactional
     public View closeRound(UUID id, long owner, UUID expected) {
@@ -358,89 +264,40 @@ public class PlayService {
     }
 
     @Transactional
-    public View answer(UUID id, String token, UUID expected, int option) { return answer(id, token, expected, List.of(option)); }
+    public View answer(UUID id, String token, UUID round, int option) { return quizMode.answer(id, token, round, option); }
+    @Transactional
+    public View answer(UUID id, String token, UUID round, List<Integer> options) { return quizMode.answer(id, token, round, options); }
+    public List<Integer> normalizeSelection(List<Integer> options) { return quizMode.normalizeSelection(options); }
+    public boolean checkSelection(UUID question, List<Integer> selected) { return quizMode.checkSelection(question, selected); }
 
     @Transactional
-    public View answer(UUID id, String token, UUID expected, List<Integer> options) {
-        repository.lockRunning(id);
-        UUID player = repository.player(id, token);
-        settleDue(id);
-        Round round = repository.current(id);
-        if (round == null || !round.id().equals(expected) || round.questionId() == null || !repository.stageType(round).equals("QUIZ")) throw conflict("Этот вопрос уже завершён");
-        List<Integer> selected = normalizeSelection(options);
-        var previous = db.query("SELECT coalesce(option_positions, ARRAY[option_position]) FROM game_quiz_answers WHERE round_id=? AND player_id=?", (rs, row) -> java.util.Arrays.asList((Integer[])rs.getArray(1).getArray()), round.id(), player).stream().findFirst().orElse(null);
-        if (previous != null) { if (!previous.equals(selected)) throw conflict("Ответ уже принят"); return viewReader.view(id, player); }
-        Instant now = repository.dbNow();
-        if (!round.phase().equals("OPEN") || !now.isBefore(round.deadline())) throw conflict("Время ответа истекло");
-        boolean correct = checkSelection(round.questionId(), selected);
-        db.update("INSERT INTO game_quiz_answers(round_id,player_id,option_position,received_at,option_positions,correct) VALUES (?,?,?,?,?,?)", round.id(), player, selected.getFirst(), Timestamp.from(now), selected.toArray(Integer[]::new), correct);
-        settleDue(id);
-        return viewReader.view(id, player);
-    }
+    public View bet(UUID id, String token, UUID round, int outcome, long amount, long revision) { return marketMode.bet(id, token, round, outcome, amount, revision); }
 
-    private List<Integer> normalizeSelection(List<Integer> options) {
-        if (options == null || options.isEmpty() || options.size() > 100 || options.stream().anyMatch(i -> i == null || i < 0)) throw conflict("Выберите вариант ответа");
-        var sorted = options.stream().distinct().sorted().toList();
-        if (sorted.size() != options.size()) throw conflict("Варианты ответа повторяются");
-        return sorted;
-    }
-
-    private boolean checkSelection(UUID question, List<Integer> selected) {
-        var correct = db.query("SELECT position FROM event_version_options WHERE question_id=? AND correct ORDER BY position", (rs, row) -> rs.getInt(1), question);
-        var available = db.query("SELECT position FROM event_version_options WHERE question_id=?", (rs, row) -> rs.getInt(1), question);
-        if (!available.containsAll(selected)) throw conflict("Вариант ответа не найден");
-        String rule = db.queryForObject("SELECT answer_rule FROM event_version_questions WHERE id=?", String.class, question);
-        if ("ANY".equals(rule) && selected.size() != 1) throw conflict("Выберите один вариант");
-        return "ALL".equals(rule) ? selected.equals(correct) : correct.contains(selected.getFirst());
-    }
-
-    @Transactional
-    public View bet(UUID id, String token, UUID expected, int outcome, long amount, long expectedRevision) {
-        repository.lockRunning(id);
-        UUID player = repository.player(id, token);
-        settleDue(id);
-        Round round = repository.current(id);
-        if (round == null || !round.id().equals(expected) || round.questionId() != null || !repository.stageType(round).equals("MARKET")) throw conflict("Приём ставок закрыт");
-        if (outcome < 0 || outcome > 1 || amount < 0 || expectedRevision < 0) throw conflict("Некорректная ставка");
-        Market config = repository.market(round.stageId());
-        long[] existing = db.query("SELECT amount, revision FROM game_market_bets WHERE round_id=? AND player_id=? AND outcome=?", (rs, row) -> new long[] {rs.getLong(1), rs.getLong(2)}, round.id(), player, outcome).stream().findFirst().orElse(new long[] {0, 0});
-        long previous = existing[0];
-        if (previous == amount) return viewReader.view(id, player);
-        if (existing[1] != expectedRevision) throw conflict("Ставка изменилась. Проверьте сумму и повторите");
-        if (!round.phase().equals("OPEN") || !repository.dbNow().isBefore(round.deadline())) throw conflict("Приём ставок закрыт");
-        if (existing[1] != 0 && !config.change()) throw conflict("Изменение ставки отключено");
-        if (amount > 0 && (amount < config.min() || amount > config.max())) throw conflict("Ставка вне разрешённых границ");
-        long other = db.queryForObject("SELECT coalesce(sum(amount),0) FROM game_market_bets WHERE round_id=? AND player_id=? AND outcome<>?", Long.class, round.id(), player, outcome);
-        if (amount > repository.balance(id, player) - other) throw conflict("Недостаточно баллов для ставки");
-        db.update("INSERT INTO game_market_bets (round_id,player_id,outcome,amount,revision) VALUES (?, ?, ?, ?, 1) ON CONFLICT (round_id, player_id, outcome) DO UPDATE SET amount=excluded.amount, revision=game_market_bets.revision+1", round.id(), player, outcome, amount);
-        return viewReader.view(id, player);
-    }
-
-    private void settleDue(UUID session) { settleDue(session, false); }
+    public void settleDue(UUID session) { settleDue(session, false); }
     private void settleDue(UUID session, boolean forced) {
         Round round = repository.current(session);
         if (round == null) return;
         if (round.phase().equals("BOARD") && repository.stageType(round).equals("JEOPARDY") && repository.needsSettlement(session)) {
-            finishJeopardyVote(session, round);
+            jeopardyMode.finishJeopardyVote(session, round);
             return;
         }
         Instant now = repository.dbNow();
         if (round.phase().equals("PREPARING")) {
             if (now.isBefore(round.opened())) return;
-            if (repository.stageType(round).equals("CASE")) { settleCase(session, round); return; }
+            if (repository.stageType(round).equals("CASE")) { caseMode.settleCase(session, round); return; }
             db.update("UPDATE game_rounds SET phase='OPEN' WHERE id=?", round.id());
             round = repository.current(session);
         }
         if (!round.phase().equals("OPEN")) return;
         if (repository.stageType(round).equals("CASE")) return;
         if (repository.stageType(round).equals("ROULETTE")) {
-            if (forced || !now.isBefore(round.deadline())) settleRoulette(session, round);
+            if (forced || !now.isBefore(round.deadline())) rouletteMode.settleRoulette(session, round);
             return;
         }
         if (repository.stageType(round).equals("AUCTION")) {
             // Host-closed auctions have no deadline and are finished only by an explicit host command.
-            AuctionConfig config = auctionConfig(round.stageId());
-            if ("TIMED".equals(config.closeMode()) && round.deadline() != null && !now.isBefore(round.deadline())) closeAuctionRound(session, round);
+            var config = auctionMode.auctionConfig(round.stageId());
+            if ("TIMED".equals(config.closeMode()) && round.deadline() != null && !now.isBefore(round.deadline())) auctionMode.closeAuctionRound(session, round);
             return;
         }
         if (repository.stageType(round).equals("JEOPARDY")) {
@@ -451,19 +308,7 @@ public class PlayService {
             if (forced || !now.isBefore(round.deadline())) db.update("UPDATE game_rounds SET phase='AWAIT_RESULT' WHERE id=?", round.id());
             return;
         }
-        int answered = db.queryForObject("SELECT count(*)::integer FROM game_quiz_answers a JOIN session_players p ON p.id=a.player_id WHERE a.round_id=? AND p.kicked_at IS NULL AND p.left_at IS NULL", Integer.class, round.id());
-        if (!forced && now.isBefore(round.deadline()) && answered < repository.activePlayerIds(session).size()) return;
-        record Answer(UUID player, boolean correct, Instant received) {}
-        var answers = db.query("SELECT a.player_id, coalesce(a.correct, o.correct), a.received_at FROM game_quiz_answers a JOIN event_version_options o ON o.question_id=? AND o.position=a.option_position WHERE a.round_id=?",
-            (rs, row) -> new Answer(rs.getObject(1, UUID.class), rs.getBoolean(2), rs.getTimestamp(3).toInstant()), round.questionId(), round.id());
-        int[] values = db.queryForObject("SELECT s.points, q.speed_bonus, q.wrong_penalty FROM event_version_stages s JOIN event_version_quiz_settings q ON q.stage_id=s.id WHERE s.id=?", (rs, row) -> new int[] {rs.getInt(1), rs.getInt(2), rs.getInt(3)}, round.stageId());
-        long duration = java.time.Duration.between(round.opened(), round.deadline()).toMillis();
-        for (Answer answer : answers) {
-            long elapsed = Math.max(0, java.time.Duration.between(round.opened(), answer.received()).toMillis());
-            repository.score(session, answer.player(), round.id(), "QUIZ", new DynamicBalance(db).reward(session, round.id(), answer.player(), EconomyRules.quiz(answer.correct(), values[0], values[1], values[2], elapsed, duration)));
-        }
-        new DynamicBalance(db).draw(session, round.id());
-        db.update("UPDATE game_rounds SET phase='RESULT', result_at=clock_timestamp() WHERE id=?", round.id());
+        quizMode.settle(session, round, forced, now);
     }
 
     private void openNext(UUID sessionId, UUID version, Round previous) {
@@ -475,11 +320,11 @@ public class PlayService {
         int index = 0;
         if (previous != null && repository.stageType(previous).equals("AUCTION")) {
             var nextLot = db.query("SELECT id FROM event_version_auction_lots l WHERE l.stage_id=? AND NOT EXISTS (SELECT 1 FROM game_auction_rounds ar JOIN game_rounds r ON r.id=ar.round_id WHERE r.session_id=? AND ar.lot_id=l.id) ORDER BY position LIMIT 1", (rs, row) -> rs.getObject(1, UUID.class), previous.stageId(), sessionId).stream().findFirst();
-            if (nextLot.isPresent()) { openAuction(sessionId, previous.stageId(), previous.sequence() + 1, nextLot.get()); return; }
+            if (nextLot.isPresent()) { auctionMode.openAuction(sessionId, previous.stageId(), previous.sequence() + 1, nextLot.get()); return; }
         }
         if (previous != null && repository.stageType(previous).equals("JEOPARDY")) {
             int remaining = db.queryForObject("SELECT count(*)::integer FROM event_version_jeopardy_questions q WHERE q.stage_id=? AND NOT EXISTS (SELECT 1 FROM game_rounds r WHERE r.session_id=? AND r.question_id=q.question_id)", Integer.class, previous.stageId(), sessionId);
-            if (remaining > 0) { openBoard(sessionId, previous.stageId(), previous.sequence() + 1); return; }
+            if (remaining > 0) { jeopardyMode.openBoard(sessionId, previous.stageId(), previous.sequence() + 1); return; }
         }
         if (previous != null) {
             index = -1;
@@ -488,14 +333,14 @@ public class PlayService {
         }
         if (index >= items.size()) { db.update("UPDATE game_sessions SET status='FINISHED' WHERE id=?", sessionId); return; }
         Item item = items.get(index);
-        if (item.type().equals("JEOPARDY")) { openBoard(sessionId, item.stageId(), previous == null ? 0 : previous.sequence() + 1); return; }
+        if (item.type().equals("JEOPARDY")) { jeopardyMode.openBoard(sessionId, item.stageId(), previous == null ? 0 : previous.sequence() + 1); return; }
         if (item.type().equals("AUCTION")) {
             UUID lot = db.queryForObject("SELECT id FROM event_version_auction_lots WHERE stage_id=? ORDER BY position LIMIT 1", UUID.class, item.stageId());
-            openAuction(sessionId, item.stageId(), previous == null ? 0 : previous.sequence() + 1, lot);
+            auctionMode.openAuction(sessionId, item.stageId(), previous == null ? 0 : previous.sequence() + 1, lot);
             return;
         }
         if (item.type().equals("CASE")) {
-            openCase(sessionId, item.stageId(), previous == null ? 0 : previous.sequence() + 1);
+            caseMode.openCase(sessionId, item.stageId(), previous == null ? 0 : previous.sequence() + 1);
             return;
         }
         if (item.type().equals("QUIZ") && item.questionId() == null) throw conflict("В викторине нет вопросов");
@@ -507,433 +352,51 @@ public class PlayService {
     }
 
     @Transactional
-    public RouletteState rouletteHost(UUID id, long owner) { repository.hostLock(id, owner); settleDue(id); return rouletteState(id, null); }
+    public RouletteState rouletteHost(UUID id, long owner) { return rouletteMode.rouletteHost(id, owner); }
     @Transactional
-    public RouletteState rouletteGuest(UUID id, String token) { repository.lockRunning(id); UUID player = repository.player(id, token); settleDue(id); return rouletteState(id, player); }
-    private RouletteState rouletteState(UUID id, UUID player) {
-        Round round = repository.current(id);
-        if (round == null || !repository.stageType(round).equals("ROULETTE")) throw conflict("Сейчас не рулетка");
-        long[] limits = db.queryForObject("SELECT min_bet,max_bet FROM event_version_roulette_settings WHERE stage_id=?", (rs, row) -> new long[]{rs.getLong(1),rs.getLong(2)}, round.stageId());
-        var bets = player == null ? List.<RouletteBet>of() : db.query("SELECT id,kind,number,amount FROM game_roulette_bets WHERE round_id=? AND player_id=? ORDER BY id", (rs, row) -> new RouletteBet(rs.getObject(1, UUID.class),rs.getString(2),rs.getObject(3, Integer.class),rs.getLong(4)), round.id(), player);
-        long reserved = bets.stream().mapToLong(RouletteBet::amount).sum();
-        Long available = player == null ? null : repository.balance(id, player) - (round.phase().equals("RESULT") ? 0 : reserved);
-        Long change = player == null || !round.phase().equals("RESULT") ? null : db.query("SELECT amount FROM game_score_entries WHERE round_id=? AND player_id=? AND kind='ROULETTE'", (rs, row) -> rs.getLong(1), round.id(), player).stream().findFirst().orElse(0L);
-        return new RouletteState(round.id(),round.phase(),round.result(),limits[0],limits[1],available,change,bets,round.deadline(),repository.dbNow());
-    }
+    public RouletteState rouletteGuest(UUID id, String token) { return rouletteMode.rouletteGuest(id, token); }
     @Transactional
-    public RouletteState rouletteBet(UUID id, String token, UUID roundId, UUID commandId, String kind, Integer number, long amount) {
-        repository.lockRunning(id); UUID player = repository.player(id, token); settleDue(id); Round round = repository.current(id);
-        if (round == null || !round.id().equals(roundId) || !repository.stageType(round).equals("ROULETTE")) throw conflict("Раунд изменился");
-        var previous = db.query("SELECT player_id,kind,number,amount FROM game_roulette_bets WHERE id=? AND round_id=?", (rs, row) -> new Object[]{rs.getObject(1, UUID.class),rs.getString(2),rs.getObject(3, Integer.class),rs.getLong(4)}, commandId, roundId).stream().findFirst().orElse(null);
-        if (previous != null) {
-            if (!player.equals(previous[0]) || !Objects.equals(kind,previous[1]) || !Objects.equals(number,previous[2]) || !Objects.equals(amount,previous[3])) throw conflict("Идентификатор ставки уже использован");
-            return rouletteState(id, player);
-        }
-        if (db.queryForObject("SELECT count(*)::integer FROM game_roulette_bets WHERE id=?", Integer.class, commandId) > 0) throw conflict("Идентификатор ставки уже использован");
-        if (!round.phase().equals("OPEN") || !repository.dbNow().isBefore(round.deadline())) throw conflict("Приём ставок закрыт");
-        if (!List.of("NUMBER","RED","BLACK","EVEN","ODD").contains(kind) || (kind.equals("NUMBER") ? number == null || number < 0 || number > 36 : number != null)) throw conflict("Выберите ставку");
-        long[] limits = db.queryForObject("SELECT min_bet,max_bet FROM event_version_roulette_settings WHERE stage_id=?", (rs, row) -> new long[]{rs.getLong(1),rs.getLong(2)}, round.stageId());
-        if (amount < limits[0] || amount > limits[1]) throw conflict("Ставка вне разрешённых границ");
-        int count = db.queryForObject("SELECT count(*)::integer FROM game_roulette_bets WHERE round_id=? AND player_id=?", Integer.class, roundId, player);
-        if (count >= 100) throw conflict("Достигнут предел ставок на этот раунд");
-        long reserved = db.queryForObject("SELECT coalesce(sum(amount),0) FROM game_roulette_bets WHERE round_id=? AND player_id=?", Long.class, roundId, player);
-        long currentBalance = repository.balance(id, player);
-        if (amount > currentBalance - reserved) throw conflict("Недостаточно баллов");
-        // Bound even the sum of all possible payouts before accepting the stake.
-        java.math.BigDecimal possiblePayout = db.queryForObject("SELECT coalesce(sum(b.amount * m.multiplier),0) FROM game_roulette_bets b JOIN event_version_roulette_multipliers m ON m.stage_id=? AND m.kind=b.kind WHERE b.round_id=? AND b.player_id=?", java.math.BigDecimal.class, round.stageId(), roundId, player);
-        java.math.BigDecimal multiplier = db.queryForObject("SELECT multiplier FROM event_version_roulette_multipliers WHERE stage_id=? AND kind=?", java.math.BigDecimal.class, round.stageId(), kind);
-        if (possiblePayout.add(java.math.BigDecimal.valueOf(amount).multiply(multiplier)).add(java.math.BigDecimal.valueOf(currentBalance)).compareTo(java.math.BigDecimal.valueOf(Long.MAX_VALUE)) > 0) throw conflict("Возможная выплата превышает допустимый баланс");
-        int inserted = db.update("INSERT INTO game_roulette_bets(id,round_id,player_id,kind,number,amount) VALUES (?,?,?,?,?,?) ON CONFLICT (id) DO NOTHING", commandId,roundId,player,kind,number,amount);
-        if (inserted == 0) throw conflict("Идентификатор ставки уже использован");
-        return rouletteState(id, player);
-    }
-    private void settleRoulette(UUID session, Round round) {
-        var weights = db.queryForList("SELECT weight FROM event_version_roulette_sectors WHERE stage_id=? ORDER BY number", Integer.class, round.stageId());
-        long total = weights.stream().mapToLong(Integer::longValue).sum();
-        if (weights.size() != 37 || total <= 0) throw new IllegalStateException("Invalid roulette weights");
-        long draw = ROULETTE_RANDOM.nextLong(total); int winner = 0;
-        for (int n = 0; n < weights.size(); n++) { draw -= weights.get(n); if (draw < 0) { winner = n; break; } }
-        final int result = winner;
-        var multipliers = new java.util.HashMap<String,java.math.BigDecimal>();
-        db.query("SELECT kind,multiplier FROM event_version_roulette_multipliers WHERE stage_id=?", rs -> { multipliers.put(rs.getString(1),rs.getBigDecimal(2)); }, round.stageId());
-        var changes = new java.util.HashMap<UUID,Long>();
-        db.query("SELECT player_id,kind,number,amount FROM game_roulette_bets WHERE round_id=?", rs -> {
-            UUID player = rs.getObject(1, UUID.class); String kind = rs.getString(2); Integer number = rs.getObject(3, Integer.class); long amount = rs.getLong(4);
-            boolean wins = switch (kind) { case "NUMBER" -> Objects.equals(number,result); case "RED" -> RED_NUMBERS.contains(result); case "BLACK" -> result != 0 && !RED_NUMBERS.contains(result); case "EVEN" -> result != 0 && result % 2 == 0; case "ODD" -> result % 2 == 1; default -> false; };
-            changes.merge(player, wins ? java.math.BigDecimal.valueOf(amount).multiply(multipliers.get(kind)).setScale(0, java.math.RoundingMode.FLOOR).longValueExact() - amount : -amount, Math::addExact);
-        }, round.id());
-        changes.forEach((player, amount) -> repository.score(session, player, round.id(), "ROULETTE", amount));
-        new DynamicBalance(db).draw(session, round.id());
-        db.update("UPDATE game_rounds SET phase='RESULT', result=?, result_at=clock_timestamp() WHERE id=?", result, round.id());
-    }
+    public RouletteState rouletteBet(UUID id, String token, UUID round, UUID command, String kind, Integer number, long amount) { return rouletteMode.rouletteBet(id, token, round, command, kind, number, amount); }
 
-
-    private AuctionConfig auctionConfig(UUID stage) {
-        return db.queryForObject("SELECT minimum_step,extension_seconds,close_mode,step_type FROM event_version_auction_settings WHERE stage_id=?",
-            (rs, row) -> new AuctionConfig(rs.getInt(1), rs.getInt(2), rs.getString(3), rs.getString(4)), stage);
-    }
-
-    /** AUTO keeps the shared six-second countdown and reveals the stored roll by itself; HOST waits for spinCase. */
-    private void openCase(UUID session, UUID stage, int sequence) {
-        String launchMode = db.queryForObject("SELECT launch_mode FROM event_version_case_settings WHERE stage_id=?", String.class, stage);
-        Instant now = repository.dbNow();
-        Instant opens = now.plusSeconds(6);
-        UUID roundId = UUID.randomUUID();
-        if ("HOST".equals(launchMode)) {
-            db.update("INSERT INTO game_rounds(id,session_id,stage_id,sequence_no,phase,opened_at,deadline) VALUES (?,?,?,?,'AWAIT_RESULT',?,?)", roundId, session, stage, sequence, Timestamp.from(now), Timestamp.from(now));
-        } else {
-            db.update("INSERT INTO game_rounds(id,session_id,stage_id,sequence_no,phase,opened_at,deadline) VALUES (?,?,?,?,'PREPARING',?,?)", roundId, session, stage, sequence, Timestamp.from(opens), Timestamp.from(opens));
-        }
-        rankingSnapshots.snapshot(session, roundId);
-    }
-
-    /** Every active player gets an independent weighted roll, then the positive result goes through rank modifiers. */
-    private void settleCase(UUID session, Round round) {
-        record Sector(UUID id, String title, int weight, String kind, Long amount, Integer minPercent, Integer maxPercent) {}
-        var sectors = db.query("SELECT id,title,weight,kind,amount,min_percent,max_percent FROM event_version_case_sectors WHERE stage_id=? ORDER BY position",
-            (rs, row) -> new Sector(rs.getObject(1, UUID.class), rs.getString(2), rs.getInt(3), rs.getString(4), rs.getObject(5, Long.class), rs.getObject(6, Integer.class), rs.getObject(7, Integer.class)), round.stageId());
-        long total = sectors.stream().mapToLong(Sector::weight).sum();
-        if (sectors.isEmpty() || total <= 0) throw new IllegalStateException("Invalid case sector weights");
-        var weights = sectors.stream().map(Sector::weight).toList();
-        var dynamic = new DynamicBalance(db);
-        for (UUID player : repository.activePlayerIds(session)) {
-            Sector sector = sectors.get(CaseRules.pick(CASE_RANDOM.nextLong(total), weights));
-            Integer percent = null;
-            long base;
-            if ("PERCENT".equals(sector.kind())) {
-                percent = CaseRules.percent(sector.minPercent(), sector.maxPercent(), CASE_RANDOM.nextInt(sector.maxPercent() - sector.minPercent() + 1));
-                base = CaseRules.percentDelta(repository.balance(session, player), percent);
-            } else {
-                base = sector.amount();
-            }
-            long change = dynamic.reward(session, round.id(), player, base);
-            int inserted = db.update("INSERT INTO game_case_results(round_id,player_id,sector_id,percent,base_amount,amount) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING", round.id(), player, sector.id(), percent, base, change);
-            if (inserted == 1) repository.score(session, player, round.id(), "CASE", change);
-        }
-        dynamic.draw(session, round.id());
-        db.update("UPDATE game_rounds SET phase='RESULT', result_at=clock_timestamp() WHERE id=?", round.id());
-    }
-
-    public CaseState caseHost(UUID id, long owner) {
-        Session session = repository.hostSession(id, owner);
-        if (session.status().equals("RUNNING") && repository.needsSettlement(id)) settleLocked(id);
-        return inRead(() -> caseState(id, null));
-    }
-
-    public CaseState caseGuest(UUID id, String token) {
-        Session session = repository.session(id, false);
-        if (!session.status().equals("RUNNING")) throw conflict("Игра не идёт");
-        UUID player = repository.player(id, token);
-        if (repository.needsSettlement(id)) settleLocked(id);
-        return inRead(() -> caseState(id, player));
-    }
-
+    public CaseState caseHost(UUID id, long owner) { return caseMode.caseHost(id, owner); }
+    public CaseState caseGuest(UUID id, String token) { return caseMode.caseGuest(id, token); }
     @Transactional
-    public CaseState spinCase(UUID id, long owner, UUID expected) {
-        Session session = repository.hostLock(id, owner);
-        if (!session.status().equals("RUNNING")) throw conflict("Игра не идёт");
-        Round round = repository.current(id);
-        if (round == null || !repository.stageType(round).equals("CASE")) throw conflict("Сейчас не кейс");
-        if (!round.id().equals(expected)) throw conflict("Раунд изменился");
-        if (round.phase().equals("RESULT")) return caseState(id, null);
-        String launchMode = db.queryForObject("SELECT launch_mode FROM event_version_case_settings WHERE stage_id=?", String.class, round.stageId());
-        if (!"HOST".equals(launchMode)) throw conflict("Кейс запускается автоматически");
-        if (!round.phase().equals("AWAIT_RESULT")) throw conflict("Дождитесь запуска кейса");
-        settleCase(id, round);
-        return caseState(id, null);
-    }
-
-    private CaseState caseState(UUID session, UUID viewer) {
-        Round round = repository.current(session);
-        if (round == null || !repository.stageType(round).equals("CASE")) throw conflict("Сейчас не кейс");
-        String launchMode = db.queryForObject("SELECT launch_mode FROM event_version_case_settings WHERE stage_id=?", String.class, round.stageId());
-        String title = db.queryForObject("SELECT title FROM event_version_stages WHERE id=?", String.class, round.stageId());
-        var sectors = db.query("SELECT id,title,weight,kind,amount,min_percent,max_percent FROM event_version_case_sectors WHERE stage_id=? ORDER BY position",
-            (rs, row) -> new CaseSectorView(rs.getObject(1, UUID.class), rs.getString(2), rs.getInt(3), rs.getString(4), rs.getObject(5, Long.class), rs.getObject(6, Integer.class), rs.getObject(7, Integer.class)), round.stageId());
-        List<CaseResult> results = List.of();
-        CaseResult myResult = null;
-        if (round.phase().equals("RESULT")) {
-            String sql = """
-                SELECT r.player_id, p.name, r.sector_id, s.title, s.kind, s.amount, s.min_percent, s.max_percent, r.percent, r.base_amount, r.amount
-                FROM game_case_results r
-                JOIN session_players p ON p.id=r.player_id
-                JOIN event_version_case_sectors s ON s.id=r.sector_id
-                WHERE r.round_id=?
-                """ + (viewer == null ? "" : " AND r.player_id=?") + " ORDER BY p.seat";
-            Object[] args = viewer == null ? new Object[]{round.id()} : new Object[]{round.id(), viewer};
-            var rows = db.query(sql, (rs, row) -> {
-                UUID playerId = rs.getObject(1, UUID.class);
-                return new CaseResult(playerId, rs.getString(2), rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5), rs.getObject(6, Long.class), rs.getObject(7, Integer.class), rs.getObject(8, Integer.class), rs.getObject(9, Integer.class), rs.getLong(10), rs.getLong(11), repository.balance(session, playerId));
-            }, args);
-            if (viewer == null) results = rows;
-            else myResult = rows.stream().findFirst().orElse(null);
-        }
-        return new CaseState(round.id(), round.phase(), launchMode, title, sectors, results, myResult, round.opened(), repository.dbNow());
-    }
-
-    private void openAuction(UUID session, UUID stage, int sequence, UUID lot) {
-        Instant opens = repository.dbNow().plusSeconds(6);
-        int seconds = db.queryForObject("SELECT seconds FROM event_version_stages WHERE id=?", Integer.class, stage);
-        AuctionConfig config = auctionConfig(stage);
-        Timestamp deadline = "TIMED".equals(config.closeMode()) ? Timestamp.from(opens.plusSeconds(seconds)) : null;
-        UUID round = UUID.randomUUID();
-        db.update("INSERT INTO game_rounds(id,session_id,stage_id,sequence_no,phase,opened_at,deadline) VALUES (?,?,?,?,'PREPARING',?,?)", round, session, stage, sequence, Timestamp.from(opens), deadline);
-        db.update("INSERT INTO game_auction_rounds(round_id,stage_id,lot_id) VALUES (?,?,?)", round, stage, lot);
-    }
-
-    public AuctionState auctionHost(UUID session, long owner) {
-        Session opened = repository.hostSession(session, owner);
-        if (opened.status().equals("RUNNING") && repository.needsSettlement(session)) settleLocked(session);
-        return inRead(() -> auctionState(session, null));
-    }
-
-    public AuctionState auctionGuest(UUID session, String token) {
-        Session opened = repository.session(session, false);
-        if (!opened.status().equals("RUNNING")) throw conflict("Игра не идёт");
-        UUID playerId = repository.player(session, token);
-        if (repository.needsSettlement(session)) settleLocked(session);
-        return inRead(() -> auctionState(session, playerId));
-    }
-
+    public CaseState spinCase(UUID id, long owner, UUID round) { return caseMode.spinCase(id, owner, round); }
+    public AuctionState auctionHost(UUID id, long owner) { return auctionMode.auctionHost(id, owner); }
+    public AuctionState auctionGuest(UUID id, String token) { return auctionMode.auctionGuest(id, token); }
     @Transactional
-    public AuctionState auctionBid(UUID session, String token, UUID roundId, UUID commandId, long amount) {
-        repository.lockRunning(session);
-        UUID playerId = repository.player(session, token);
-        var existing = db.query("SELECT r.session_id,b.round_id,b.player_id,b.amount FROM game_auction_bids b JOIN game_rounds r ON r.id=b.round_id WHERE b.id=?", (rs, row) -> new Object[]{rs.getObject(1,UUID.class),rs.getObject(2,UUID.class),rs.getObject(3,UUID.class),rs.getLong(4)}, commandId).stream().findFirst();
-        if (existing.isPresent()) {
-            var old = existing.get();
-            if (!old[0].equals(session) || !old[1].equals(roundId) || !old[2].equals(playerId) || !old[3].equals(amount)) throw conflict("Идентификатор ставки уже использован");
-            return auctionState(session, playerId);
-        }
-        settleDue(session);
-        Round round = repository.current(session);
-        if (round == null || !round.id().equals(roundId) || !repository.stageType(round).equals("AUCTION") || !round.phase().equals("OPEN")) throw conflict("Торги закрыты");
-        AuctionConfig config = auctionConfig(round.stageId());
-        Instant now = repository.dbNow();
-        if ("TIMED".equals(config.closeMode()) && (round.deadline() == null || !now.isBefore(round.deadline()))) throw conflict("Торги закрыты");
-        AuctionState state = auctionState(session, playerId);
-        if (amount < state.minimumBid()) throw conflict("Ставка ниже минимальной следующей ставки");
-        if (amount > state.balance()) throw conflict("Недостаточно баллов для ставки");
-        db.update("INSERT INTO game_auction_bids(id,round_id,player_id,amount) VALUES (?,?,?,?)", commandId, roundId, playerId, amount);
-        Instant extended = AuctionRules.extendedDeadline(now, round.deadline(), config.extensionSeconds(), config.closeMode());
-        if (extended != null && !extended.equals(round.deadline())) db.update("UPDATE game_rounds SET deadline=? WHERE id=?", Timestamp.from(extended), roundId);
-        return auctionState(session, playerId);
-    }
-
+    public AuctionState auctionBid(UUID id, String token, UUID round, UUID command, long amount) { return auctionMode.auctionBid(id, token, round, command, amount); }
     @Transactional
-    public AuctionState auctionClose(UUID session, long owner, UUID expected) {
-        Session locked = repository.hostLock(session, owner);
-        if (!locked.status().equals("RUNNING")) throw conflict("Игра не идёт");
-        Round round = repository.current(session);
-        if (round == null || !round.id().equals(expected) || !repository.stageType(round).equals("AUCTION")) throw conflict("Раунд изменился");
-        if (round.phase().equals("RESULT")) return auctionState(session, null);
-        if (!round.phase().equals("OPEN")) throw conflict("Торги пока не открыты");
-        closeAuctionRound(session, round);
-        return auctionState(session, null);
-    }
-
-    private void closeAuctionRound(UUID session, Round round) {
-        // The highest accepted bid of an active participant always wins and sets the payment.
-        AuctionBid selected = topActiveBid(round.id());
-        if (selected != null) {
-            if (repository.balance(session, selected.playerId()) < selected.amount()) throw conflict("У победителя недостаточно баллов для оплаты лота");
-            repository.score(session, selected.playerId(), round.id(), "AUCTION", -selected.amount());
-            db.update("UPDATE game_auction_rounds SET winner_id=?,winning_bid=? WHERE round_id=?", selected.playerId(), selected.amount(), round.id());
-        }
-        db.update("UPDATE game_rounds SET phase='RESULT',result_at=clock_timestamp() WHERE id=?", round.id());
-    }
-
-    private AuctionBid topActiveBid(UUID roundId) {
-        return activeBids(roundId).stream().findFirst().orElse(null);
-    }
-
-    private List<AuctionBid> activeBids(UUID roundId) {
-        return db.query("""
-            SELECT b.id,b.player_id,p.name,b.amount,b.accepted_at FROM game_auction_bids b
-            JOIN session_players p ON p.id=b.player_id
-            WHERE b.round_id=? AND p.left_at IS NULL AND p.kicked_at IS NULL
-            ORDER BY b.amount DESC,b.accepted_at,b.id
-            """, (rs, row) -> new AuctionBid(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getLong(4), rs.getTimestamp(5).toInstant()), roundId);
-    }
-
-    private AuctionState auctionState(UUID session, UUID viewer) {
-        Round round = repository.current(session);
-        if (round == null || !repository.stageType(round).equals("AUCTION")) throw conflict("Сейчас не аукцион");
-        AuctionLot lot = db.queryForObject("""
-            SELECT l.id,l.title,l.description,l.reward,l.start_price,l.image_id
-            FROM game_auction_rounds ar JOIN event_version_auction_lots l ON l.stage_id=ar.stage_id AND l.id=ar.lot_id
-            WHERE ar.round_id=?
-            """, (rs, row) -> new AuctionLot(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5), rs.getObject(6, UUID.class)), round.id());
-        AuctionConfig config = auctionConfig(round.stageId());
-        List<AuctionBid> bids = activeBids(round.id());
-        AuctionBid top = bids.isEmpty() ? null : bids.getFirst();
-        int accepted = db.queryForObject("SELECT count(*)::integer FROM game_auction_bids WHERE round_id=?", Integer.class, round.id());
-        long minimum = AuctionRules.minimumBid(lot.startPrice(), top == null ? null : top.amount(), accepted, config.minimumStep(), config.stepType());
-        record Winner(UUID id, String name, Long bid) {}
-        var winner = db.query("SELECT ar.winner_id,w.name,ar.winning_bid FROM game_auction_rounds ar LEFT JOIN session_players w ON w.id=ar.winner_id WHERE ar.round_id=?",
-            (rs, row) -> new Winner(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, Long.class)), round.id()).stream().findFirst().orElse(new Winner(null, null, null));
-        Long myBid = null;
-        Long viewerBalance = null;
-        if (viewer != null) {
-            viewerBalance = repository.balance(session, viewer);
-            myBid = db.query("SELECT amount FROM game_auction_bids WHERE round_id=? AND player_id=? ORDER BY amount DESC LIMIT 1", (rs, row) -> rs.getLong(1), round.id(), viewer).stream().findFirst().orElse(null);
-        }
-        return new AuctionState(round.id(), round.phase(), lot, top == null ? null : top.amount(),
-            top == null ? null : top.playerId(), top == null ? null : top.playerName(), minimum,
-            round.opened(), round.deadline(), config.closeMode(), winner.id(), winner.name(), winner.bid(),
-            viewer, myBid, viewerBalance, viewer == null ? bids : List.of(), repository.dbNow());
-    }
+    public AuctionState auctionClose(UUID id, long owner, UUID round) { return auctionMode.auctionClose(id, owner, round); }
 
     /** Market bets reserve the whole balance until the outcome is known; an auction reserves only the leading bid. */
     private long reserved(UUID session, UUID player, Round round) {
         if (round == null || round.phase().equals("RESULT")) return 0;
         if (repository.stageType(round).equals("ROULETTE")) return db.queryForObject("SELECT coalesce(sum(amount),0) FROM game_roulette_bets WHERE round_id=? AND player_id=?", Long.class, round.id(), player);
         if (repository.stageType(round).equals("AUCTION")) {
-            AuctionBid top = topActiveBid(round.id());
+            AuctionBid top = auctionMode.topActiveBid(round.id());
             return top != null && top.playerId().equals(player) ? top.amount() : 0;
         }
         return db.queryForObject("SELECT coalesce(sum(amount),0) FROM game_market_bets WHERE round_id=? AND player_id=?", Long.class, round.id(), player);
     }
-    private void openBoard(UUID session, UUID stage, int sequence) {
-        Instant now = repository.dbNow();
-        db.update("INSERT INTO game_rounds(id,session_id,stage_id,sequence_no,phase,opened_at,deadline) VALUES (?, ?, ?, ?, 'BOARD', ?, ?)", UUID.randomUUID(), session, stage, sequence, Timestamp.from(now), Timestamp.from(now));
-    }
     @Transactional
-    public View selectJeopardy(UUID id, long owner, UUID expected, UUID question) {
-        Session session = repository.hostLock(id, owner);
-        if (!session.status().equals("RUNNING")) throw conflict("Игра не идёт");
-        Round round = repository.current(id);
-        if (round == null || !round.id().equals(expected) || !repository.stageType(round).equals("JEOPARDY")) throw conflict("Поле изменилось");
-        if (!"HOST".equals(repository.selectionMode(round))) throw conflict("Вопрос выбирают игроки");
-        return chooseJeopardy(id, round, question, null);
-    }
-
-
-    private View chooseJeopardy(UUID id, Round round, UUID question, UUID selector) {
-        if (Objects.equals(round.questionId(), question)) return viewReader.view(id, null);
-        if (!round.phase().equals("BOARD")) throw conflict("Вопрос уже выбран");
-        int found = db.queryForObject("SELECT count(*)::integer FROM event_version_jeopardy_questions q WHERE q.stage_id=? AND q.question_id=? AND NOT EXISTS (SELECT 1 FROM game_rounds r WHERE r.session_id=? AND r.question_id=q.question_id)", Integer.class, round.stageId(), question, id);
-        if (found == 0) throw conflict("Вопрос недоступен");
-        int seconds = db.queryForObject("SELECT seconds FROM event_version_stages WHERE id=?", Integer.class, round.stageId());
-        Instant opens = repository.dbNow().plusSeconds(6);
-        db.update("UPDATE game_rounds SET question_id=?, phase='PREPARING', opened_at=?, deadline=? WHERE id=?", question, Timestamp.from(opens), Timestamp.from(opens.plusSeconds(seconds)), round.id());
-        if (selector != null) db.update("INSERT INTO game_jeopardy_selectors(round_id,player_id) VALUES (?,?)", round.id(), selector);
-        rankingSnapshots.snapshot(id, round.id());
-        return viewReader.view(id, null);
-    }
+    public View selectJeopardy(UUID id, long owner, UUID round, UUID question) { return jeopardyMode.selectJeopardy(id, owner, round, question); }
     @Transactional
-    public View selectJeopardyPlayer(UUID id, String token, UUID expected, UUID question) {
-        repository.lockRunning(id);
-        UUID voter = repository.player(id, token);
-        Round round = repository.current(id);
-        if (round == null || !round.id().equals(expected) || !repository.stageType(round).equals("JEOPARDY")) throw conflict("Поле изменилось");
-        if (!"BOARD".equals(round.phase())) {
-            boolean accepted = Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS (SELECT 1 FROM game_jeopardy_votes WHERE round_id=? AND player_id=? AND question_id=?) OR EXISTS (SELECT 1 FROM game_jeopardy_selectors WHERE round_id=? AND player_id=? AND ?=?)", Boolean.class, round.id(), voter, question, round.id(), voter, question, round.questionId()));
-            if (accepted) return viewReader.view(id, voter);
-            throw conflict("Поле изменилось");
-        }
-        String mode = repository.selectionMode(round);
-        if ("ROUND_ROBIN".equals(mode)) {
-            if (!voter.equals(repository.nextSelector(id, round))) throw conflict("Сейчас выбирает другой игрок");
-            chooseJeopardy(id, round, question, voter);
-        } else if ("VOTE".equals(mode)) {
-            int valid = db.queryForObject("SELECT count(*)::integer FROM event_version_jeopardy_questions q WHERE q.stage_id=? AND q.question_id=? AND NOT EXISTS (SELECT 1 FROM game_rounds r WHERE r.session_id=? AND r.question_id=q.question_id)", Integer.class, round.stageId(), question, id);
-            if (valid == 0) throw conflict("Вопрос недоступен");
-            db.update("INSERT INTO game_jeopardy_votes(round_id,player_id,question_id) VALUES (?,?,?) ON CONFLICT (round_id,player_id) DO NOTHING", round.id(), voter, question);
-            UUID recorded = db.queryForObject("SELECT question_id FROM game_jeopardy_votes WHERE round_id=? AND player_id=?", UUID.class, round.id(), voter);
-            if (!question.equals(recorded)) throw conflict("Ваш голос уже принят");
-            String closeMode = db.queryForObject("SELECT vote_close_mode FROM event_version_jeopardy_settings WHERE stage_id=?", String.class, round.stageId());
-            int remaining = db.queryForObject("SELECT count(*)::integer FROM session_players p WHERE p.session_id=? AND p.left_at IS NULL AND p.kicked_at IS NULL AND NOT EXISTS (SELECT 1 FROM game_jeopardy_votes v WHERE v.round_id=? AND v.player_id=p.id)", Integer.class, id, round.id());
-            if ("ALL".equals(closeMode) && remaining == 0) finishJeopardyVote(id, round);
-        } else throw conflict("Вопрос выбирает ведущий");
-        return viewReader.view(id, voter);
-    }
+    public View selectJeopardyPlayer(UUID id, String token, UUID round, UUID question) { return jeopardyMode.selectJeopardyPlayer(id, token, round, question); }
     @Transactional
-    public View closeJeopardyVote(UUID id, long owner, UUID expected) {
-        if (!"RUNNING".equals(repository.hostLock(id, owner).status())) throw conflict("Игра не идёт");
-        Round round = repository.current(id);
-        if (round == null || !round.id().equals(expected) || !"BOARD".equals(round.phase()) || !"VOTE".equals(repository.selectionMode(round))) throw conflict("Голосование уже завершено");
-        finishJeopardyVote(id, round);
-        return viewReader.view(id, null);
-    }
-    private void finishJeopardyVote(UUID id, Round round) {
-        // The random winner is selected once while holding the room lock.
-        UUID winner = db.query("SELECT v.question_id FROM game_jeopardy_votes v JOIN session_players p ON p.id=v.player_id WHERE v.round_id=? AND p.left_at IS NULL AND p.kicked_at IS NULL GROUP BY v.question_id ORDER BY count(*) DESC, random() LIMIT 1", (rs, row) -> rs.getObject(1, UUID.class), round.id()).stream().findFirst().orElseThrow(() -> conflict("Нет голосов для выбора вопроса"));
-        chooseJeopardy(id, round, winner, null);
-    }
+    public View closeJeopardyVote(UUID id, long owner, UUID round) { return jeopardyMode.closeJeopardyVote(id, owner, round); }
     @Transactional
-    public JeopardyBuzzer.Receipt readyJeopardy(UUID id, String token, UUID round) { return new JeopardyBuzzer(db).press(id, token, round); }
+    public JeopardyBuzzer.Receipt readyJeopardy(UUID id, String token, UUID round) { return jeopardyMode.readyJeopardy(id, token, round); }
     @Transactional
-    public View judgeJeopardy(UUID id, long owner, UUID expected, boolean correct) { return judgeJeopardy(id, owner, expected, correct, null, false); }
-
+    public View judgeJeopardy(UUID id, long owner, UUID round, boolean correct) { return jeopardyMode.judgeJeopardy(id, owner, round, correct); }
     @Transactional
-    public View judgeJeopardy(UUID id, long owner, UUID expected, boolean correct, UUID expectedPlayer, boolean checkPlayer) {
-        Session session = repository.hostLock(id, owner);
-        if (!session.status().equals("RUNNING")) throw conflict("Игра не идёт");
-        Round round = repository.current(id);
-        if (round == null || !round.id().equals(expected) || !repository.stageType(round).equals("JEOPARDY")) throw conflict("Раунд изменился");
-        if (round.phase().equals("RESULT")) { if (!Objects.equals(round.result(), correct ? 1 : 0)) throw conflict("Оценка уже сохранена"); return viewReader.view(id, null); }
-        if (!round.phase().equals("OPEN") && !round.phase().equals("AWAIT_RESULT")) throw conflict("Оценка пока недоступна");
-        UUID respondent = currentRespondent(round.id());
-        if (checkPlayer && respondent != null && repository.questionAnswerMode(round).equals("CHOICE")) throw conflict("Игрок выбирает вариант ответа самостоятельно");
-        if (checkPlayer && !Objects.equals(respondent, expectedPlayer)) throw conflict("Очередь ответа изменилась. Обновите оценку");
-        if (respondent == null && (correct || !round.phase().equals("AWAIT_RESULT"))) throw conflict("Игроки ещё не нажали «Готов»");
-        if (respondent != null) db.update("INSERT INTO game_jeopardy_answers(round_id, player_id, correct) VALUES (?,?,?)", round.id(), respondent, correct);
-        return finishJeopardy(id, round, respondent, correct);
-    }
-
+    public View judgeJeopardy(UUID id, long owner, UUID round, boolean correct, UUID player, boolean checkPlayer) { return jeopardyMode.judgeJeopardy(id, owner, round, correct, player, checkPlayer); }
     @Transactional
-    public View answerJeopardy(UUID id, String token, UUID expected, int option) { return answerJeopardy(id, token, expected, List.of(option)); }
-
+    public View answerJeopardy(UUID id, String token, UUID round, int option) { return jeopardyMode.answerJeopardy(id, token, round, option); }
     @Transactional
-    public View answerJeopardy(UUID id, String token, UUID expected, List<Integer> options) {
-        repository.lockRunning(id);
-        UUID player = repository.player(id, token);
-        Round round = repository.current(id);
-        if (round == null || !round.id().equals(expected) || !repository.stageType(round).equals("JEOPARDY")) throw conflict("Раунд изменился");
-        if (repository.questionAnswerMode(round).equals("MANUAL")) throw conflict("Ответ оценивает ведущий");
-        List<Integer> selected = normalizeSelection(options);
-        var prior = db.query("SELECT coalesce(option_positions, ARRAY[option_position]) FROM game_jeopardy_answers WHERE round_id=? AND player_id=? AND option_position IS NOT NULL", (rs, row) -> java.util.Arrays.asList((Integer[])rs.getArray(1).getArray()), round.id(), player).stream().findFirst().orElse(null);
-        if (prior != null) { if (!prior.equals(selected)) throw conflict("Ответ уже принят"); return viewReader.view(id, player); }
-        if (!"CHOICE".equals(repository.questionAnswerMode(round)) || !(round.phase().equals("OPEN") || round.phase().equals("AWAIT_RESULT"))) throw conflict("Ответ сейчас недоступен");
-        if (!player.equals(currentRespondent(round.id()))) throw conflict("Право ответа принадлежит другому игроку");
-        boolean correct = checkSelection(round.questionId(), selected);
-        db.update("INSERT INTO game_jeopardy_answers(round_id,player_id,option_position,option_positions,correct) VALUES (?,?,?,?,?)", round.id(), player, selected.getFirst(), selected.toArray(Integer[]::new), correct);
-        finishJeopardy(id, round, player, correct);
-        return viewReader.view(id, player);
-    }
-
-    private View finishJeopardy(UUID id, Round round, UUID respondent, boolean correct) {
-        // An unset penalty preserves the historical rule: deduct the question value.
-        int[] values = db.queryForObject("SELECT q.points, coalesce(s.wrong_penalty, q.points), coalesce(s.manual_bonus_percent,100) FROM event_version_jeopardy_questions q LEFT JOIN event_version_jeopardy_settings s ON s.stage_id=q.stage_id WHERE q.question_id=?", (rs, row) -> new int[] {rs.getInt(1), rs.getInt(2), rs.getInt(3)}, round.questionId());
-        if (respondent != null) repository.score(id, respondent, round.id(), "JEOPARDY", new DynamicBalance(db).reward(id, round.id(), respondent, correct ? (long) values[0] * values[2] / 100 : -values[1]));
-        // A wrong answer passes control to the next registered player.
-        if (!correct && currentRespondent(round.id()) != null) return viewReader.view(id, null);
-        new DynamicBalance(db).draw(id, round.id());
-        db.update("UPDATE game_rounds SET phase='RESULT', result=?, result_at=clock_timestamp() WHERE id=?", correct ? 1 : 0, round.id());
-        return viewReader.view(id, null);
-    }
-
-    private UUID currentRespondent(UUID round) {
-        return db.query("SELECT b.player_id FROM game_jeopardy_presses b JOIN session_players p ON p.id=b.player_id WHERE b.round_id=? AND p.left_at IS NULL AND p.kicked_at IS NULL AND NOT EXISTS (SELECT 1 FROM game_jeopardy_answers a WHERE a.round_id=b.round_id AND a.player_id=b.player_id) ORDER BY b.position LIMIT 1", (rs, row) -> rs.getObject(1, UUID.class), round).stream().findFirst().orElse(null);
-    }
-    public JeopardyState jeopardyDisplay(UUID id, long owner) {
-        Session session = repository.hostSession(id, owner);
-        if (session.status().equals("RUNNING") && repository.needsSettlement(id)) settleLocked(id);
-        return inRead(() -> jeopardyViewReader.read(id, false, null));
-    }
-
-    public JeopardyState jeopardyHost(UUID id, long owner) {
-        Session session = repository.hostSession(id, owner);
-        if (session.status().equals("RUNNING") && repository.needsSettlement(id)) settleLocked(id);
-        return inRead(() -> jeopardyViewReader.read(id, true, null));
-    }
-    public JeopardyState jeopardyGuest(UUID id, String token) {
-        Session session = repository.session(id, false);
-        UUID player = repository.player(id, token);
-        if (session.status().equals("CLOSED") || session.status().equals("EXPIRED")) throw conflict("Игра закрыта");
-        if (session.status().equals("RUNNING") && repository.needsSettlement(id)) settleLocked(id);
-        return inRead(() -> jeopardyViewReader.read(id, false, player));
-    }
-    private static LobbyException conflict(String message) { return new LobbyException(HttpStatus.CONFLICT, message); }
+    public View answerJeopardy(UUID id, String token, UUID round, List<Integer> options) { return jeopardyMode.answerJeopardy(id, token, round, options); }
+    public JeopardyState jeopardyDisplay(UUID id, long owner) { return jeopardyMode.jeopardyDisplay(id, owner); }
+    public JeopardyState jeopardyHost(UUID id, long owner) { return jeopardyMode.jeopardyHost(id, owner); }
+    public JeopardyState jeopardyGuest(UUID id, String token) { return jeopardyMode.jeopardyGuest(id, token); }
+    public static LobbyException conflict(String message) { return new LobbyException(HttpStatus.CONFLICT, message); }
 }

@@ -5,7 +5,7 @@ import com.cards.modules.games.persistence.PlayRepository;
 import com.cards.modules.games.cache.PublishedQuestionCache;
 
 import com.cards.modules.games.persistence.PlayRepository.*;
-import com.cards.modules.games.engine.PlayService.*;
+import com.cards.modules.games.model.play.*;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -13,7 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 /** Builds role-aware game views from the current transaction's database snapshot. */
-final class PlayViewReader {
+public final class PlayViewReader {
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private final PlayRepository repository;
@@ -27,7 +27,7 @@ final class PlayViewReader {
 
     void setQuestionCache(PublishedQuestionCache cache) { this.questionCache = cache; }
 
-    View view(UUID sessionId, UUID player) {
+    public View view(UUID sessionId, UUID player) {
         Session session = repository.session(sessionId, false);
         Round round = repository.current(sessionId);
         List<PlayerScore> scores = db.query("""

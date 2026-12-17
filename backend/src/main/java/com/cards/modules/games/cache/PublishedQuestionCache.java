@@ -1,6 +1,6 @@
 package com.cards.modules.games.cache;
 
-import com.cards.modules.games.engine.PlayService;
+import com.cards.modules.games.model.play.Option;
 
 import java.time.Duration;
 import java.util.List;
@@ -16,7 +16,7 @@ import tools.jackson.databind.ObjectMapper;
 /** Cache only immutable published question content, never answers or player state. */
 @Component
 public class PublishedQuestionCache {
-    public record Question(String blocks, List<PlayService.Option> options, String answerRule) {}
+    public record Question(String blocks, List<Option> options, String answerRule) {}
     private final RedissonClient redis;
     private final ObjectMapper json;
 

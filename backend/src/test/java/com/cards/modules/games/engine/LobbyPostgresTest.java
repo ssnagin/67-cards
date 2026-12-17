@@ -1,5 +1,7 @@
 package com.cards.modules.games.engine;
 
+import com.cards.modules.games.model.play.*;
+
 import com.cards.modules.games.scheduling.PlayDeadlineScheduler;
 
 import com.cards.modules.games.model.LobbyModels;
@@ -914,11 +916,11 @@ class LobbyPostgresTest {
         var stage = new GameModels.Stage(UUID.randomUUID(), "QUIZ", "Астрономия", "astronomy");
         games.save(event, owner, new GameModels.SaveRequest("Игра", 0L, List.of(stage), 0, new GameModels.TransitionSettings(true, 23)));
         var lobby = lobbies.open(event, owner);
-        assertThat(play.autoAdvance(lobby.id(), owner, null, false)).isEqualTo(new PlayService.AutoAdvance(23, 23));
-        assertThat(play.autoAdvance(lobby.id(), owner, null, true)).isEqualTo(new PlayService.AutoAdvance(null, 23));
-        assertThat(play.autoAdvance(lobby.id(), owner, null, 31, true)).isEqualTo(new PlayService.AutoAdvance(null, 31));
+        assertThat(play.autoAdvance(lobby.id(), owner, null, false)).isEqualTo(new AutoAdvance(23, 23));
+        assertThat(play.autoAdvance(lobby.id(), owner, null, true)).isEqualTo(new AutoAdvance(null, 23));
+        assertThat(play.autoAdvance(lobby.id(), owner, null, 31, true)).isEqualTo(new AutoAdvance(null, 31));
         assertThat(lobbies.open(event, owner).id()).isEqualTo(lobby.id());
-        assertThat(play.autoAdvance(lobby.id(), owner, null, false)).isEqualTo(new PlayService.AutoAdvance(null, 31));
+        assertThat(play.autoAdvance(lobby.id(), owner, null, false)).isEqualTo(new AutoAdvance(null, 31));
         assertThat(games.get(event, owner).transition()).isEqualTo(new GameModels.TransitionSettings(true, 23));
     }
 
@@ -1023,7 +1025,7 @@ class LobbyPostgresTest {
         assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.answer(lobby.id(), a.token(), start.roundId(), 0));
         var revealed = play.answer(lobby.id(), b.token(), start.roundId(), 0);
         assertThat(revealed.scores()).filteredOn(score -> score.id().equals(a.playerId())).singleElement().satisfies(score -> assertThat(score.change()).isEqualTo(100));
-        assertThat(revealed.image()).isEqualTo(new PlayService.ImageRef("decks/0123456789abcdef01234567", answerImage));
+        assertThat(revealed.image()).isEqualTo(new ImageRef("decks/0123456789abcdef01234567", answerImage));
         assertThat(revealed.correctOption()).isEqualTo(1);
         assertThat(revealed.phase()).isEqualTo("RESULT");
         assertThat(play.answer(lobby.id(), a.token(), start.roundId(), 1).phase()).isEqualTo("RESULT");
@@ -1098,8 +1100,8 @@ class LobbyPostgresTest {
         var round = play.start(lobby.id(), owner);
         assertThat(round.image()).isNull();
         makeRoundReady(lobby.id(), round.roundId());
-        assertThat(play.guestView(lobby.id(), a.token()).image()).isEqualTo(new PlayService.ImageRef("events/" + event, imageId));
-        assertThat(play.hostView(lobby.id(), owner).marketStats()).isEqualTo(new PlayService.MarketStats(0, 0, 0, 0, true));
+        assertThat(play.guestView(lobby.id(), a.token()).image()).isEqualTo(new ImageRef("events/" + event, imageId));
+        assertThat(play.hostView(lobby.id(), owner).marketStats()).isEqualTo(new MarketStats(0, 0, 0, 0, true));
         assertThat(play.bet(lobby.id(), a.token(), round.roundId(), 0, 40, 0).availableBalance()).isEqualTo(60L);
         // A host correction cannot invalidate a previously accepted market reservation.
         assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.adjust(lobby.id(), owner, UUID.randomUUID(), a.playerId(), -61, "Коррекция"));
@@ -1110,13 +1112,13 @@ class LobbyPostgresTest {
         play.bet(lobby.id(), a.token(), round.roundId(), 0, 50, 3);
         play.bet(lobby.id(), a.token(), round.roundId(), 0, 40, 4);
         play.bet(lobby.id(), b.token(), round.roundId(), 1, 60, 0);
-        assertThat(play.hostView(lobby.id(), owner).marketStats()).isEqualTo(new PlayService.MarketStats(1, 1, 40, 60, true));
-        assertThat(play.guestView(lobby.id(), a.token()).marketStats()).isEqualTo(new PlayService.MarketStats(1, 1, 40, 60, true));
+        assertThat(play.hostView(lobby.id(), owner).marketStats()).isEqualTo(new MarketStats(1, 1, 40, 60, true));
+        assertThat(play.guestView(lobby.id(), a.token()).marketStats()).isEqualTo(new MarketStats(1, 1, 40, 60, true));
         play.bet(lobby.id(), b.token(), round.roundId(), 0, 10, 0);
-        assertThat(play.hostView(lobby.id(), owner).marketStats()).isEqualTo(new PlayService.MarketStats(2, 1, 50, 60, true));
+        assertThat(play.hostView(lobby.id(), owner).marketStats()).isEqualTo(new MarketStats(2, 1, 50, 60, true));
         play.bet(lobby.id(), b.token(), round.roundId(), 0, 0, 1);
         db.update("UPDATE event_version_market_settings SET show_pool=false");
-        assertThat(play.hostView(lobby.id(), owner).marketStats()).isEqualTo(new PlayService.MarketStats(1, 1, 40, 60, false));
+        assertThat(play.hostView(lobby.id(), owner).marketStats()).isEqualTo(new MarketStats(1, 1, 40, 60, false));
         assertThat(play.hostView(lobby.id(), owner).pool()).isEqualTo(100L);
         assertThat(play.guestView(lobby.id(), a.token()).marketStats()).isNull();
         assertThat(play.guestView(lobby.id(), a.token()).pool()).isNull();
@@ -1158,7 +1160,7 @@ class LobbyPostgresTest {
         var started = play.start(lobby.id(), owner);
         assertThat(started.type()).isEqualTo("AUCTION");
         assertThat(started.phase()).isEqualTo("PREPARING");
-        assertThat(play.guestView(lobby.id(), a.token()).image()).isEqualTo(new PlayService.ImageRef("events/" + event, imageId));
+        assertThat(play.guestView(lobby.id(), a.token()).image()).isEqualTo(new ImageRef("events/" + event, imageId));
         var ready = play.auctionHost(lobby.id(), owner);
         db.update("UPDATE game_rounds SET deadline=clock_timestamp()+(deadline-opened_at), opened_at=clock_timestamp()-interval '1 millisecond' WHERE id=?", started.roundId());
         ready = play.auctionHost(lobby.id(), owner);

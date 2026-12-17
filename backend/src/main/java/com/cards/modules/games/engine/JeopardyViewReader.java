@@ -3,7 +3,7 @@ package com.cards.modules.games.engine;
 import com.cards.modules.games.persistence.PlayRepository;
 
 import com.cards.modules.games.persistence.PlayRepository.Round;
-import com.cards.modules.games.engine.PlayService.*;
+import com.cards.modules.games.model.play.*;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -11,7 +11,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 /** Builds the Jeopardy board with answer visibility determined by the viewer's role. */
-final class JeopardyViewReader {
+public final class JeopardyViewReader {
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private final PlayRepository repository;
@@ -20,7 +20,7 @@ final class JeopardyViewReader {
     }
     private static LobbyException conflict(String message) { return new LobbyException(HttpStatus.CONFLICT, message); }
 
-    JeopardyState read(UUID id, boolean host, UUID player) {
+    public JeopardyState read(UUID id, boolean host, UUID player) {
         Round round = repository.current(id);
         if (round == null || !repository.stageType(round).equals("JEOPARDY")) throw conflict("Сейчас не «Своя игра»");
         var grouped = new java.util.LinkedHashMap<UUID, BoardCategory>();

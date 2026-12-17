@@ -1,5 +1,7 @@
 package com.cards.modules.games.engine;
 
+import com.cards.modules.games.model.play.*;
+
 import com.cards.modules.games.cache.PublishedQuestionCache;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,7 +27,7 @@ class PublishedQuestionCacheTest {
         UUID id = UUID.randomUUID();
         when(redis.<String>getBucket("cards:published-question:v1:" + id, StringCodec.INSTANCE)).thenReturn(bucket);
         JsonMapper json = new JsonMapper();
-        var expected = new PublishedQuestionCache.Question("[]", List.of(new PlayService.Option(0, "Ответ")), "SINGLE");
+        var expected = new PublishedQuestionCache.Question("[]", List.of(new Option(0, "Ответ")), "SINGLE");
         var cache = new PublishedQuestionCache(redis, json);
         AtomicInteger loads = new AtomicInteger();
         java.util.function.Supplier<PublishedQuestionCache.Question> load = () -> { loads.incrementAndGet(); return expected; };
