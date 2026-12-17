@@ -6,6 +6,7 @@ import AuctionPanel from '~/components/lobby/AuctionPanel.vue'
 import RoulettePanel from '~/components/lobby/RoulettePanel.vue'
 import CasePanel from '~/components/lobby/CasePanel.vue'
 import AnimatedBalance from '~/components/lobby/AnimatedBalance.vue'
+import MarketScale from '~/components/lobby/MarketScale.vue'
 import AppIcon from '~/components/base/AppIcon.vue'
 import StatusBadge from '~/components/ui/StatusBadge.vue'
 import { useApi } from '~/composables/api/useApi'
@@ -183,6 +184,7 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve', opt
           <StatusBadge tone="sage">Раунд завершён</StatusBadge>
         </div>
         <h2 class="heading-display mt-3 text-xl">{{ game.type === 'QUIZ' ? 'Ответ раскрыт' : 'Исход определён' }}</h2>
+        <MarketScale v-if="game.type === 'MARKET' && game.marketStats" class="mt-3" :stats="game.marketStats" :options="game.options" />
         <p class="mt-3 break-words rounded-control border-2 border-sage-400 bg-sage-50 px-4 py-3 font-semibold text-sage-900">✓ Правильный {{ game.type === 'QUIZ' ? 'ответ' : 'исход' }} — {{ game.options.filter(option => game.correctOptions?.includes(option.position) || option.position === game.correctOption).map(option => option.text).join(', ') }}</p>
         <p v-if="!host && game.type === 'QUIZ'" class="mt-3 font-semibold">{{ game.chosenOption === null ? 'Вы не ответили' : (game.answerRule === 'ALL' ? JSON.stringify(game.chosenOptions?.slice().sort()) === JSON.stringify(game.correctOptions?.slice().sort()) : game.correctOptions?.includes(game.chosenOption)) ? '✓ Вы ответили верно' : '✕ Вы ответили неверно' }}</p>
         <MediaImage v-if="game.image" class="mt-3" :path="host ? `/api/sessions/${sessionId}/game/images/${game.image.id}` : `/api/lobby/${sessionId}/game/images/${game.image.id}`" :player-token="host ? undefined : token" :alt="game.type === 'QUIZ' ? 'Изображение ответа' : 'Изображение события'" />
@@ -207,9 +209,9 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve', opt
         <p v-else class="mt-3 text-sm font-semibold text-muted" role="status">Раунд завершён.</p>
 
         <div v-if="game.type === 'MARKET'" class="mt-3 flex flex-wrap gap-2 text-sm">
-          <span v-if="game.pool !== null" class="badge badge-orange">Банк: {{ game.pool }} баллов</span>
           <span v-if="!host && game.availableBalance !== null" class="badge badge-sage">Доступно: {{ game.availableBalance }} баллов</span>
         </div>
+        <MarketScale v-if="game.type === 'MARKET' && game.marketStats" class="mt-3" :stats="game.marketStats" :options="game.options" />
 
         <ul class="mt-4 space-y-2">
           <li v-for="option in game.options" :key="option.position" class="rounded-control border-2 p-3" :class="game.type === 'QUIZ' && game.phase === 'RESULT' && (game.correctOptions?.includes(option.position) || game.correctOption === option.position) ? 'border-sage-400 bg-sage-50' : 'border-divider bg-raised'">

@@ -983,6 +983,7 @@ class LobbyPostgresTest {
         assertThat(round.image()).isNull();
         makeRoundReady(lobby.id(), round.roundId());
         assertThat(play.guestView(lobby.id(), a.token()).image()).isEqualTo(new PlayService.ImageRef("events/" + event, imageId));
+        assertThat(play.hostView(lobby.id(), owner).marketStats()).isEqualTo(new PlayService.MarketStats(0, 0, 0, 0, true));
         assertThat(play.bet(lobby.id(), a.token(), round.roundId(), 0, 40, 0).availableBalance()).isEqualTo(60L);
         // A host correction cannot invalidate a previously accepted market reservation.
         assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.adjust(lobby.id(), owner, UUID.randomUUID(), a.playerId(), -61, "Коррекция"));
@@ -993,6 +994,17 @@ class LobbyPostgresTest {
         play.bet(lobby.id(), a.token(), round.roundId(), 0, 50, 3);
         play.bet(lobby.id(), a.token(), round.roundId(), 0, 40, 4);
         play.bet(lobby.id(), b.token(), round.roundId(), 1, 60, 0);
+        assertThat(play.hostView(lobby.id(), owner).marketStats()).isEqualTo(new PlayService.MarketStats(1, 1, 40, 60, true));
+        assertThat(play.guestView(lobby.id(), a.token()).marketStats()).isEqualTo(new PlayService.MarketStats(1, 1, 40, 60, true));
+        play.bet(lobby.id(), b.token(), round.roundId(), 0, 10, 0);
+        assertThat(play.hostView(lobby.id(), owner).marketStats()).isEqualTo(new PlayService.MarketStats(2, 1, 50, 60, true));
+        play.bet(lobby.id(), b.token(), round.roundId(), 0, 0, 1);
+        db.update("UPDATE event_version_market_settings SET show_pool=false");
+        assertThat(play.hostView(lobby.id(), owner).marketStats()).isEqualTo(new PlayService.MarketStats(1, 1, 40, 60, false));
+        assertThat(play.hostView(lobby.id(), owner).pool()).isEqualTo(100L);
+        assertThat(play.guestView(lobby.id(), a.token()).marketStats()).isNull();
+        assertThat(play.guestView(lobby.id(), a.token()).pool()).isNull();
+        db.update("UPDATE event_version_market_settings SET show_pool=true");
         assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.bet(lobby.id(), a.token(), round.roundId(), 1, 61, 0));
         assertThat(play.closeRound(lobby.id(), owner, round.roundId()).phase()).isEqualTo("AWAIT_RESULT");
         assertThat(play.bet(lobby.id(), a.token(), round.roundId(), 0, 40, 0).phase()).isEqualTo("AWAIT_RESULT");

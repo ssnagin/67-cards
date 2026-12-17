@@ -6,6 +6,7 @@ import CaseBox from '~/components/lobby/CaseBox.vue'
 import BrandLogo from '~/components/brand/BrandLogo.vue'
 import StatusBadge from '~/components/ui/StatusBadge.vue'
 import InviteQr from '~/components/lobby/InviteQr.vue'
+import MarketScale from '~/components/lobby/MarketScale.vue'
 import { useInviteUrl } from '~/composables/lobby/useInviteUrl'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type HostLobbySession, type GameView, type JeopardyView, type AuctionView, type RouletteView, type CaseView } from '~/utils/apiEndpoints'
@@ -186,7 +187,7 @@ onBeforeUnmount(() => { stopped = true; clearTimeout(timer); clearTimeout(roulet
             <BlocksView v-if="Array.isArray(game.question)" :blocks="game.question as ContentBlock[]" emphasis class="presentation-question break-words" />
             <h2 v-else-if="typeof game.question === 'string'" class="heading-display break-words text-4xl md:text-6xl">{{ game.question }}</h2>
             <MediaImage v-if="game.image && (game.type === 'MARKET' || game.phase === 'RESULT')" class="mx-auto" :path="`/api/sessions/${session.id}/game/images/${game.image.id}`" alt="Изображение события или ответа" />
-            <p v-if="game.type === 'MARKET' && game.pool !== null" class="mt-4 inline-flex rounded-full border-2 border-divider bg-raised px-4 py-1.5 text-2xl font-semibold text-navy-700">Банк: {{ game.pool }} баллов</p>
+            <MarketScale v-if="game.type === 'MARKET' && game.marketStats?.visibleToPlayers" class="mt-6 text-left" :stats="game.marketStats" :options="game.options" display />
             <ul v-if="game.options.length" class="mt-8 grid gap-3 md:grid-cols-2">
               <li v-for="option in game.options" :key="option.position" class="flex items-center justify-between gap-3 break-words rounded-control border-2 p-6 text-left text-3xl md:text-4xl" :class="game.phase === 'RESULT' && (game.correctOptions?.includes(option.position) || game.correctOption === option.position) ? 'border-sage-500 bg-sage-50 text-sage-900' : 'border-divider bg-raised'">
                 <span class="min-w-0 break-words">{{ option.text }}</span>
