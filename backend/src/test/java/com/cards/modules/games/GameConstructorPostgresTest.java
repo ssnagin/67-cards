@@ -168,7 +168,7 @@ class GameConstructorPostgresTest {
     void marketAndSettingsPersistAndAreCopiedIntoAnImmutableVersion() throws Exception {
         UUID id = UUID.randomUUID();
         UUID imageId = UUID.randomUUID();
-        var market = new GameModels.MarketSettings("Утонет ли Губка Боб?", "Да", "Нет", 60, 10, 500, true, true, "RETURN", 0, "PENALTY", 50, imageId);
+        var market = new GameModels.MarketSettings("Утонет ли Губка Боб?", "Да", "Нет", 60, 10, 500, true, true, "RETURN", 0, "PENALTY", 50, imageId, 1);
         var stage = new GameModels.Stage(UUID.randomUUID(), "MARKET", "Прогноз", null, null, market);
         var request = new GameModels.SaveRequest("Игра", 0L, List.of(stage), 800);
         assertThat(save(id, request).getResponse().getStatus()).isEqualTo(200);
@@ -176,11 +176,13 @@ class GameConstructorPostgresTest {
         mvc.perform(get("/api/events/{id}", id)).andExpect(status().isOk())
             .andExpect(jsonPath("$.initialBalance").value(800))
             .andExpect(jsonPath("$.stages[0].market.question").value("Утонет ли Губка Боб?"))
-            .andExpect(jsonPath("$.stages[0].market.noBets").value("PENALTY"));
+            .andExpect(jsonPath("$.stages[0].market.noBets").value("PENALTY"))
+            .andExpect(jsonPath("$.stages[0].market.presetOutcome").value(1));
         mvc.perform(post("/api/events/{id}/publish", id).contentType(MediaType.APPLICATION_JSON)
             .content("{\"revision\":1}")).andExpect(status().isOk());
         assertThat(db.queryForObject("SELECT question FROM event_version_market_settings", String.class)).isEqualTo("Утонет ли Губка Боб?");
         assertThat(db.queryForObject("SELECT image_id FROM event_version_market_settings", UUID.class)).isEqualTo(imageId);
+        assertThat(db.queryForObject("SELECT preset_outcome FROM event_version_market_settings", Integer.class)).isEqualTo(1);
         assertThat(db.queryForObject("SELECT initial_balance FROM event_version_game_settings", Integer.class)).isEqualTo(800);
     }
 

@@ -99,10 +99,11 @@ public class PlayService {
     public record ImageRef(String scope, UUID id) {}
     public record AutoAdvance(Integer seconds, int delay) {}
     public record MarketStats(int playersA, int playersB, long amountA, long amountB, boolean visibleToPlayers) {}
+    public record MarketVideo(UUID eventId, UUID videoId) {}
     public record View(String status, UUID roundId, String phase, String type, String stageTitle,
                        Object question, List<Option> options, Instant opensAt, Instant deadline, Integer correctOption,
                        Integer chosenOption, long betA, long betB, long betRevisionA, long betRevisionB, Long pool, boolean allowChange,
-                       int minBet, int maxBet, List<PlayerScore> scores, Instant serverNow, Long availableBalance, ImageRef image, DynamicBalance.Draw leaderDraw, String answerRule, List<Integer> correctOptions, List<Integer> chosenOptions, MarketStats marketStats) {}
+                       int minBet, int maxBet, List<PlayerScore> scores, Instant serverNow, Long availableBalance, ImageRef image, DynamicBalance.Draw leaderDraw, String answerRule, List<Integer> correctOptions, List<Integer> chosenOptions, MarketStats marketStats, boolean presetOutcomeEnabled, boolean marketVideoAvailable, boolean marketVideoStarted, UUID marketVideoId) {}
     public record RouletteBet(UUID id, String kind, Integer number, long amount) {}
     public record RouletteState(UUID roundId, String phase, Integer result, long minBet, long maxBet, Long availableBalance, Long change, List<RouletteBet> bets, Instant deadline, Instant serverNow) {}
     public record CaseSectorView(UUID id, String title, int weight, String kind, Long amount, Integer minPercent, Integer maxPercent) {}
@@ -275,6 +276,65 @@ public class PlayService {
         }
         if (!round.phase().equals("AWAIT_RESULT")) throw conflict("Дождитесь закрытия ставок");
         if (!stageType(round).equals("MARKET")) throw conflict("Сейчас не рынок прогнозов");
+        Integer preset = db.queryForObject("SELECT preset_outcome FROM event_version_market_settings WHERE stage_id=?", Integer.class, round.stageId());
+        if (preset != null) throw conflict("Исход задан заранее: используйте раскрытие результата");
+        return settleMarket(id, round, outcome);
+    }
+
+    @Transactional
+    public View revealPresetMarket(UUID id, long owner, UUID expected) {
+        Session session = hostLock(id, owner);
+        if (!session.status().equals("RUNNING")) throw conflict("Игра не идёт");
+        settleDue(id);
+        Round round = current(id);
+        if (round == null || !round.id().equals(expected) || !stageType(round).equals("MARKET")) throw conflict("Раунд изменился");
+        Integer outcome = db.queryForObject("SELECT preset_outcome FROM event_version_market_settings WHERE stage_id=?", Integer.class, round.stageId());
+        if (outcome == null) throw conflict("Исход заранее не задан");
+        if (round.phase().equals("RESULT")) return view(id, null);
+        if (!round.phase().equals("AWAIT_RESULT")) throw conflict("Дождитесь закрытия ставок");
+        Boolean hasVideo = db.queryForObject("SELECT video_id IS NOT NULL FROM event_version_market_settings WHERE stage_id=?", Boolean.class, round.stageId());
+        if (Boolean.TRUE.equals(hasVideo)) throw conflict("Запустите видео или подтвердите раскрытие без него");
+        return settleMarket(id, round, outcome);
+    }
+
+    @Transactional
+    public View startMarketVideo(UUID id, long owner, UUID expected) {
+        if (!"RUNNING".equals(hostLock(id, owner).status())) throw conflict("Игра не идёт");
+        settleDue(id);
+        Round round = current(id);
+        if (round == null || !round.id().equals(expected) || !stageType(round).equals("MARKET")) throw conflict("Раунд изменился");
+        if (round.phase().equals("RESULT")) return view(id, null);
+        if (!round.phase().equals("AWAIT_RESULT")) throw conflict("Дождитесь закрытия ставок");
+        Boolean available = db.queryForObject("SELECT video_id IS NOT NULL AND preset_outcome IS NOT NULL FROM event_version_market_settings WHERE stage_id=?", Boolean.class, round.stageId());
+        if (!Boolean.TRUE.equals(available)) throw conflict("Видео или заданный исход отсутствует");
+        db.update("INSERT INTO game_market_reveals(round_id) VALUES (?) ON CONFLICT DO NOTHING", round.id());
+        return view(id, null);
+    }
+
+    @Transactional
+    public View finishMarketVideo(UUID id, long owner, UUID expected, boolean skip) {
+        if (!"RUNNING".equals(hostLock(id, owner).status())) throw conflict("Игра не идёт");
+        Round round = current(id);
+        if (round == null || !round.id().equals(expected) || !stageType(round).equals("MARKET")) throw conflict("Раунд изменился");
+        if (round.phase().equals("RESULT")) return view(id, null);
+        if (!round.phase().equals("AWAIT_RESULT")) throw conflict("Дождитесь закрытия ставок");
+        Integer outcome = db.queryForObject("SELECT preset_outcome FROM event_version_market_settings WHERE stage_id=?", Integer.class, round.stageId());
+        Boolean hasVideo = db.queryForObject("SELECT video_id IS NOT NULL FROM event_version_market_settings WHERE stage_id=?", Boolean.class, round.stageId());
+        if (outcome == null || !Boolean.TRUE.equals(hasVideo)) throw conflict("Видео или заданный исход отсутствует");
+        if (!skip) {
+            Boolean elapsed = db.query("SELECT clock_timestamp() >= r.started_at + a.duration_ms * interval '1 millisecond' - interval '1 second' FROM game_market_reveals r JOIN event_version_market_settings s ON s.stage_id=? JOIN market_video_assets a ON a.id=s.video_id WHERE r.round_id=?", (rs, row) -> rs.getBoolean(1), round.stageId(), round.id()).stream().findFirst().orElse(false);
+            if (!Boolean.TRUE.equals(elapsed)) throw conflict("Видео ещё не завершено");
+        }
+        return settleMarket(id, round, outcome);
+    }
+
+    public MarketVideo marketVideo(UUID id, long owner, UUID video) {
+        Session session = hostSession(id, owner);
+        if (!session.status().equals("RUNNING")) throw conflict("Игра не идёт");
+        return db.query("SELECT s.event_id, m.video_id FROM game_sessions s JOIN game_rounds r ON r.session_id=s.id JOIN event_version_market_settings m ON m.stage_id=r.stage_id JOIN game_market_reveals v ON v.round_id=r.id WHERE s.id=? AND r.phase='AWAIT_RESULT' AND m.video_id=? AND NOT EXISTS (SELECT 1 FROM game_rounds n WHERE n.session_id=s.id AND n.sequence_no>r.sequence_no)", (rs, row) -> new MarketVideo(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)), id, video).stream().findFirst().orElseThrow(() -> new com.cards.commons.web.NotFoundException("Видео недоступно"));
+    }
+
+    private View settleMarket(UUID id, Round round, int outcome) {
         Market market = market(round.stageId());
         List<EconomyRules.Bet> bets = db.query("SELECT player_id, outcome, amount FROM game_market_bets WHERE round_id=? AND amount > 0", (rs, row) -> new EconomyRules.Bet(rs.getObject(1, UUID.class), rs.getInt(2), rs.getLong(3)), round.id());
         Map<UUID, Long> changes = EconomyRules.market(playerIds(id), bets, outcome, market.noWinners(), market.noWinnersAmount(), market.noBets(), market.noBetsAmount());
@@ -468,9 +528,9 @@ public class PlayService {
             WHERE p.session_id=? AND p.kicked_at IS NULL GROUP BY p.id,p.name,p.seat ORDER BY coalesce(sum(e.amount),0) DESC,p.seat
             """, (rs, row) -> new PlayerScore(rs.getObject(1, UUID.class), rs.getString(2), rs.getLong(3), round != null && round.phase().equals("RESULT") ? rs.getLong(4) : 0), round == null ? null : round.id(), sessionId);
         DynamicBalance.Draw leaderDraw = round != null && round.phase().equals("RESULT") ? new DynamicBalance(db).get(round.id()) : null;
-        if (round == null || session.status().equals("FINISHED") || session.status().equals("CLOSED")) return new View(session.status(), null, null, null, null, null, List.of(), null, null, null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), null, leaderDraw, null, List.of(), List.of(), null);
+        if (round == null || session.status().equals("FINISHED") || session.status().equals("CLOSED")) return new View(session.status(), null, null, null, null, null, List.of(), null, null, null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), null, leaderDraw, null, List.of(), List.of(), null, false, false, false, null);
         Item stage = db.queryForObject("SELECT id, type, seconds, title FROM event_version_stages WHERE id=?", (rs, row) -> new Item(rs.getObject(1, UUID.class), round.questionId(), rs.getString(2), rs.getInt(3), rs.getString(4)), round.stageId());
-        if (stage.type().equals("JEOPARDY") && round.phase().equals("BOARD")) return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), null, null, null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), null, leaderDraw, null, List.of(), List.of(), null);
+        if (stage.type().equals("JEOPARDY") && round.phase().equals("BOARD")) return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), null, null, null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), null, leaderDraw, null, List.of(), List.of(), null, false, false, false, null);
         if (stage.type().equals("AUCTION")) {
             ImageRef auctionImage = db.query("""
                 SELECT l.image_id, s.event_id FROM game_rounds r
@@ -479,11 +539,11 @@ public class PlayService {
                 JOIN game_sessions s ON s.id=r.session_id
                 WHERE r.id=? AND l.image_id IS NOT NULL
                 """, (rs, row) -> new ImageRef("events/" + rs.getObject(2, UUID.class), rs.getObject(1, UUID.class)), round.id()).stream().findFirst().orElse(null);
-            return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), round.opened(), round.deadline(), null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), auctionImage, leaderDraw, null, List.of(), List.of(), null);
+            return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), round.opened(), round.deadline(), null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), auctionImage, leaderDraw, null, List.of(), List.of(), null, false, false, false, null);
         }
-        if (stage.type().equals("CASE")) return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), round.opened(), null, null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), null, leaderDraw, null, List.of(), List.of(), null);
+        if (stage.type().equals("CASE")) return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), round.opened(), null, null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), null, leaderDraw, null, List.of(), List.of(), null, false, false, false, null);
         // The shared countdown is public, but the question is withheld until the start time.
-        if (round.phase().equals("PREPARING")) return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), round.opened(), round.deadline(), null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), null, leaderDraw, null, List.of(), List.of(), null);
+        if (round.phase().equals("PREPARING")) return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), round.opened(), round.deadline(), null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), null, leaderDraw, null, List.of(), List.of(), null, false, false, false, null);
         if (round.questionId() != null) {
             String question = db.queryForObject("SELECT question::text FROM event_version_questions WHERE id=?", String.class, round.questionId());
             Object blocks = json.readValue(question, Object.class);
@@ -496,9 +556,9 @@ public class PlayService {
             ImageRef image = round.phase().equals("RESULT") ? db.query("SELECT image_id, source_deck_id FROM event_version_questions WHERE id=? AND image_id IS NOT NULL AND source_deck_id IS NOT NULL", (rs, row) -> new ImageRef("decks/" + rs.getString(2), rs.getObject(1, UUID.class)), round.questionId()).stream().findFirst().orElse(null) : null;
             return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), blocks, options, round.opened(), round.deadline(), correct, selected, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), image, leaderDraw, db.queryForObject("SELECT answer_rule FROM event_version_questions WHERE id=?", String.class, round.questionId()),
                 round.phase().equals("RESULT") ? db.query("SELECT position FROM event_version_options WHERE question_id=? AND correct ORDER BY position", (rs, row) -> rs.getInt(1), round.questionId()) : List.of(),
-                player == null ? List.of() : db.query("SELECT coalesce(option_positions, ARRAY[option_position]) FROM game_quiz_answers WHERE round_id=? AND player_id=?", (rs, row) -> java.util.Arrays.asList((Integer[])rs.getArray(1).getArray()), round.id(), player).stream().findFirst().orElse(List.of()), null);
+                player == null ? List.of() : db.query("SELECT coalesce(option_positions, ARRAY[option_position]) FROM game_quiz_answers WHERE round_id=? AND player_id=?", (rs, row) -> java.util.Arrays.asList((Integer[])rs.getArray(1).getArray()), round.id(), player).stream().findFirst().orElse(List.of()), null, false, false, false, null);
         }
-        if (stage.type().equals("ROULETTE")) return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), round.opened(), round.deadline(), null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), null, leaderDraw, null, List.of(), List.of(), null);
+        if (stage.type().equals("ROULETTE")) return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), round.opened(), round.deadline(), null, null, 0, 0, 0, 0, null, false, 0, 0, scores, dbNow(), player == null ? null : balance(sessionId, player), null, leaderDraw, null, List.of(), List.of(), null, false, false, false, null);
         Market m = market(stage.stageId());
         // Counts describe accepted positive bets; one player may contribute to both outcomes.
         MarketStats stats = player == null || m.showPool() ? db.queryForObject("""
@@ -514,7 +574,9 @@ public class PlayService {
         if (player != null) db.query("SELECT outcome, amount, revision FROM game_market_bets WHERE round_id=? AND player_id=?", rs -> { int outcome = rs.getInt(1); bets[outcome] = rs.getLong(2); revisions[outcome] = rs.getLong(3); }, round.id(), player);
         Long available = player == null ? null : balance(sessionId, player) - (round.phase().equals("RESULT") ? 0 : bets[0] + bets[1]);
         ImageRef image = db.query("SELECT m.image_id, s.event_id FROM event_version_market_settings m JOIN game_sessions s ON s.id=? WHERE m.stage_id=? AND m.image_id IS NOT NULL", (rs, row) -> new ImageRef("events/" + rs.getObject(2, UUID.class), rs.getObject(1, UUID.class)), sessionId, round.stageId()).stream().findFirst().orElse(null);
-        return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), m.question(), List.of(new Option(0, m.a()), new Option(1, m.b())), round.opened(), round.deadline(), round.phase().equals("RESULT") ? round.result() : null, null, bets[0], bets[1], revisions[0], revisions[1], pool, m.change(), m.min(), m.max(), scores, dbNow(), available, image, leaderDraw, null, List.of(), List.of(), stats);
+        UUID video = db.queryForObject("SELECT video_id FROM event_version_market_settings WHERE stage_id=?", UUID.class, round.stageId());
+        boolean videoStarted = Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS (SELECT 1 FROM game_market_reveals WHERE round_id=?)", Boolean.class, round.id()));
+        return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), m.question(), List.of(new Option(0, m.a()), new Option(1, m.b())), round.opened(), round.deadline(), round.phase().equals("RESULT") ? round.result() : null, null, bets[0], bets[1], revisions[0], revisions[1], pool, m.change(), m.min(), m.max(), scores, dbNow(), available, image, leaderDraw, null, List.of(), List.of(), stats, Boolean.TRUE.equals(db.queryForObject("SELECT preset_outcome IS NOT NULL FROM event_version_market_settings WHERE stage_id=?", Boolean.class, round.stageId())), video != null, videoStarted, player == null && videoStarted ? video : null);
     }
 
     @Transactional

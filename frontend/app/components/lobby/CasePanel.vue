@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import CaseBox from '~/components/lobby/CaseBox.vue'
+import SkinReel from '~/components/lobby/SkinReel.vue'
+import { CASE_REEL_DURATION_MS, caseReelItems } from '~/utils/content/case-reel.mjs'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type CaseView, type CaseResultView, type CaseSectorView } from '~/utils/apiEndpoints'
 
 const props = defineProps<{ sessionId: string; host?: boolean; display?: boolean; token?: string; disconnected?: boolean }>()
+const emit = defineEmits<{ revealed: [value: boolean] }>()
 const api = useApi()
 const state = ref<CaseView>()
 const error = ref('')
@@ -23,15 +25,12 @@ watch(() => state.value?.roundId && state.value.phase === 'RESULT' ? state.value
   clearTimeout(revealTimer)
   revealed.value = false
   if (!roundId) return
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) revealed.value = true
-  else revealTimer = setTimeout(() => { revealed.value = true }, 2400)
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !(props.host ? state.value?.results.length : state.value?.myResult)) revealed.value = true
+  else revealTimer = setTimeout(() => { revealed.value = true }, CASE_REEL_DURATION_MS)
 })
-const tone = computed<'positive' | 'negative' | 'neutral'>(() => {
-  const changes = props.host ? (state.value?.results.map(result => result.change) ?? []) : [state.value?.myResult?.change ?? 0]
-  if (changes.length && changes.every(change => change > 0)) return 'positive'
-  if (changes.length && changes.every(change => change < 0)) return 'negative'
-  return 'neutral'
-})
+watch(revealed, value => emit('revealed', value), { immediate: true })
+const selectedResult = computed(() => props.host || props.display ? state.value?.results[0] : state.value?.myResult)
+const reelItems = computed(() => caseReelItems(state.value?.sectors ?? []))
 const countdown = computed(() => state.value ? Math.max(0, Math.ceil((Date.parse(state.value.opensAt) - now.value - clockOffset.value) / 1000)) : 0)
 function effectLabel(item: Pick<CaseSectorView, 'kind' | 'amount' | 'minPercent' | 'maxPercent'>) {
   if (item.kind === 'PERCENT') return `${item.minPercent}…${item.maxPercent}% от баланса`
@@ -80,8 +79,9 @@ onBeforeUnmount(() => { stopped = true; generation++; clearTimeout(timer); clear
     <p v-if="!state" class="mt-3 text-muted" role="status">Загружаем кейс…</p>
     <template v-else>
       <p v-if="disconnected" class="mt-3 rounded-control border-2 border-orange-300 bg-orange-50 px-3 py-2 text-sm font-semibold text-orange-800" role="status">Связь потеряна. Данные могут устареть.</p>
+      <p v-if="state.phase === 'RESULT' && selectedResult && (host || display)" class="mt-3 text-sm font-semibold text-muted">Лента игрока: {{ selectedResult.playerName }}</p>
+      <SkinReel class="mt-3" :items="reelItems" :result-id="state.phase === 'RESULT' ? selectedResult?.sectorId : null" />
       <template v-if="state.phase !== 'RESULT'">
-        <CaseBox state="idle" class="mt-2" />
         <p v-if="state.launchMode === 'HOST'" class="mt-3 text-lg" role="status">{{ host ? 'Игроки готовы. Запустите кейс, когда будете готовы.' : 'Ведущий запускает кейс…' }}</p>
         <p v-else class="mt-3 text-lg" role="status">{{ countdown > 0 ? `Кейс запустится через ${countdown} сек.` : 'Запускаем кейс…' }}</p>
         <div v-if="host && !display && state.launchMode === 'HOST'" class="mt-3">
@@ -104,11 +104,9 @@ onBeforeUnmount(() => { stopped = true; generation++; clearTimeout(timer); clear
       </template>
       <template v-else>
         <div v-if="!revealed" class="mt-2 flex flex-col items-center" role="status">
-          <CaseBox state="spinning" />
           <p class="text-lg">Кейс крутится…</p>
         </div>
         <div v-else class="case-reveal" role="status" aria-label="Результат кейса">
-          <CaseBox state="open" :tone="tone" class="mb-3" />
           <template v-if="host || display">
             <p v-if="!state.results.length" class="mt-3 text-muted">Нет результатов: в раунде не было активных игроков.</p>
             <ul v-else class="mt-4 space-y-2">

@@ -4,6 +4,7 @@ import BlocksView from '~/components/content/BlocksView.vue'
 import { cardToDoc, splitDoc } from '~/utils/content/richText'
 import type { Card, ContentBlock } from '~/types/content/card'
 import MediaUpload from '~/components/content/MediaUpload.vue'
+import MarketVideoUpload from '~/components/content/MarketVideoUpload.vue'
 import AppHeader from '~/components/workspace/AppHeader.vue'
 import { useApi } from '~/composables/api/useApi'
 import { useOpenLobby } from '~/composables/content/useOpenLobby'
@@ -385,7 +386,7 @@ async function addCategory() {
 }
 async function addMarket() {
   if (!game.value) return
-  const stage: GameStage = { id: crypto.randomUUID(), type: 'MARKET', title: 'Рынок прогнозов', market: { question: '', outcomeA: 'Да', outcomeB: 'Нет', seconds: 60, minBet: 0, maxBet: 1000, allowChange: false, showPool: true, noWinners: 'NONE', noWinnersAmount: 0, noBets: 'NONE', noBetsAmount: 0 } }
+  const stage: GameStage = { id: crypto.randomUUID(), type: 'MARKET', title: 'Рынок прогнозов', market: { question: '', outcomeA: 'Да', outcomeB: 'Нет', seconds: 60, minBet: 0, maxBet: 1000, allowChange: false, showPool: true, noWinners: 'NONE', noWinnersAmount: 0, noBets: 'NONE', noBetsAmount: 0, presetOutcome: null } }
   if (await save({ ...game.value, stages: [...game.value.stages, stage] })) {
     const saved = serverGame.value?.stages.find(item => item.id === stage.id)
     if (saved) { editingStage.value = stage.id; stageForm.value = JSON.parse(JSON.stringify(saved)) as GameStage }
@@ -918,6 +919,20 @@ const saveStatus = computed(() => {
                       <MediaUpload class="sm:col-span-2" :path="`/api/events/${route.params.id}/images`" :image-id="stageForm.market.imageId" @update:image-id="stageForm.market.imageId = $event" />
                       <label class="block text-sm font-semibold">Первый исход<UInput v-model="stageForm.market.outcomeA" class="settings-input" maxlength="200" /></label>
                       <label class="block text-sm font-semibold">Второй исход<UInput v-model="stageForm.market.outcomeB" class="settings-input" maxlength="200" /></label>
+                      <fieldset class="space-y-1 rounded-control border-2 border-divider bg-surface p-3 sm:col-span-2">
+                        <legend class="px-1 text-sm font-bold">Как определяется исход</legend>
+                        <label class="flex min-h-11 items-center gap-2 text-sm"><input v-model="stageForm.market.presetOutcome" type="radio" :value="null" name="market-outcome" @change="stageForm.market.videoId = null"> Выбирает ведущий после закрытия ставок</label>
+                        <label class="flex min-h-11 items-center gap-2 text-sm"><input v-model="stageForm.market.presetOutcome" type="radio" :value="0" name="market-outcome"> Задан заранее: {{ stageForm.market.outcomeA || 'первый исход' }}</label>
+                        <label class="flex min-h-11 items-center gap-2 text-sm"><input v-model="stageForm.market.presetOutcome" type="radio" :value="1" name="market-outcome"> Задан заранее: {{ stageForm.market.outcomeB || 'второй исход' }}</label>
+                        <p class="text-sm text-muted">Игроки не увидят заданный исход до раскрытия результата.</p>
+                      </fieldset>
+                      <div class="sm:col-span-2">
+                        <MarketVideoUpload v-if="stageForm.market.presetOutcome != null" :event-id="String(route.params.id)" :video-id="stageForm.market.videoId" @update:video-id="stageForm.market.videoId = $event" />
+                        <div v-else class="rounded-control border-2 border-dashed border-divider bg-surface p-3">
+                          <p class="text-sm font-bold">Видео раскрытия</p>
+                          <p class="mt-1 text-sm text-muted">Чтобы загрузить видео, выберите выше заранее заданный исход. После видео он раскроется автоматически.</p>
+                        </div>
+                      </div>
                       <label class="block text-sm font-semibold">Время ставок, сек.<UInput v-model.number="stageForm.market.seconds" class="settings-input" type="number" min="1" max="3600" required /></label>
                       <label class="block text-sm font-semibold">Минимальная ставка<UInput v-model.number="stageForm.market.minBet" class="settings-input" type="number" min="0" max="1000000" required /></label>
                       <label class="block text-sm font-semibold">Максимальная ставка<UInput v-model.number="stageForm.market.maxBet" class="settings-input" type="number" min="0" max="1000000" required /></label>

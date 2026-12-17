@@ -969,6 +969,57 @@ class LobbyPostgresTest {
     }
 
     @Test
+    void marketVideoRequiresHostStartAndRevealsOnlyAfterPlayback() {
+        UUID event = UUID.randomUUID();
+        games.save(event, owner, new GameModels.SaveRequest("Игра", 0L, List.of(), 100));
+        UUID video = UUID.randomUUID();
+        db.update("INSERT INTO market_video_assets(id,event_id,duration_ms,size_bytes) VALUES (?,?,?,?)", video, event, 10000, 123);
+        var config = new GameModels.MarketSettings("Что произойдёт?", "Да", "Нет", 60, 1, 100, true, true, "NONE", 0, "NONE", 0, null, 1, video);
+        games.save(event, owner, new GameModels.SaveRequest("Игра", 1L, List.of(new GameModels.Stage(UUID.randomUUID(), "MARKET", "Прогноз", null, null, config)), 100));
+        var lobby = lobbies.open(event, owner);
+        var guest = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Игрок", null), UUID.randomUUID(), joinSecret());
+        var round = play.start(lobby.id(), owner);
+        makeRoundReady(lobby.id(), round.roundId());
+        play.bet(lobby.id(), guest.token(), round.roundId(), 1, 40, 0);
+        assertThatExceptionOfType(com.cards.commons.web.NotFoundException.class).isThrownBy(() -> play.marketVideo(lobby.id(), owner, video));
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.startMarketVideo(lobby.id(), owner, round.roundId()));
+        play.closeRound(lobby.id(), owner, round.roundId());
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.revealPresetMarket(lobby.id(), owner, round.roundId()));
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.startMarketVideo(lobby.id(), other, round.roundId()));
+        assertThat(play.startMarketVideo(lobby.id(), owner, round.roundId()).marketVideoStarted()).isTrue();
+        assertThat(play.marketVideo(lobby.id(), owner, video).videoId()).isEqualTo(video);
+        assertThat(play.guestView(lobby.id(), guest.token()).marketVideoId()).isNull();
+        assertThat(play.guestView(lobby.id(), guest.token()).correctOption()).isNull();
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.finishMarketVideo(lobby.id(), owner, round.roundId(), false));
+        db.update("UPDATE game_market_reveals SET started_at=clock_timestamp()-interval '11 seconds' WHERE round_id=?", round.roundId());
+        assertThat(play.finishMarketVideo(lobby.id(), owner, round.roundId(), false).correctOption()).isEqualTo(1);
+        assertThat(play.finishMarketVideo(lobby.id(), owner, round.roundId(), false).correctOption()).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT count(*) FROM game_score_entries WHERE kind='MARKET'", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void presetMarketOutcomeStaysHiddenAndCanOnlyBeRevealedByHostOnce() {
+        UUID event = UUID.randomUUID();
+        var config = new GameModels.MarketSettings("Что произойдёт?", "Да", "Нет", 60, 1, 100, true, true, "NONE", 0, "NONE", 0, null, 1);
+        games.save(event, owner, new GameModels.SaveRequest("Игра", 0L, List.of(new GameModels.Stage(UUID.randomUUID(), "MARKET", "Прогноз", null, null, config)), 100));
+        var lobby = lobbies.open(event, owner);
+        var guest = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Игрок", null), UUID.randomUUID(), joinSecret());
+        var round = play.start(lobby.id(), owner);
+        makeRoundReady(lobby.id(), round.roundId());
+        play.bet(lobby.id(), guest.token(), round.roundId(), 1, 40, 0);
+        assertThat(play.guestView(lobby.id(), guest.token()).correctOption()).isNull();
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.revealPresetMarket(lobby.id(), owner, round.roundId()));
+        play.closeRound(lobby.id(), owner, round.roundId());
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.resolve(lobby.id(), owner, round.roundId(), 0));
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.finishMarketVideo(lobby.id(), owner, round.roundId(), true));
+        assertThatExceptionOfType(LobbyException.class).isThrownBy(() -> play.revealPresetMarket(lobby.id(), other, round.roundId()));
+        assertThat(play.guestView(lobby.id(), guest.token()).correctOption()).isNull();
+        assertThat(play.revealPresetMarket(lobby.id(), owner, round.roundId()).correctOption()).isEqualTo(1);
+        assertThat(play.revealPresetMarket(lobby.id(), owner, round.roundId()).correctOption()).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT count(*) FROM game_score_entries WHERE kind='MARKET'", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
     void marketReservesBalancesAndSettlesPoolOnlyOnce() {
         UUID event = UUID.randomUUID();
         UUID imageId = UUID.randomUUID();

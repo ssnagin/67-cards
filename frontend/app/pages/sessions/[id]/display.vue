@@ -2,11 +2,13 @@
 import BlocksView from '~/components/content/BlocksView.vue'
 import MediaImage from '~/components/content/MediaImage.vue'
 import RouletteWheel from '~/components/lobby/RouletteWheel.vue'
-import CaseBox from '~/components/lobby/CaseBox.vue'
+import SkinReel from '~/components/lobby/SkinReel.vue'
+import { CASE_REEL_DURATION_MS, caseReelItems } from '~/utils/content/case-reel.mjs'
 import BrandLogo from '~/components/brand/BrandLogo.vue'
 import StatusBadge from '~/components/ui/StatusBadge.vue'
 import InviteQr from '~/components/lobby/InviteQr.vue'
 import MarketScale from '~/components/lobby/MarketScale.vue'
+import MarketRevealVideo from '~/components/lobby/MarketRevealVideo.vue'
 import { useInviteUrl } from '~/composables/lobby/useInviteUrl'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type HostLobbySession, type GameView, type JeopardyView, type AuctionView, type RouletteView, type CaseView } from '~/utils/apiEndpoints'
@@ -43,15 +45,11 @@ watch(() => matchingCase.value?.phase === 'RESULT' ? matchingCase.value.roundId 
   clearTimeout(caseRevealTimer)
   caseRevealed.value = false
   if (!roundId) return
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) caseRevealed.value = true
-  else caseRevealTimer = setTimeout(() => { caseRevealed.value = true }, 2400)
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !matchingCase.value?.results.length) caseRevealed.value = true
+  else caseRevealTimer = setTimeout(() => { caseRevealed.value = true }, CASE_REEL_DURATION_MS)
 })
-const caseTone = computed<'positive' | 'negative' | 'neutral'>(() => {
-  const changes = matchingCase.value?.results.map(result => result.change) ?? []
-  if (changes.length && changes.every(change => change > 0)) return 'positive'
-  if (changes.length && changes.every(change => change < 0)) return 'negative'
-  return 'neutral'
-})
+const caseItems = computed(() => caseReelItems(matchingCase.value?.sectors ?? []))
+const caseFirstResult = computed(() => matchingCase.value?.results[0])
 function signedCase(value: number) { return `${value > 0 ? '+' : value === 0 ? '±' : ''}${value}` }
 const rouletteRevealed = ref(false)
 let rouletteRevealTimer: ReturnType<typeof setTimeout> | undefined
@@ -132,16 +130,15 @@ onBeforeUnmount(() => { stopped = true; clearTimeout(timer); clearTimeout(roulet
         <div class="mx-auto mt-8 flex min-h-[65dvh] max-w-7xl flex-col justify-center">
           <!-- Кейс -->
           <section v-if="game.type === 'CASE' && matchingCase" aria-label="Кейс" class="retro-panel text-center md:p-12">
+            <p v-if="matchingCase.phase === 'RESULT' && caseFirstResult" class="mb-3 text-xl font-semibold text-muted">Лента игрока: {{ caseFirstResult.playerName }}</p>
+            <SkinReel :items="caseItems" :result-id="matchingCase.phase === 'RESULT' ? caseFirstResult?.sectorId : null" display />
             <template v-if="matchingCase.phase !== 'RESULT'">
-              <CaseBox state="idle" size="display" />
               <p class="mt-4 text-3xl" role="status">{{ matchingCase.launchMode === 'HOST' ? 'Ожидаем запуск кейса' : readySeconds ? `Кейс через ${readySeconds} сек.` : 'Запускаем кейс…' }}</p>
             </template>
             <div v-else-if="!caseRevealed" class="flex flex-col items-center" role="status">
-              <CaseBox state="spinning" size="display" />
               <p class="mt-4 text-3xl">Кейс крутится…</p>
             </div>
             <div v-else class="case-reveal">
-              <CaseBox state="open" :tone="caseTone" size="display" />
               <h2 class="heading-display mt-6 text-3xl">Результаты кейса</h2>
               <p v-if="!matchingCase.results.length" class="mt-4 text-2xl text-muted">Нет результатов: в раунде не было активных игроков.</p>
               <ul v-else class="mt-6 grid gap-3 md:grid-cols-2">
@@ -181,6 +178,9 @@ onBeforeUnmount(() => { stopped = true; clearTimeout(timer); clearTimeout(roulet
               </template>
             </div>
           </div>
+
+          <!-- Видео доступно презентации только после команды ведущего. -->
+          <MarketRevealVideo v-else-if="game.type === 'MARKET' && game.phase === 'AWAIT_RESULT' && game.marketVideoStarted && game.marketVideoId" :session-id="session.id" :round-id="game.roundId" :video-id="game.marketVideoId" @completed="game = $event" />
 
           <!-- Викторина, рынок, вопрос «Своей игры» -->
           <section v-else-if="game.type !== 'ROULETTE' && game.type !== 'AUCTION' && game.type !== 'CASE' && game.phase !== 'PREPARING' && game.phase !== 'BOARD'" class="retro-panel p-8 text-center md:p-12">

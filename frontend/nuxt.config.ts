@@ -62,7 +62,7 @@ export default defineNuxtConfig({
     // JWT передаётся в Authorization, cookie-аутентификации здесь нет.
     csrf: false,
     // Изображения получают с авторизацией и показывают через временный blob URL.
-    headers: { contentSecurityPolicy: { 'img-src': ["'self'", 'data:', 'blob:'] } },
+    headers: { contentSecurityPolicy: { 'img-src': ["'self'", 'data:', 'blob:'], 'media-src': ["'self'", 'blob:'] } },
   },
 
   css: [

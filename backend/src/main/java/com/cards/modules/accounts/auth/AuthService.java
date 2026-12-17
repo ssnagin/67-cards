@@ -5,8 +5,10 @@ import com.cards.modules.accounts.persistence.UserRepository;
 import com.cards.modules.accounts.persistence.Users;
 
 import java.sql.SQLException;
+import java.util.Set;
 
 import lombok.AllArgsConstructor;
+import org.antlr.v4.runtime.tree.Tree;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -30,16 +32,23 @@ public class AuthService {
   private final JwtService jwtService;
 
   public StatusResponse register(RegisterRequest request){
+
+    // проверка на почту
+
     if (userRepository.existsByEmail(request.email())){
       throw new IllegalArgumentException(EMAIL_ALREADY_REGISTERED);
     }
+
+    //
     String passwordHash = passwordEncoder.encode(request.password());
 
     Users user = new Users(request.email(), request.username().strip(), passwordHash, Role.USER);
     try {
       userRepository.save(user);
     } catch (DataIntegrityViolationException exception) {
+
       // The repository transaction has rolled back, so this lookup can see a concurrent winner.
+
       if (exception.getMostSpecificCause() instanceof SQLException sqlException
           && UNIQUE_VIOLATION_SQL_STATE.equals(sqlException.getSQLState())
           && userRepository.existsByEmail(request.email())) {

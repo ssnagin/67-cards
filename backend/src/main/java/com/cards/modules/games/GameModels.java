@@ -24,10 +24,19 @@ public final class GameModels {
                                  @Min(0) @Max(1000000) int minBet, @Min(0) @Max(1000000) int maxBet,
                                  boolean allowChange, boolean showPool, String noWinners,
                                  @Min(0) @Max(1000000) int noWinnersAmount, String noBets,
-                                 @Min(0) @Max(1000000) int noBetsAmount, UUID imageId) {
+                                 @Min(0) @Max(1000000) int noBetsAmount, UUID imageId,
+                                 @Min(0) @Max(1) Integer presetOutcome, UUID videoId) {
         public MarketSettings(String question, String outcomeA, String outcomeB, int seconds, int minBet, int maxBet,
                               boolean allowChange, boolean showPool, String noWinners, int noWinnersAmount, String noBets, int noBetsAmount) {
-            this(question, outcomeA, outcomeB, seconds, minBet, maxBet, allowChange, showPool, noWinners, noWinnersAmount, noBets, noBetsAmount, null);
+            this(question, outcomeA, outcomeB, seconds, minBet, maxBet, allowChange, showPool, noWinners, noWinnersAmount, noBets, noBetsAmount, null, null, null);
+        }
+        public MarketSettings(String question, String outcomeA, String outcomeB, int seconds, int minBet, int maxBet,
+                              boolean allowChange, boolean showPool, String noWinners, int noWinnersAmount, String noBets, int noBetsAmount, UUID imageId) {
+            this(question, outcomeA, outcomeB, seconds, minBet, maxBet, allowChange, showPool, noWinners, noWinnersAmount, noBets, noBetsAmount, imageId, null, null);
+        }
+        public MarketSettings(String question, String outcomeA, String outcomeB, int seconds, int minBet, int maxBet,
+                              boolean allowChange, boolean showPool, String noWinners, int noWinnersAmount, String noBets, int noBetsAmount, UUID imageId, Integer presetOutcome) {
+            this(question, outcomeA, outcomeB, seconds, minBet, maxBet, allowChange, showPool, noWinners, noWinnersAmount, noBets, noBetsAmount, imageId, presetOutcome, null);
         }
     }
     public record JeopardyPrice(@NotBlank String cardId, @Min(1) @Max(1000000) int points) {}
