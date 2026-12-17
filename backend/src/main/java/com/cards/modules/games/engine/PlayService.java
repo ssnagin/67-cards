@@ -1,6 +1,7 @@
 package com.cards.modules.games.engine;
 
 import com.cards.modules.games.persistence.PlayRepository;
+import com.cards.modules.games.persistence.RankingSnapshotRepository;
 
 import com.cards.modules.games.cache.PublishedQuestionCache;
 
@@ -19,6 +20,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
+import jakarta.persistence.EntityManager;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -36,6 +38,7 @@ public class PlayService {
     private static final java.util.Set<Integer> RED_NUMBERS = java.util.Set.of(1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36);
     private final JdbcTemplate db;
     private final PlayRepository repository;
+    private final RankingSnapshotRepository rankingSnapshots;
     private final ObjectMapper json;
     private final TransactionTemplate readTx;
     private final TransactionTemplate writeTx;
@@ -46,9 +49,10 @@ public class PlayService {
     void setQuestionCache(PublishedQuestionCache questionCache) {
         this.viewReader.setQuestionCache(questionCache);
     }
-    public PlayService(JdbcTemplate db, ObjectMapper json, PlatformTransactionManager transactionManager) {
+    public PlayService(JdbcTemplate db, ObjectMapper json, PlatformTransactionManager transactionManager, EntityManager entityManager) {
         this.db = db;
-        this.repository = new PlayRepository(db);
+        this.repository = new PlayRepository(db, entityManager);
+        this.rankingSnapshots = new RankingSnapshotRepository(entityManager);
         this.viewReader = new PlayViewReader(db, json, repository);
         this.jeopardyViewReader = new JeopardyViewReader(db, json, repository);
         this.json = json;
@@ -499,7 +503,7 @@ public class PlayService {
         Instant opens = repository.dbNow().plusSeconds(6);
         UUID roundId = UUID.randomUUID();
         db.update("INSERT INTO game_rounds (id, session_id, stage_id, question_id, sequence_no, phase, opened_at, deadline, result) VALUES (?, ?, ?, ?, ?, 'PREPARING', ?, ?, NULL)", roundId, sessionId, item.stageId(), item.questionId(), previous == null ? 0 : previous.sequence() + 1, Timestamp.from(opens), Timestamp.from(opens.plusSeconds(item.seconds())));
-        new DynamicBalance(db).snapshot(sessionId, roundId);
+        rankingSnapshots.snapshot(sessionId, roundId);
     }
 
     @Transactional
@@ -580,7 +584,7 @@ public class PlayService {
         } else {
             db.update("INSERT INTO game_rounds(id,session_id,stage_id,sequence_no,phase,opened_at,deadline) VALUES (?,?,?,?,'PREPARING',?,?)", roundId, session, stage, sequence, Timestamp.from(opens), Timestamp.from(opens));
         }
-        new DynamicBalance(db).snapshot(session, roundId);
+        rankingSnapshots.snapshot(session, roundId);
     }
 
     /** Every active player gets an independent weighted roll, then the positive result goes through rank modifiers. */
@@ -814,7 +818,7 @@ public class PlayService {
         Instant opens = repository.dbNow().plusSeconds(6);
         db.update("UPDATE game_rounds SET question_id=?, phase='PREPARING', opened_at=?, deadline=? WHERE id=?", question, Timestamp.from(opens), Timestamp.from(opens.plusSeconds(seconds)), round.id());
         if (selector != null) db.update("INSERT INTO game_jeopardy_selectors(round_id,player_id) VALUES (?,?)", round.id(), selector);
-        new DynamicBalance(db).snapshot(id, round.id());
+        rankingSnapshots.snapshot(id, round.id());
         return viewReader.view(id, null);
     }
     @Transactional

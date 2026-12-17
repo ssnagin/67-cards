@@ -12,17 +12,6 @@ public final class DynamicBalance {
     DynamicBalance(JdbcTemplate db) { this.db = db; }
     public record Draw(UUID playerId, String playerName, int face, int sides, boolean applied, long balanceBefore, long balanceAfter) {}
 
-    void snapshot(UUID session, UUID round) {
-        db.update("""
-            INSERT INTO game_round_rank_snapshot(round_id, player_id, leader_rank, trailing_rank)
-            SELECT ?, id, rank() OVER (ORDER BY balance DESC), rank() OVER (ORDER BY balance ASC)
-            FROM (SELECT p.id, coalesce(sum(e.amount),0) AS balance FROM session_players p
-                  LEFT JOIN game_score_entries e ON e.session_id=p.session_id AND e.player_id=p.id
-                  WHERE p.session_id=? AND p.kicked_at IS NULL GROUP BY p.id) balances
-            ON CONFLICT DO NOTHING
-            """, round, session);
-    }
-
     long reward(UUID session, UUID round, UUID player, long amount) {
         if (amount <= 0) return amount;
         int[] percentages = db.query("""

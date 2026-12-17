@@ -109,8 +109,9 @@ class LobbyPostgresTest {
         db = new JdbcTemplate(dataSource);
         entityManagerFactory = new LocalContainerEntityManagerFactoryBean();
         entityManagerFactory.setDataSource(dataSource);
-        entityManagerFactory.setPackagesToScan("com.cards.modules.accounts.persistence");
+        entityManagerFactory.setPackagesToScan("com.cards.modules.games.persistence");
         entityManagerFactory.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
+        entityManagerFactory.setJpaPropertyMap(java.util.Map.of("hibernate.hbm2ddl.auto", "validate"));
         entityManagerFactory.afterPropertiesSet();
         transactionManager = new JpaTransactionManager(entityManagerFactory.getObject());
         owner = insertUser("host@example.com");
@@ -130,7 +131,8 @@ class LobbyPostgresTest {
         games = transactional(new GameService(db, cards, access, new JsonMapper()), GameService.class, transaction);
         lobbies = transactional(new LobbyService(db, new SecretKeySpec(randomBytes(), "HmacSHA256"), games),
             LobbyService.class, transaction);
-        play = transactional(new PlayService(db, new JsonMapper(), transactionManager), PlayService.class, transaction);
+        var entityManager = org.springframework.orm.jpa.SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory.getObject());
+        play = transactional(new PlayService(db, new JsonMapper(), transactionManager, entityManager), PlayService.class, transaction);
         buzzer = transactional(new JeopardyBuzzer(db), JeopardyBuzzer.class, transaction);
     }
 
@@ -755,6 +757,33 @@ class LobbyPostgresTest {
         makeRoundReady(lobby.id(), next.roundId());
         play.readyJeopardy(lobby.id(), guest.token(), next.roundId());
         assertThat(play.judgeJeopardy(lobby.id(), owner, next.roundId(), false).scores()).singleElement().satisfies(score -> assertThat(score.balance()).isEqualTo(-335));
+    }
+
+    @Test
+    void hibernateRankSnapshotPreservesTiesAndIsIdempotent() {
+        var lobby = openPublishedRoom();
+        var request = new LobbyModels.JoinRequest(lobby.code(), "Игрок", null);
+        var first = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        var second = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        var third = lobbies.join(request, UUID.randomUUID(), joinSecret());
+        var round = play.start(lobby.id(), owner);
+        play.adjust(lobby.id(), owner, UUID.randomUUID(), first.playerId(), 100, "Баллы");
+        play.adjust(lobby.id(), owner, UUID.randomUUID(), second.playerId(), 100, "Баллы");
+        db.update("DELETE FROM game_round_rank_snapshot WHERE round_id=?", round.roundId());
+
+        var em = org.springframework.orm.jpa.SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory.getObject());
+        var ranks = new com.cards.modules.games.persistence.RankingSnapshotRepository(em);
+        var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        tx.executeWithoutResult(status -> {
+            db.queryForObject("SELECT id FROM game_sessions WHERE id=? FOR UPDATE", UUID.class, lobby.id());
+            ranks.snapshot(lobby.id(), round.roundId());
+            ranks.snapshot(lobby.id(), round.roundId());
+        });
+        assertThat(db.queryForObject("SELECT leader_rank FROM game_round_rank_snapshot WHERE round_id=? AND player_id=?", Integer.class, round.roundId(), first.playerId())).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT leader_rank FROM game_round_rank_snapshot WHERE round_id=? AND player_id=?", Integer.class, round.roundId(), second.playerId())).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT leader_rank FROM game_round_rank_snapshot WHERE round_id=? AND player_id=?", Integer.class, round.roundId(), third.playerId())).isEqualTo(3);
+        assertThat(db.queryForObject("SELECT trailing_rank FROM game_round_rank_snapshot WHERE round_id=? AND player_id=?", Integer.class, round.roundId(), third.playerId())).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT count(*) FROM game_round_rank_snapshot WHERE round_id=?", Integer.class, round.roundId())).isEqualTo(3);
     }
 
     @Test

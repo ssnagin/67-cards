@@ -2,6 +2,7 @@ package com.cards.modules.games.persistence;
 
 import com.cards.modules.games.engine.LobbyException;
 import com.cards.modules.games.engine.LobbyService;
+import jakarta.persistence.EntityManager;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -13,7 +14,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 /** Database access shared by the live-game workflows; callers own the transaction. */
 public final class PlayRepository {
     private final JdbcTemplate db;
-    public PlayRepository(JdbcTemplate db) { this.db = db; }
+    private final EntityManager entityManager;
+    public PlayRepository(JdbcTemplate db, EntityManager entityManager) { this.db = db; this.entityManager = entityManager; }
 
     public record Session(UUID version, String status, Instant expires) {}
     public record Round(UUID id, UUID stageId, UUID questionId, int sequence, String phase, Instant opened, Instant deadline, Integer result) {}
@@ -82,7 +84,10 @@ public final class PlayRepository {
     public Instant dbNow() { return db.queryForObject("SELECT clock_timestamp()", Timestamp.class).toInstant(); }
     public Round current(UUID session) { return db.query("SELECT id,stage_id,question_id,sequence_no,phase,opened_at,deadline,result FROM game_rounds WHERE session_id=? ORDER BY sequence_no DESC LIMIT 1", (rs, row) -> new Round(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getInt(4), rs.getString(5), rs.getTimestamp(6).toInstant(), rs.getTimestamp(7) == null ? null : rs.getTimestamp(7).toInstant(), rs.getObject(8, Integer.class)), session).stream().findFirst().orElse(null); }
     public Market market(UUID id) { return db.queryForObject("SELECT question,outcome_a,outcome_b,min_bet,max_bet,allow_change,show_pool,no_winners,no_winners_amount,no_bets,no_bets_amount FROM event_version_market_settings WHERE stage_id=?", (rs, row) -> new Market(rs.getString(1),rs.getString(2),rs.getString(3),rs.getInt(4),rs.getInt(5),rs.getBoolean(6),rs.getBoolean(7),rs.getString(8),rs.getInt(9),rs.getString(10),rs.getInt(11)), id); }
-    public String stageType(Round round) { return db.queryForObject("SELECT type FROM event_version_stages WHERE id=?", String.class, round.stageId()); }
+    public String stageType(Round round) {
+        return entityManager.createQuery("select s.type from PublishedStage s where s.id = :id", String.class)
+            .setParameter("id", round.stageId()).getSingleResult();
+    }
 
     public String selectionMode(Round round) {
         return db.query("SELECT selection_mode FROM event_version_jeopardy_settings WHERE stage_id=?", (rs, row) -> rs.getString(1), round.stageId()).stream().findFirst().orElse("HOST");
