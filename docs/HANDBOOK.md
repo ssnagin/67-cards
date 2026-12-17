@@ -332,7 +332,7 @@ flowchart LR
     end
 
     PG[("PostgreSQL 18<br/>пользователи")]
-    MG[("MongoDB 8<br/>наборы и карточки")]
+    MG[("MongoDB 7<br/>наборы и карточки")]
     RD[("Redis<br/>клиент Redisson,<br/>кэш сессий запланирован")]
 
     P & H & S & A --> FE
