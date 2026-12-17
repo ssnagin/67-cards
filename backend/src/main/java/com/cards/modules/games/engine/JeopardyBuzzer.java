@@ -1,4 +1,4 @@
-package com.cards.modules.games;
+package com.cards.modules.games.engine;
 
 import java.sql.Timestamp;
 import java.time.Instant;

@@ -2,7 +2,7 @@ package com.cards.modules.demo;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.cards.modules.games.GameService;
+import com.cards.modules.games.engine.GameService;
 import com.cards.support.AuthenticatedApiTest;
 import java.net.URI;
 import org.junit.jupiter.api.Test;

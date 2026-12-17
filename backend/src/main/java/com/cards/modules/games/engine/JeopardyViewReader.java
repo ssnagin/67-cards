@@ -1,7 +1,9 @@
-package com.cards.modules.games;
+package com.cards.modules.games.engine;
 
-import com.cards.modules.games.PlayRepository.Round;
-import com.cards.modules.games.PlayService.*;
+import com.cards.modules.games.persistence.PlayRepository;
+
+import com.cards.modules.games.persistence.PlayRepository.Round;
+import com.cards.modules.games.engine.PlayService.*;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;

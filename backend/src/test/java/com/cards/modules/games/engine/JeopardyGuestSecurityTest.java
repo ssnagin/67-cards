@@ -1,4 +1,4 @@
-package com.cards.modules.games;
+package com.cards.modules.games.engine;
 
 import com.cards.support.AuthenticatedApiTest;
 import java.util.UUID;

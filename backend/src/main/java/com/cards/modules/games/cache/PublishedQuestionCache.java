@@ -1,6 +1,6 @@
 package com.cards.modules.games.cache;
 
-import com.cards.modules.games.PlayService;
+import com.cards.modules.games.engine.PlayService;
 
 import java.time.Duration;
 import java.util.List;

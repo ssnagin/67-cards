@@ -1,4 +1,4 @@
-package com.cards.modules.games;
+package com.cards.modules.games.engine;
 
 import java.util.UUID;
 import org.flywaydb.core.Flyway;

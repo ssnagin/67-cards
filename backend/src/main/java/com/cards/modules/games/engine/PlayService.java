@@ -1,4 +1,6 @@
-package com.cards.modules.games;
+package com.cards.modules.games.engine;
+
+import com.cards.modules.games.persistence.PlayRepository;
 
 import com.cards.modules.games.cache.PublishedQuestionCache;
 
@@ -7,10 +9,10 @@ import com.cards.modules.games.rules.CaseRules;
 import com.cards.modules.games.rules.EconomyRules;
 
 import java.sql.Timestamp;
-import com.cards.modules.games.PlayRepository.Session;
-import com.cards.modules.games.PlayRepository.Round;
-import com.cards.modules.games.PlayRepository.Item;
-import com.cards.modules.games.PlayRepository.Market;
+import com.cards.modules.games.persistence.PlayRepository.Session;
+import com.cards.modules.games.persistence.PlayRepository.Round;
+import com.cards.modules.games.persistence.PlayRepository.Item;
+import com.cards.modules.games.persistence.PlayRepository.Market;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;

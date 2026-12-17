@@ -1,4 +1,4 @@
-package com.cards.modules.games;
+package com.cards.modules.games.engine;
 
 import com.cards.modules.games.model.LobbyModels;
 
@@ -274,7 +274,7 @@ public class LobbyService {
         }
     }
 
-    static byte[] hash(String token) {
+    public static byte[] hash(String token) {
         try {
             return MessageDigest.getInstance("SHA-256").digest(token.getBytes(UTF_8));
         } catch (GeneralSecurityException error) {
@@ -290,7 +290,7 @@ public class LobbyService {
         return decoded;
     }
 
-    static byte[] decodeToken(String encoded) {
+    public static byte[] decodeToken(String encoded) {
         if (encoded == null || encoded.length() != 43) return null;
         try {
             byte[] decoded = TOKEN_DECODER.decode(encoded);

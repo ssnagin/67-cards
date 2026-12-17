@@ -2,7 +2,7 @@ package com.cards.modules.games.api;
 
 import com.cards.modules.games.model.LobbyModels;
 
-import com.cards.modules.games.*;
+import com.cards.modules.games.engine.*;
 
 import java.util.UUID;
 import java.util.List;

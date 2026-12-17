@@ -14,7 +14,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
-public final class GameModels {
+public final class  GameModels {
     private GameModels() {}
 
     public record QuizSettings(@Min(1) @Max(3600) int seconds, @Min(0) @Max(1000000) int points,

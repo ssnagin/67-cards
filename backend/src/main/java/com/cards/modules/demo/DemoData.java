@@ -11,7 +11,7 @@ import com.cards.modules.content.deck.CreateDeckRequest;
 import com.cards.modules.content.deck.DeckService;
 import com.cards.modules.content.deck.DeckType;
 import com.cards.modules.games.model.GameModels;
-import com.cards.modules.games.GameService;
+import com.cards.modules.games.engine.GameService;
 import com.cards.commons.web.NotFoundException;
 import com.cards.modules.media.ImageController;
 import com.cards.modules.media.ImageStorage;

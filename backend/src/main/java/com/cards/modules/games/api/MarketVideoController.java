@@ -1,6 +1,6 @@
 package com.cards.modules.games.api;
 
-import com.cards.modules.games.*;
+import com.cards.modules.games.engine.*;
 
 import com.cards.commons.security.CurrentUserId;
 import com.cards.modules.media.MarketVideoStorage;

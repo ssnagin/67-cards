@@ -1,9 +1,11 @@
-package com.cards.modules.games;
+package com.cards.modules.games.engine;
+
+import com.cards.modules.games.persistence.PlayRepository;
 
 import com.cards.modules.games.cache.PublishedQuestionCache;
 
-import com.cards.modules.games.PlayRepository.*;
-import com.cards.modules.games.PlayService.*;
+import com.cards.modules.games.persistence.PlayRepository.*;
+import com.cards.modules.games.engine.PlayService.*;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;

@@ -7,7 +7,7 @@ import com.cards.modules.accounts.auth.AuthService;
 import com.cards.modules.accounts.persistence.UserRepository;
 import com.cards.modules.content.card.CardService;
 import com.cards.modules.content.deck.DeckService;
-import com.cards.modules.games.GameService;
+import com.cards.modules.games.engine.GameService;
 import com.cards.modules.media.ImageStorage;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;

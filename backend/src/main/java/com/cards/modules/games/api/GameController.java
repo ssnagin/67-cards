@@ -2,7 +2,7 @@ package com.cards.modules.games.api;
 
 import com.cards.modules.games.model.GameModels;
 
-import com.cards.modules.games.*;
+import com.cards.modules.games.engine.*;
 
 import com.cards.commons.security.CurrentUserId;
 import jakarta.validation.Valid;

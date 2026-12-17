@@ -1,4 +1,7 @@
-package com.cards.modules.games;
+package com.cards.modules.games.persistence;
+
+import com.cards.modules.games.engine.LobbyException;
+import com.cards.modules.games.engine.LobbyService;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -8,17 +11,17 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Database access shared by the live-game workflows; callers own the transaction. */
-final class PlayRepository {
+public final class PlayRepository {
     private final JdbcTemplate db;
-    PlayRepository(JdbcTemplate db) { this.db = db; }
+    public PlayRepository(JdbcTemplate db) { this.db = db; }
 
-    record Session(UUID version, String status, Instant expires) {}
-    record Round(UUID id, UUID stageId, UUID questionId, int sequence, String phase, Instant opened, Instant deadline, Integer result) {}
-    record Item(UUID stageId, UUID questionId, String type, int seconds, String title) {}
-    record Market(String question, String a, String b, int min, int max, boolean change, boolean showPool,
+    public record Session(UUID version, String status, Instant expires) {}
+    public record Round(UUID id, UUID stageId, UUID questionId, int sequence, String phase, Instant opened, Instant deadline, Integer result) {}
+    public record Item(UUID stageId, UUID questionId, String type, int seconds, String title) {}
+    public record Market(String question, String a, String b, int min, int max, boolean change, boolean showPool,
                           String noWinners, int noWinnersAmount, String noBets, int noBetsAmount) {}
 
-    boolean needsSettlement(UUID session) {
+    public boolean needsSettlement(UUID session) {
         return Boolean.TRUE.equals(db.queryForObject("""
             SELECT EXISTS (
               SELECT 1 FROM game_sessions s
@@ -47,50 +50,50 @@ final class PlayRepository {
     }
 
 
-    Session hostLock(UUID id, long owner) {
+    public Session hostLock(UUID id, long owner) {
         Session session = lock(id);
         if (!ownsGame(id, owner)) throw new LobbyException(HttpStatus.NOT_FOUND, "Игра не найдена");
         return session;
     }
-    Session hostSession(UUID id, long owner) {
+    public Session hostSession(UUID id, long owner) {
         Session session = session(id, false);
         if (!ownsGame(id, owner)) throw new LobbyException(HttpStatus.NOT_FOUND, "Игра не найдена");
         return session;
     }
-    boolean ownsGame(UUID id, long owner) {
+    public boolean ownsGame(UUID id, long owner) {
         return db.queryForObject("SELECT count(*)::integer FROM game_sessions s JOIN events e ON e.id=s.event_id WHERE s.id=? AND e.owner_id=?", Integer.class, id, owner) > 0;
     }
-    Session lock(UUID id) { return session(id, true); }
-    Session lockRunning(UUID id) { Session s = lock(id); if (!s.status().equals("RUNNING")) throw conflict("Игра не идёт"); return s; }
-    Session session(UUID id, boolean lock) {
+    public Session lock(UUID id) { return session(id, true); }
+    public Session lockRunning(UUID id) { Session s = lock(id); if (!s.status().equals("RUNNING")) throw conflict("Игра не идёт"); return s; }
+    public Session session(UUID id, boolean lock) {
         return db.query("SELECT event_version_id, status, expires_at FROM game_sessions WHERE id=?" + (lock ? " FOR UPDATE" : ""),
             (rs, row) -> new Session(rs.getObject(1, UUID.class), rs.getString(2), rs.getTimestamp(3).toInstant()), id)
             .stream().findFirst().orElseThrow(() -> new LobbyException(HttpStatus.NOT_FOUND, "Игра не найдена"));
     }
-    UUID player(UUID id, String token) {
+    public UUID player(UUID id, String token) {
         if (LobbyService.decodeToken(token) == null) throw new LobbyException(HttpStatus.UNAUTHORIZED, "Подключитесь к лобби заново");
         return db.query("SELECT id FROM session_players WHERE session_id=? AND token_hash=? AND kicked_at IS NULL AND left_at IS NULL", (rs, row) -> rs.getObject(1, UUID.class), id, LobbyService.hash(token)).stream().findFirst()
             .orElseThrow(() -> new LobbyException(HttpStatus.UNAUTHORIZED, "Доступ к игре недействителен"));
     }
-    List<UUID> playerIds(UUID session) { return db.query("SELECT id FROM session_players WHERE session_id=? AND kicked_at IS NULL ORDER BY seat", (rs, row) -> rs.getObject(1, UUID.class), session); }
-    List<UUID> activePlayerIds(UUID session) { return db.query("SELECT id FROM session_players WHERE session_id=? AND kicked_at IS NULL AND left_at IS NULL ORDER BY seat", (rs, row) -> rs.getObject(1, UUID.class), session); }
-    long balance(UUID session, UUID player) { return db.queryForObject("SELECT coalesce(sum(amount),0) FROM game_score_entries WHERE session_id=? AND player_id=?", Long.class, session, player); }
-    void score(UUID session, UUID player, UUID round, String kind, long amount) { db.update("INSERT INTO game_score_entries (session_id, player_id, round_id, kind, amount) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING", session, player, round, kind, amount); }
-    Instant dbNow() { return db.queryForObject("SELECT clock_timestamp()", Timestamp.class).toInstant(); }
-    Round current(UUID session) { return db.query("SELECT id,stage_id,question_id,sequence_no,phase,opened_at,deadline,result FROM game_rounds WHERE session_id=? ORDER BY sequence_no DESC LIMIT 1", (rs, row) -> new Round(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getInt(4), rs.getString(5), rs.getTimestamp(6).toInstant(), rs.getTimestamp(7) == null ? null : rs.getTimestamp(7).toInstant(), rs.getObject(8, Integer.class)), session).stream().findFirst().orElse(null); }
-    Market market(UUID id) { return db.queryForObject("SELECT question,outcome_a,outcome_b,min_bet,max_bet,allow_change,show_pool,no_winners,no_winners_amount,no_bets,no_bets_amount FROM event_version_market_settings WHERE stage_id=?", (rs, row) -> new Market(rs.getString(1),rs.getString(2),rs.getString(3),rs.getInt(4),rs.getInt(5),rs.getBoolean(6),rs.getBoolean(7),rs.getString(8),rs.getInt(9),rs.getString(10),rs.getInt(11)), id); }
-    String stageType(Round round) { return db.queryForObject("SELECT type FROM event_version_stages WHERE id=?", String.class, round.stageId()); }
+    public List<UUID> playerIds(UUID session) { return db.query("SELECT id FROM session_players WHERE session_id=? AND kicked_at IS NULL ORDER BY seat", (rs, row) -> rs.getObject(1, UUID.class), session); }
+    public List<UUID> activePlayerIds(UUID session) { return db.query("SELECT id FROM session_players WHERE session_id=? AND kicked_at IS NULL AND left_at IS NULL ORDER BY seat", (rs, row) -> rs.getObject(1, UUID.class), session); }
+    public long balance(UUID session, UUID player) { return db.queryForObject("SELECT coalesce(sum(amount),0) FROM game_score_entries WHERE session_id=? AND player_id=?", Long.class, session, player); }
+    public void score(UUID session, UUID player, UUID round, String kind, long amount) { db.update("INSERT INTO game_score_entries (session_id, player_id, round_id, kind, amount) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING", session, player, round, kind, amount); }
+    public Instant dbNow() { return db.queryForObject("SELECT clock_timestamp()", Timestamp.class).toInstant(); }
+    public Round current(UUID session) { return db.query("SELECT id,stage_id,question_id,sequence_no,phase,opened_at,deadline,result FROM game_rounds WHERE session_id=? ORDER BY sequence_no DESC LIMIT 1", (rs, row) -> new Round(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getInt(4), rs.getString(5), rs.getTimestamp(6).toInstant(), rs.getTimestamp(7) == null ? null : rs.getTimestamp(7).toInstant(), rs.getObject(8, Integer.class)), session).stream().findFirst().orElse(null); }
+    public Market market(UUID id) { return db.queryForObject("SELECT question,outcome_a,outcome_b,min_bet,max_bet,allow_change,show_pool,no_winners,no_winners_amount,no_bets,no_bets_amount FROM event_version_market_settings WHERE stage_id=?", (rs, row) -> new Market(rs.getString(1),rs.getString(2),rs.getString(3),rs.getInt(4),rs.getInt(5),rs.getBoolean(6),rs.getBoolean(7),rs.getString(8),rs.getInt(9),rs.getString(10),rs.getInt(11)), id); }
+    public String stageType(Round round) { return db.queryForObject("SELECT type FROM event_version_stages WHERE id=?", String.class, round.stageId()); }
 
-    String selectionMode(Round round) {
+    public String selectionMode(Round round) {
         return db.query("SELECT selection_mode FROM event_version_jeopardy_settings WHERE stage_id=?", (rs, row) -> rs.getString(1), round.stageId()).stream().findFirst().orElse("HOST");
     }
 
-    UUID nextSelector(UUID session, Round round) {
+    public UUID nextSelector(UUID session, Round round) {
         Integer previousSeat = db.query("SELECT p.seat FROM game_jeopardy_selectors s JOIN game_rounds r ON r.id=s.round_id JOIN session_players p ON p.id=s.player_id WHERE r.session_id=? AND r.stage_id=? AND r.sequence_no<? ORDER BY r.sequence_no DESC LIMIT 1", (rs, row) -> rs.getInt(1), session, round.stageId(), round.sequence()).stream().findFirst().orElse(0);
         return db.query("SELECT id FROM session_players WHERE session_id=? AND left_at IS NULL AND kicked_at IS NULL ORDER BY CASE WHEN seat>? THEN 0 ELSE 1 END, seat LIMIT 1", (rs, row) -> rs.getObject(1, UUID.class), session, previousSeat).stream().findFirst().orElse(null);
     }
 
-    String questionAnswerMode(Round round) {
+    public String questionAnswerMode(Round round) {
         return "MANUAL";
     }
 

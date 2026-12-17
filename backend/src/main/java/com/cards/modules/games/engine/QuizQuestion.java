@@ -1,4 +1,4 @@
-package com.cards.modules.games;
+package com.cards.modules.games.engine;
 
 import com.cards.modules.content.card.Card;
 import com.cards.modules.content.card.CardSide;
