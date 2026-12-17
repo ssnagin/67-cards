@@ -16,3 +16,18 @@ services:
       ADMINER_DEFAULT_SERVER: postgresql
     ports:
       - "127.0.0.1:${ADMINER_PORT:-8081}:8080"
+
+  # Local-only HTTP: the bridge stores its account and encrypted connections in this volume.
+  zedis:
+    image: vicanso/zedis-web:latest
+    command: ["--listen", "0.0.0.0:7379", "--insecure-cookie"]
+    depends_on:
+      redis-db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${ZEDIS_PORT:-8083}:7379"
+    volumes:
+      - zedis_data:/data
+
+volumes:
+  zedis_data:

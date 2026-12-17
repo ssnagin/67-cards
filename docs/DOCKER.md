@@ -125,7 +125,7 @@ Redisson подключается к одному экземпляру Redis п�
 ставки, дедлайны и журнал баллов хранятся в PostgreSQL, откуда восстанавливается снимок.
 
 Колоды и карточки хранятся в MongoDB, пользователи — в PostgreSQL.
-Для локального просмотра MongoDB и PostgreSQL доступны [Compooss и Adminer](../README.md#просмотр-баз-данных). Они запускаются через отдельный локальный Compose-файл.
+Для локального просмотра MongoDB, PostgreSQL и Redis доступны [Compooss, Adminer и Zedis Web](../README.md#просмотр-баз-данных). Они запускаются через отдельный локальный Compose-файл. Zedis хранит локальную учётную запись и настройки в томе `zedis_data`; его HTTP-порт привязан только к localhost.
 Backend подключается к Mongo через `SPRING_MONGODB_URI` (`mongodb://mongo:27017/cards`).
 Важно: в Spring Boot 4 параметры подключения перенесены в `spring.mongodb.*`;
 устаревший `spring.data.mongodb.uri` игнорируется и молча уводит приложение в базу `test`.

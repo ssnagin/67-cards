@@ -32,21 +32,26 @@ public final class EconomyRules {
 
         var changes = new LinkedHashMap<UUID, Long>();
         players.forEach(id -> changes.put(id, 0L));
+
         var seen = new java.util.HashSet<String>();
         long pot = 0;
         long winningTotal = 0;
+
         for (Bet bet : bets) {
             if (!changes.containsKey(bet.playerId()) || !seen.add(bet.playerId() + ":" + bet.outcome()) || bet.amount() <= 0 || bet.outcome() < 0 || bet.outcome() > 1) throw new IllegalArgumentException("Некорректная ставка");
             pot = Math.addExact(pot, bet.amount());
             changes.put(bet.playerId(), Math.subtractExact(changes.get(bet.playerId()), bet.amount()));
             if (bet.outcome() == winningOutcome) winningTotal = Math.addExact(winningTotal, bet.amount());
         }
+
         if (bets.isEmpty()) { applyPolicy(changes, noBets, noBetsAmount); return Map.copyOf(changes); }
+
         if (winningTotal == 0) {
             if ("RETURN".equals(noWinners)) changes.replaceAll((id, delta) -> 0L);
             else applyPolicy(changes, noWinners, noWinnersAmount);
             return Map.copyOf(changes);
         }
+
         record Share(UUID player, long payout, long remainder) {}
         List<Share> shares = new ArrayList<>();
         long paid = 0;
