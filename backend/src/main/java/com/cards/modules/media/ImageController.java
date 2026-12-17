@@ -50,7 +50,9 @@ public class ImageController {
         if (!id.matches("[a-fA-F0-9]{24}")) throw new IllegalArgumentException("Некорректный идентификатор коллекции");
         return "decks/" + id;
     }
+
     public static String eventScope(UUID id) { return "events/" + id; }
+
     public static ResponseEntity<byte[]> response(byte[] bytes) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("X-Content-Type-Options", "nosniff")
             .contentType(MediaType.parseMediaType("image/webp")).body(bytes);

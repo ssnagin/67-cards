@@ -11,9 +11,11 @@ public final class EconomyRules {
     private EconomyRules() {}
 
     public static long quiz(boolean correct, int points, int bonus, int wrongPenalty, long elapsedMillis, long durationMillis) {
+
         if (points < 0 || bonus < 0 || wrongPenalty < 0 || durationMillis <= 0 || elapsedMillis < 0 || elapsedMillis >= durationMillis) {
             throw new IllegalArgumentException("Некорректные параметры ответа");
         }
+
         if (!correct) return -wrongPenalty;
         return points + Math.multiplyExact((long) bonus, durationMillis - elapsedMillis) / durationMillis;
     }
@@ -23,9 +25,11 @@ public final class EconomyRules {
     /** Returns balance changes, including stakes. Equal fractional remainders are ordered by UUID. */
     public static Map<UUID, Long> market(List<UUID> players, List<Bet> bets, int winningOutcome,
                                          String noWinners, long noWinnersAmount, String noBets, long noBetsAmount) {
+
         if (winningOutcome < 0 || winningOutcome > 1 || noWinnersAmount < 0 || noBetsAmount < 0 || players.stream().distinct().count() != players.size()) {
             throw new IllegalArgumentException("Некорректные параметры расчёта");
         }
+
         var changes = new LinkedHashMap<UUID, Long>();
         players.forEach(id -> changes.put(id, 0L));
         var seen = new java.util.HashSet<String>();
