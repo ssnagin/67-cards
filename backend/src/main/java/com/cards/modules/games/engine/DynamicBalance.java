@@ -10,7 +10,7 @@ public final class DynamicBalance {
     private static final SecureRandom RANDOM = new SecureRandom();
     private final JdbcTemplate db;
     public DynamicBalance(JdbcTemplate db) { this.db = db; }
-    public record Draw(UUID playerId, String playerName, int face, int sides, boolean applied, long balanceBefore, long balanceAfter) {}
+    public record Draw(UUID playerId, String playerName, String playerAvatar, int face, int sides, boolean applied, long balanceBefore, long balanceAfter) {}
 
     public long reward(UUID session, UUID round, UUID player, long amount) {
         if (amount <= 0) return amount;
@@ -48,6 +48,6 @@ public final class DynamicBalance {
         if (applied) db.update("INSERT INTO game_score_entries(session_id,player_id,round_id,kind,amount) VALUES (?, ?, ?, 'LEADER_DRAW', ?)", session, first.id(), round, after-first.balance());
     }
     Draw get(UUID round) {
-        return db.query("SELECT d.player_id,p.name,d.face,d.applied,d.balance_before,d.balance_after FROM game_leader_draws d JOIN session_players p ON p.id=d.player_id WHERE d.round_id=?", (rs,row) -> new Draw(rs.getObject(1,UUID.class),rs.getString(2),rs.getInt(3),6,rs.getBoolean(4),rs.getLong(5),rs.getLong(6)), round).stream().findFirst().orElse(null);
+        return db.query("SELECT d.player_id,p.name,d.face,d.applied,d.balance_before,d.balance_after FROM game_leader_draws d JOIN session_players p ON p.id=d.player_id WHERE d.round_id=?", (rs,row) -> { UUID id = rs.getObject(1,UUID.class); return new Draw(id,rs.getString(2),AvatarRegistry.get(id),rs.getInt(3),6,rs.getBoolean(4),rs.getLong(5),rs.getLong(6)); }, round).stream().findFirst().orElse(null);
     }
 }

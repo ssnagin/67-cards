@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import SkinReel from '~/components/lobby/SkinReel.vue'
 import { CASE_REEL_DURATION_MS, caseReelItems } from '~/utils/content/case-reel.mjs'
+import PlayerAvatar from '~/components/ui/PlayerAvatar.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type CaseView, type CaseResultView, type CaseSectorView } from '~/utils/apiEndpoints'
 
@@ -79,7 +80,10 @@ onBeforeUnmount(() => { stopped = true; generation++; clearTimeout(timer); clear
     <p v-if="!state" class="mt-3 text-muted" role="status">Загружаем кейс…</p>
     <template v-else>
       <p v-if="disconnected" class="mt-3 rounded-control border-2 border-orange-300 bg-orange-50 px-3 py-2 text-sm font-semibold text-orange-800" role="status">Связь потеряна. Данные могут устареть.</p>
-      <p v-if="state.phase === 'RESULT' && selectedResult && (host || display)" class="mt-3 text-sm font-semibold text-muted">Лента игрока: {{ selectedResult.playerName }}</p>
+      <p v-if="state.phase === 'RESULT' && selectedResult && (host || display)" class="mt-3 flex items-center gap-2 text-sm font-semibold text-muted">
+        <PlayerAvatar :avatar="selectedResult.playerAvatar" :name="selectedResult.playerName" size="sm" highlight />
+        <span>Лента игрока: {{ selectedResult.playerName }}</span>
+      </p>
       <SkinReel class="mt-3" :items="reelItems" :result-id="state.phase === 'RESULT' ? selectedResult?.sectorId : null" />
       <template v-if="state.phase !== 'RESULT'">
         <p v-if="state.launchMode === 'HOST'" class="mt-3 text-lg" role="status">{{ host ? 'Игроки готовы. Запустите кейс, когда будете готовы.' : 'Ведущий запускает кейс…' }}</p>
@@ -111,14 +115,20 @@ onBeforeUnmount(() => { stopped = true; generation++; clearTimeout(timer); clear
             <p v-if="!state.results.length" class="mt-3 text-muted">Нет результатов: в раунде не было активных игроков.</p>
             <ul v-else class="mt-4 space-y-2">
               <li v-for="result in state.results" :key="result.playerId" class="rounded-control border-2 border-divider bg-raised p-3">
-                <p class="break-words font-semibold">{{ result.playerName }} — {{ result.sectorTitle }}</p>
+                <div class="flex flex-wrap items-center gap-2">
+                  <PlayerAvatar :avatar="result.playerAvatar" :name="result.playerName" size="md" highlight />
+                  <p class="break-words font-semibold">{{ result.playerName }} — {{ result.sectorTitle }}</p>
+                </div>
                 <p class="mt-1">Эффект: {{ resultEffect(result) }}</p>
                 <p class="mt-1">Изменение: <span class="tabular-nums">{{ signed(result.change) }} баллов</span><span v-if="result.change !== result.baseAmount" class="text-muted"> (с учётом модификатора)</span> · баланс {{ result.balance }}</p>
               </li>
             </ul>
           </template>
           <template v-else-if="state.myResult">
-            <p class="mt-4 text-lg font-semibold break-words">Вам выпало: {{ state.myResult.sectorTitle }}</p>
+            <div class="mt-4 flex items-center justify-center gap-2">
+              <PlayerAvatar :avatar="state.myResult.playerAvatar" :name="state.myResult.playerName" size="md" highlight />
+              <p class="text-lg font-semibold break-words">Вам выпало: {{ state.myResult.sectorTitle }}</p>
+            </div>
             <p class="mt-1">Эффект: {{ resultEffect(state.myResult) }}</p>
             <p class="mt-1 text-lg">Изменение: {{ signed(state.myResult.change) }} баллов<span v-if="state.myResult.change !== state.myResult.baseAmount" class="text-muted"> (с учётом модификатора)</span> · баланс {{ state.myResult.balance }}</p>
           </template>

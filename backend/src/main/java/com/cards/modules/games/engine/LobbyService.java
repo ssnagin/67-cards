@@ -174,6 +174,7 @@ public class LobbyService {
         db.update("""
             INSERT INTO session_players (id, session_id, name, seat, token_hash, join_request_id) VALUES (?, ?, ?, ?, ?, ?)
             """, playerId, room.id(), name, seat, tokenHash, requestId);
+        AvatarRegistry.put(playerId, request.avatar());
         return joinResult(room, playerId, token);
     }
 
@@ -186,6 +187,7 @@ public class LobbyService {
         String name = username.strip();
         if (name.isBlank() || name.codePoints().anyMatch(Character::isISOControl)) throw new LobbyException(HttpStatus.BAD_REQUEST, "Измените имя профиля: оно содержит недопустимые символы");
         if (name.codePointCount(0, name.length()) > 80) name = name.substring(0, name.offsetByCodePoints(0, 80));
+        String avatar = request.avatar();
         Optional<Room> matching = request.inviteId() == null
             ? room("FROM game_sessions s WHERE s.join_code=? FOR UPDATE", request.code())
             : room("FROM game_sessions s WHERE s.join_code=? AND s.invite_id=? FOR UPDATE", request.code(), UUID.fromString(request.inviteId()));
@@ -207,6 +209,7 @@ public class LobbyService {
                 if (seat == null) throw new LobbyException(HttpStatus.CONFLICT, "В лобби уже 30 игроков");
                 db.update("UPDATE session_players SET name=?, seat=?, token_hash=?, join_request_id=?, kicked_at=NULL, left_at=NULL WHERE id=?", name, seat, tokenHash, requestId, previous[0]);
             } else db.update("UPDATE session_players SET name=?, token_hash=?, join_request_id=? WHERE id=?", name, tokenHash, requestId, previous[0]);
+            AvatarRegistry.put((UUID) previous[0], avatar);
             return joinResult(room, (UUID) previous[0], token);
         }
         if (room.status() != LobbyModels.Status.LOBBY) throw new LobbyException(HttpStatus.NOT_FOUND, "Игра уже началась");
@@ -214,6 +217,7 @@ public class LobbyService {
         if (seat == null) throw new LobbyException(HttpStatus.CONFLICT, "В лобби уже 30 игроков");
         UUID playerId = UUID.randomUUID();
         db.update("INSERT INTO session_players(id,session_id,name,seat,token_hash,join_request_id,user_id) VALUES (?,?,?,?,?,?,?)", playerId, room.id(), name, seat, tokenHash, requestId, userId);
+        AvatarRegistry.put(playerId, avatar);
         return joinResult(room, playerId, token);
     }
 
@@ -251,7 +255,7 @@ public class LobbyService {
 
     private List<LobbyModels.Player> players(UUID sessionId) {
         return db.query("SELECT id, name FROM session_players WHERE session_id=? AND kicked_at IS NULL AND left_at IS NULL ORDER BY seat",
-            (rs, row) -> new LobbyModels.Player(rs.getObject(1, UUID.class), rs.getString(2)), sessionId);
+            (rs, row) -> { UUID id = rs.getObject(1, UUID.class); return new LobbyModels.Player(id, rs.getString(2), AvatarRegistry.get(id)); }, sessionId);
     }
 
     private LobbyModels.HostSession hostSnapshot(Room room, Instant now) {

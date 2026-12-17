@@ -1,5 +1,7 @@
 package com.cards.modules.games.engine.modes;
 
+import com.cards.modules.games.engine.AvatarRegistry;
+
 import com.cards.modules.games.engine.PlayService;
 import com.cards.modules.games.model.play.*;
 import com.cards.modules.games.persistence.PlayRepository;
@@ -107,7 +109,7 @@ public final class AuctionMode {
             JOIN session_players p ON p.id=b.player_id
             WHERE b.round_id=? AND p.left_at IS NULL AND p.kicked_at IS NULL
             ORDER BY b.amount DESC,b.accepted_at,b.id
-            """, (rs, row) -> new AuctionBid(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getLong(4), rs.getTimestamp(5).toInstant()), roundId);
+            """, (rs, row) -> { UUID playerId = rs.getObject(2, UUID.class); return new AuctionBid(rs.getObject(1, UUID.class), playerId, rs.getString(3), AvatarRegistry.get(playerId), rs.getLong(4), rs.getTimestamp(5).toInstant()); }, roundId);
     }
 
     private AuctionState auctionState(UUID session, UUID viewer) {
@@ -123,9 +125,9 @@ public final class AuctionMode {
         AuctionBid top = bids.isEmpty() ? null : bids.getFirst();
         int accepted = db.queryForObject("SELECT count(*)::integer FROM game_auction_bids WHERE round_id=?", Integer.class, round.id());
         long minimum = AuctionRules.minimumBid(lot.startPrice(), top == null ? null : top.amount(), accepted, config.minimumStep(), config.stepType());
-        record Winner(UUID id, String name, Long bid) {}
+        record Winner(UUID id, String name, String avatar, Long bid) {}
         var winner = db.query("SELECT ar.winner_id,w.name,ar.winning_bid FROM game_auction_rounds ar LEFT JOIN session_players w ON w.id=ar.winner_id WHERE ar.round_id=?",
-            (rs, row) -> new Winner(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, Long.class)), round.id()).stream().findFirst().orElse(new Winner(null, null, null));
+            (rs, row) -> { UUID winnerId = rs.getObject(1, UUID.class); return new Winner(winnerId, rs.getString(2), AvatarRegistry.get(winnerId), rs.getObject(3, Long.class)); }, round.id()).stream().findFirst().orElse(new Winner(null, null, null, null));
         Long myBid = null;
         Long viewerBalance = null;
         if (viewer != null) {
@@ -133,8 +135,8 @@ public final class AuctionMode {
             myBid = db.query("SELECT amount FROM game_auction_bids WHERE round_id=? AND player_id=? ORDER BY amount DESC LIMIT 1", (rs, row) -> rs.getLong(1), round.id(), viewer).stream().findFirst().orElse(null);
         }
         return new AuctionState(round.id(), round.phase(), lot, top == null ? null : top.amount(),
-            top == null ? null : top.playerId(), top == null ? null : top.playerName(), minimum,
-            round.opened(), round.deadline(), config.closeMode(), winner.id(), winner.name(), winner.bid(),
+            top == null ? null : top.playerId(), top == null ? null : top.playerName(), top == null ? null : top.playerAvatar(), minimum,
+            round.opened(), round.deadline(), config.closeMode(), winner.id(), winner.name(), winner.avatar(), winner.bid(),
             viewer, myBid, viewerBalance, viewer == null ? bids : List.of(), repository.dbNow());
     }
 

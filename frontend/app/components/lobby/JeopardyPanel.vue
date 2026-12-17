@@ -3,6 +3,7 @@ import BlocksView from '~/components/content/BlocksView.vue'
 import MediaImage from '~/components/content/MediaImage.vue'
 import { boardRows as makeBoardRows, boardQuestion } from '~/utils/content/jeopardy-board.mjs'
 import StatusBadge from '~/components/ui/StatusBadge.vue'
+import PlayerAvatar from '~/components/ui/PlayerAvatar.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type GameView, type JeopardyView } from '~/utils/apiEndpoints'
 import type { ContentBlock } from '~/types/content/card'
@@ -122,7 +123,10 @@ async function judge() {
     <template v-else>
       <div v-if="state.phase === 'BOARD'" class="mt-4 space-y-3">
         <p v-if="state.selectionMode === 'HOST'" class="text-sm font-semibold text-muted">{{ host ? 'Выберите вопрос на поле.' : 'Ведущий выбирает вопрос.' }}</p>
-        <p v-else-if="state.selectionMode === 'ROUND_ROBIN'" class="text-sm font-semibold text-muted">{{ state.canSelect ? 'Ваша очередь выбрать вопрос.' : state.selectorName ? `Вопрос выбирает ${state.selectorName}.` : 'Нет активных игроков для выбора вопроса.' }}</p>
+        <p v-else-if="state.selectionMode === 'ROUND_ROBIN'" class="flex flex-wrap items-center gap-2 text-sm font-semibold text-muted">
+          <PlayerAvatar v-if="!state.canSelect && state.selectorName" :avatar="state.selectorAvatar" :name="state.selectorName" size="sm" highlight />
+          <span>{{ state.canSelect ? 'Ваша очередь выбрать вопрос.' : state.selectorName ? `Вопрос выбирает ${state.selectorName}.` : 'Нет активных игроков для выбора вопроса.' }}</span>
+        </p>
         <div v-else class="space-y-2">
           <p class="text-sm font-semibold text-muted">{{ state.myVote ? 'Ваш голос принят.' : host ? 'Игроки голосуют за вопрос.' : 'Выберите вопрос для голосования.' }} Голосов: {{ state.votes }} / {{ state.voters }}.</p>
           <button v-if="host" type="button" class="btn-secondary" :disabled="busy || disconnected || !state.votes" @click="closeVote">Завершить голосование</button>
@@ -157,7 +161,10 @@ async function judge() {
         <p v-if="!host && state.respondentId && state.phase !== 'RESULT'" class="mt-3 text-sm font-semibold text-muted">Игрок отвечает устно. Ведущий оценит ответ.</p>
         <p v-if="game.phase === 'PREPARING' && matchingGame && opensIn > 0" class="mt-3 text-sm font-semibold text-teal-700" role="timer">Приготовьтесь: вопрос откроется примерно через {{ opensIn }} сек.</p>
         <p v-if="game.phase === 'OPEN' && matchingGame" class="mt-3 text-sm font-semibold text-teal-700" role="timer">До закрытия готовности примерно {{ closesIn }} сек.</p>
-        <p v-if="state.respondentName" class="mt-3 text-lg font-bold" role="status">Отвечает: {{ state.respondentName }}</p>
+        <div v-if="state.respondentName" class="mt-3 flex flex-wrap items-center gap-2" role="status">
+          <PlayerAvatar :avatar="state.respondentAvatar" :name="state.respondentName" size="md" highlight />
+          <p class="text-lg font-bold">Отвечает: {{ state.respondentName }}</p>
+        </div>
         <p v-if="readyPosition !== null" class="mt-3 rounded-control border-2 border-sage-400 bg-sage-50 px-3 py-2 text-sm font-bold text-sage-800" role="status">✓ Готовность принята. Ваша позиция: {{ readyPosition }}.</p>
         <button v-if="!host && state.phase === 'OPEN' && readyPosition === null" type="button" class="btn-primary mt-4 !min-h-14 !px-8 !text-lg" :disabled="busy || disconnected" @click="ready">Готов!</button>
 
