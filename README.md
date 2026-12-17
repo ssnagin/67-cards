@@ -131,14 +131,49 @@ docker compose --env-file credentials.env stop
 
 ## Просмотр баз данных
 
-Из корня проекта с настроенным `credentials.env` выполни:
+Для локального просмотра доступны Adminer для PostgreSQL, Compooss для MongoDB и
+Zedis Web для Redis. Они находятся в отдельном Compose-файле и не запускаются
+при обычном запуске проекта. Из корня проекта с настроенным `credentials.env`
+запусти все три:
 
 ```bash
-docker compose --env-file credentials.env -f docker-compose.yml -f docker-compose.db-tools.yml up -d compooss adminer
+docker compose --env-file credentials.env -f docker-compose.yml -f docker-compose.db-tools.yml up -d adminer compooss zedis
 ```
 
-- Открой [Compooss](http://127.0.0.1:8082/) и подключись к `mongodb://mongo:27017/cards`. Порт можно изменить через `COMPOOSS_PORT`.
-- Открой [Adminer](http://127.0.0.1:8081/), выбери PostgreSQL и укажи сервер `postgresql`. Имя пользователя, пароль и базу возьми из `POSTGRES_USER`, `POSTGRES_PASSWORD` и `POSTGRES_DB` в `credentials.env`. Порт можно изменить через `ADMINER_PORT`.
+Compose также поднимет PostgreSQL, MongoDB и Redis, если они ещё не запущены.
+Первый запуск может потребовать загрузки образов из Docker Hub.
+
+1. **PostgreSQL — [Adminer](http://127.0.0.1:8081/).** Выбери PostgreSQL,
+   сервер `postgresql`, а имя пользователя, пароль и базу возьми из
+   `POSTGRES_USER`, `POSTGRES_PASSWORD` и `POSTGRES_DB` в `credentials.env`.
+   Порт страницы можно изменить через `ADMINER_PORT`.
+2. **MongoDB — [Compooss](http://127.0.0.1:8082/).** Подключись к
+   `mongodb://mongo:27017/cards`. Порт страницы задаётся через `COMPOOSS_PORT`.
+3. **Redis — [Zedis Web](http://127.0.0.1:8083/).** При первом входе создай
+   администратора Zedis: одноразовый setup token выведен в журнале контейнера.
+   Его можно посмотреть командой:
+
+   ```bash
+   docker compose --env-file credentials.env -f docker-compose.yml -f docker-compose.db-tools.yml logs zedis
+   ```
+
+   В Zedis добавь подключение к Redis: адрес `redis-db`, порт `6379`, база `0`;
+   в стандартной конфигурации проекта пароль Redis не задан. Это адрес внутри
+   сети Docker, поэтому не заменяй его на `localhost`. Порт страницы можно
+   изменить через `ZEDIS_PORT`.
+
+Чтобы сэкономить память, можно запустить только нужный просмотрщик: замени
+`adminer compooss zedis` в первой команде на его имя. Для остановки всех трёх
+без остановки баз и без удаления данных Zedis выполни:
+
+```bash
+docker compose --env-file credentials.env -f docker-compose.yml -f docker-compose.db-tools.yml stop adminer compooss zedis
+```
+
+Учётная запись и настройки Zedis сохраняются в томе `zedis_data`. Все три
+страницы доступны только на `127.0.0.1` этого компьютера. Параметр
+`--insecure-cookie` разрешает вход в Zedis по локальному HTTP; не публикуй эту
+конфигурацию наружу. `docker compose down -v` удаляет тома, включая данные баз.
 
 ## Production
 

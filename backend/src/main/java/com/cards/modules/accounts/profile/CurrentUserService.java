@@ -20,10 +20,13 @@ import lombok.RequiredArgsConstructor;
 @Service
 @RequiredArgsConstructor
 public class CurrentUserService implements CurrentUserId {
+
     private final UserRepository userRepository;
 
     public Users getCurrentUser() {
+
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+
         if (authentication == null || !authentication.isAuthenticated()) {
             throw new NotFoundException("Пользователь не найден");
         }
