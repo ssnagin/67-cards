@@ -1,7 +1,9 @@
 import type { Card } from '~/types/content/card'
 
 type Fact = [question: string, answer: string]
-export type CollectionTemplate = { id: string; title: string; mode: 'normal' | 'game'; cards: Partial<Card>[] }
+export type CollectionTemplateCategory = { key: string; title: string }
+export type CollectionTemplate = { id: string; title: string; mode: 'normal' | 'game'; categories?: CollectionTemplateCategory[]; cards: Partial<Card>[] }
+export const defaultCategoryTitle = 'Общие вопросы'
 const history: Fact[] = [
   ['В каком году произошло Крещение Руси?', '988'], ['В каком году состоялась Куликовская битва?', '1380'],
   ['В каком году состоялось стояние на Угре?', '1480'], ['В каком году Иван IV принял царский титул?', '1547'],
@@ -114,9 +116,30 @@ const computing = concepts.flatMap(([term, definition]) => [
   [`Что такое ${term}?`, definition], [`Как называется ${definition}?`, term],
 ] as Fact[])
 
+// Группы задают категории «Своей игры» для шаблонов: размеры покрывают все карточки шаблона.
+type TemplateGroup = CollectionTemplateCategory & { size: number }
+const historyGroups: TemplateGroup[] = [
+  { key: 'ancient', title: 'Древняя Русь', size: 4 },
+  { key: 'troubles', title: 'Смутное время', size: 3 },
+  { key: 'empire', title: 'Российская империя', size: 7 },
+  { key: 'xx', title: 'XX век', size: 6 },
+]
+const itmoGroups: TemplateGroup[] = [
+  { key: 'history', title: 'История ИТМО', size: 10 },
+  { key: 'tech', title: 'Технологии и информатика', size: 10 },
+]
+function assignCategories(cards: Partial<Card>[], groups: TemplateGroup[]): Partial<Card>[] {
+  let index = 0
+  for (const group of groups) {
+    for (let i = 0; i < group.size && index < cards.length; i++, index++) cards[index]!.categoryId = group.key
+  }
+  return cards
+}
+const toCategories = (groups: TemplateGroup[]): CollectionTemplateCategory[] => groups.map(({ key, title }) => ({ key, title }))
+
 export const collectionTemplates: CollectionTemplate[] = [
-  { id: 'history', title: 'История России · 20 вопросов', mode: 'game', cards: quiz(history) },
-  { id: 'itmo', title: 'ИТМО и технологии · 20 вопросов', mode: 'game', cards: quiz(itmo, itmoWrong) },
+  { id: 'history', title: 'История России · 20 вопросов', mode: 'game', categories: toCategories(historyGroups), cards: assignCategories(quiz(history), historyGroups) },
+  { id: 'itmo', title: 'ИТМО и технологии · 20 вопросов', mode: 'game', categories: toCategories(itmoGroups), cards: assignCategories(quiz(itmo, itmoWrong), itmoGroups) },
   { id: 'math', title: 'Математический анализ · 40 карточек', mode: 'normal', cards: math.map(([q, a], i) => card(q, a, i)) },
   { id: 'computing', title: 'Компьютеры, ОС и сети · 80 карточек', mode: 'normal', cards: computing.map(([q, a], i) => card(q, a, i)) },
 ]

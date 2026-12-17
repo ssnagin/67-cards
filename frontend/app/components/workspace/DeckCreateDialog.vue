@@ -2,7 +2,7 @@
 import AppIcon from '~/components/base/AppIcon.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints } from '~/utils/apiEndpoints'
-import { collectionTemplates } from '~/utils/content/templates'
+import { collectionTemplates, defaultCategoryTitle } from '~/utils/content/templates'
 import type { Deck } from '~/types/content/deck'
 
 const emit = defineEmits<{ close: []; created: [deck: Deck] }>()
@@ -38,11 +38,33 @@ async function submit() {
     })
     const template = collectionTemplates.find(item => item.id === newTemplate.value && item.mode === newMode.value)
     if (template) {
-      try { await api.request(apiEndpoints.cards(deck.id).createBatch, { body: { cards: template.cards } }) }
-      catch {
+      try {
+        // Карточки без названия категории создаются как есть; категории шаблона
+        // получают серверные идентификаторы и переносятся в карточки.
+        const cards = template.cards.map(({ categoryId: _categoryKey, ...card }) => card)
+        if (deck.type === 'JEOPARDY') {
+          const categoryIds = new Map<string, string>()
+          const categories = template.categories?.length ? template.categories : [{ key: '', title: defaultCategoryTitle }]
+          for (const category of categories) {
+            const created = await api.request(apiEndpoints.categories(deck.id).create, { body: { title: category.title } })
+            categoryIds.set(category.key, created.id)
+          }
+          const fallbackId = categoryIds.values().next().value
+          const mapped = template.cards.map(({ categoryId, ...card }) => ({
+            ...card,
+            categoryId: categoryIds.get(categoryId ?? '') ?? fallbackId ?? null,
+          }))
+          await api.request(apiEndpoints.cards(deck.id).createBatch, { body: { cards: mapped } })
+        } else {
+          await api.request(apiEndpoints.cards(deck.id).createBatch, { body: { cards } })
+        }
+      } catch {
         emit('created', deck)
         return
       }
+    } else if (deck.type === 'JEOPARDY') {
+      try { await api.request(apiEndpoints.categories(deck.id).create, { body: { title: defaultCategoryTitle } }) }
+      catch { /* коллекция остаётся созданной; категорию можно добавить в редакторе. */ }
     }
     emit('created', deck)
   } catch {
