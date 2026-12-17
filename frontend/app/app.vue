@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <NuxtLayout class="min-h-dvh bg-canvas font-sans text-content">
     <NuxtPage />
-  </div>
+  </NuxtLayout>
 </template>

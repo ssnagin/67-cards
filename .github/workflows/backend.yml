@@ -1,27 +1,57 @@
 name: Deploy Spring Boot backend
 
 on:
-  push:
-    branches:
-      - main # Пайплайн сработает при пуше в ветку main
-      # - dev-production
+  workflow_dispatch:
+
+concurrency:
+  group: backend-production
+  cancel-in-progress: false
 
 jobs:
   build-and-deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: production
 
     steps:
       # 1. Скачиваем код репозитория
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Create credentials.env (postgres credentials) file for Docker
+      - name: Prepare Compose configuration
+        env:
+          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          POSTGRES_DB: ${{ secrets.POSTGRES_DB }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
         run: |
-          cat > credentials.env << 'EOF'
-          POSTGRES_USER=${{ secrets.POSTGRES_USER }}
-          POSTGRES_PASSWORD=${{ secrets.POSTGRES_PASSWORD }}
-          POSTGRES_DB=${{ secrets.POSTGRES_DB }}
-          EOF
+          umask 077
+          python3 - <<'PYTHON'
+          import base64
+          import json
+          import os
+          from pathlib import Path
+
+          names = ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB", "JWT_SECRET")
+          values = {name: os.environ[name] for name in names}
+          for name, value in values.items():
+              if not value.strip() or any(c in value for c in "\r\n"):
+                  raise SystemExit(f"{name} must be a nonempty single-line secret")
+          try:
+              valid_key = len(base64.b64decode(values["JWT_SECRET"], validate=True)) >= 32
+          except ValueError:
+              valid_key = False
+          if not valid_key:
+              raise SystemExit("JWT_SECRET must be Base64 encoding at least 32 bytes")
+
+          # Compose expands dollars in double-quoted dotenv values.
+          Path("credentials.env").write_text(
+              "".join(f"{name}={json.dumps(value.replace('$', '$$'), ensure_ascii=False)}\n"
+                      for name, value in values.items()),
+              encoding="utf-8",
+          )
+          PYTHON
+          docker compose --env-file credentials.env config --quiet
 
       # 2. Настраиваем Java 25 (используем Foojay для автоподкачки, если нужно)
       - name: Set up JDK 25
@@ -40,7 +70,14 @@ jobs:
         working-directory: ./backend
         run: ./gradlew clean build
 
-      # 5. Создаем рабочую директорию на сервере и копируем туда файлы (jar + compose)
+      - name: Package deploy context
+        run: |
+          umask 077
+          tar -czf backend-release.tar.gz \
+            backend/gradlew backend/build.gradle.kts backend/settings.gradle.kts \
+            backend/gradle backend/src Dockerfile .dockerignore \
+            docker-compose.yml redis.conf credentials.env
+
       - name: Copy files via SSH (SCP)
         uses: appleboy/scp-action@v1.0.0
         with:
@@ -49,9 +86,8 @@ jobs:
           key: ${{ secrets.SSH_KEY }}
           port: ${{ secrets.PORT }}
           passphrase: ${{ secrets.SSH_PASSPHRASE }}
-          source: "backend/build/libs/app.jar,docker-compose.yml,Dockerfile,.dockerignore,redis.conf,credentials.env"
+          source: backend-release.tar.gz
           target: "~/67-cards"
-          strip_components: 0 # Сохраняет структуру папок build/libs/ для Dockerfile
 
       # 6. Подключаемся по SSH и перезапускаем Docker-контейнеры
       - name: Execute remote SSH commands to deploy
@@ -63,13 +99,15 @@ jobs:
           port: ${{ secrets.PORT }}
           passphrase: ${{ secrets.SSH_PASSPHRASE }}
           script: |
+            set -eu
             cd ~/67-cards
-            # Останавливаем старые контейнеры, если они были запущены
-            docker compose --env-file credentials.env down --remove-orphans
-
-            # В теории можно переделать создание credentials.env так, чтобы он создавался здесь, а не отдельным пунктом (типа безопаснее). Но мне лень + и так работает
-
-            # Пересобираем образ приложения из нового .jar и поднимаем все в фоне (причем используем credentials.env вместо .env)
-            docker compose --env-file credentials.env up -d --build
-            # Удаляем старые зависшие слои докера, чтобы не забивать диск сервера
-            docker image prune -f
+            umask 077
+            stage=$(mktemp -d)
+            trap 'rm -rf -- "$stage"; rm -f -- backend-release.tar.gz' EXIT
+            tar -xzf backend-release.tar.gz -C "$stage"
+            docker compose -p 67-cards --project-directory "$stage" --env-file "$stage/credentials.env" config --quiet
+            docker compose -p 67-cards --project-directory "$stage" --env-file "$stage/credentials.env" build spring-app
+            install -m 600 "$stage/credentials.env" credentials.env
+            install -m 644 "$stage/docker-compose.yml" docker-compose.yml
+            install -m 644 "$stage/redis.conf" redis.conf
+            docker compose -p 67-cards --env-file credentials.env up -d --no-build

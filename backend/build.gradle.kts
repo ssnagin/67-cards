@@ -18,27 +18,38 @@ dependencies {
     // Spring boot
     implementation("org.springframework.boot:spring-boot-starter")
     implementation("org.springframework.boot:spring-boot-starter-web")
+    implementation("software.amazon.awssdk:s3:2.31.66")
     testImplementation("org.springframework.boot:spring-boot-starter-test")
+    testImplementation("org.testcontainers:testcontainers-junit-jupiter")
 
+    // Spring Security
+    implementation("org.springframework.boot:spring-boot-starter-security")
+    implementation("org.springframework.boot:spring-boot-starter-security-oauth2-resource-server")
     // Redis
-    // implementation("org.springframework.boot:spring-boot-starter-data-redis")
-    // implementation("org.redisson:redisson:4.7.0")
-    // testImplementation("org.testcontainers:testcontainers")
-    // testImplementation("org.testcontainers:testcontainers-junit-jupiter")
+    implementation("org.redisson:redisson:4.7.0")
     
     // Swagger
     // implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.1")
 
-    // Lombok
-    // compileOnly("org.projectlombok:lombok")
-    // annotationProcessor("org.projectlombok:lombok")
+    //Lombok
+    compileOnly("org.projectlombok:lombok")
+    annotationProcessor("org.projectlombok:lombok")
 
-    // JPA (postgres)
-    // implementation("org.springframework.boot:spring-boot-starter-data-jpa")
-    // runtimeOnly("org.postgresql:postgresql")
+    //mongoDb
+    implementation("org.springframework.boot:spring-boot-starter-data-mongodb")
+
+ //   JPA (postgres)
+    implementation("org.springframework.boot:spring-boot-starter-data-jpa")
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
+    runtimeOnly("org.flywaydb:flyway-database-postgresql")
+    runtimeOnly("org.postgresql:postgresql")
 
     // Validation (RegisterRequest/LoginRequest)
-    // implementation("org.springframework.boot:spring-boot-starter-validation")
+    implementation("org.springframework.boot:spring-boot-starter-validation")
+
+    //Tests
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("org.springframework.boot:spring-boot-starter-test")
 
 }
 
