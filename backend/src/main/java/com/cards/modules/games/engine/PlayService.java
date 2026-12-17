@@ -21,8 +21,8 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -46,28 +46,22 @@ public class PlayService {
     void setQuestionCache(PublishedQuestionCache questionCache) {
         this.viewReader.setQuestionCache(questionCache);
     }
-    public PlayService(JdbcTemplate db, ObjectMapper json) {
+    public PlayService(JdbcTemplate db, ObjectMapper json, PlatformTransactionManager transactionManager) {
         this.db = db;
         this.repository = new PlayRepository(db);
         this.viewReader = new PlayViewReader(db, json, repository);
         this.jeopardyViewReader = new JeopardyViewReader(db, json, repository);
         this.json = json;
-        var dataSource = db.getDataSource();
-        if (dataSource == null) {
-            readTx = null;
-            writeTx = null;
-        } else {
-            var manager = new JdbcTransactionManager(dataSource);
-            readTx = new TransactionTemplate(manager);
-            readTx.setReadOnly(true);
-            readTx.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
-            writeTx = new TransactionTemplate(manager);
-        }
+        // Use the same JPA transaction manager as @Transactional, including for JDBC operations.
+        readTx = new TransactionTemplate(transactionManager);
+        readTx.setReadOnly(true);
+        readTx.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        writeTx = new TransactionTemplate(transactionManager);
     }
 
     /** Read-only requests never wait for the room lock unless a deadline actually needs settling. */
     private <T> T inRead(Supplier<T> action) {
-        return readTx == null ? action.get() : readTx.execute(status -> action.get());
+        return readTx.execute(status -> action.get());
     }
 
     private void settleLocked(UUID session) {
@@ -75,8 +69,7 @@ public class PlayService {
             Session locked = repository.lock(session);
             if (locked.status().equals("RUNNING")) settleDue(session);
         };
-        if (writeTx == null) settle.run();
-        else writeTx.executeWithoutResult(status -> settle.run());
+        writeTx.executeWithoutResult(status -> settle.run());
     }
 
     public record Option(int position, String text) {}

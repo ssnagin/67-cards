@@ -25,7 +25,9 @@ import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.orm.jpa.JpaTransactionManager;
+import org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean;
+import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.testcontainers.DockerClientFactory;
@@ -70,6 +72,8 @@ class LobbyPostgresTest {
     private LobbyService lobbies;
     private PlayService play;
     private JeopardyBuzzer buzzer;
+    private LocalContainerEntityManagerFactoryBean entityManagerFactory;
+    private JpaTransactionManager transactionManager;
     private long owner;
     private long other;
 
@@ -103,6 +107,12 @@ class LobbyPostgresTest {
         Flyway.configure().dataSource(dataSource).schemas(schema).load().migrate();
         dataSource.setSchema(schema);
         db = new JdbcTemplate(dataSource);
+        entityManagerFactory = new LocalContainerEntityManagerFactoryBean();
+        entityManagerFactory.setDataSource(dataSource);
+        entityManagerFactory.setPackagesToScan("com.cards.modules.accounts.persistence");
+        entityManagerFactory.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
+        entityManagerFactory.afterPropertiesSet();
+        transactionManager = new JpaTransactionManager(entityManagerFactory.getObject());
         owner = insertUser("host@example.com");
         other = insertUser("other@example.com");
 
@@ -115,17 +125,18 @@ class LobbyPostgresTest {
         when(cards.list("astronomy", owner)).thenReturn(List.of(question()));
 
         var transaction = new TransactionInterceptor();
-        transaction.setTransactionManager(new JdbcTransactionManager(dataSource));
+        transaction.setTransactionManager(transactionManager);
         transaction.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         games = transactional(new GameService(db, cards, access, new JsonMapper()), GameService.class, transaction);
         lobbies = transactional(new LobbyService(db, new SecretKeySpec(randomBytes(), "HmacSHA256"), games),
             LobbyService.class, transaction);
-        play = transactional(new PlayService(db, new JsonMapper()), PlayService.class, transaction);
+        play = transactional(new PlayService(db, new JsonMapper(), transactionManager), PlayService.class, transaction);
         buzzer = transactional(new JeopardyBuzzer(db), JeopardyBuzzer.class, transaction);
     }
 
     @AfterEach
     void dropSchema() {
+        if (entityManagerFactory != null) entityManagerFactory.destroy();
         if (db != null) db.execute("DROP SCHEMA " + schema + " CASCADE");
     }
 
@@ -137,6 +148,23 @@ class LobbyPostgresTest {
         assertThat(lobbies.host(lobby.id(), owner)).isNotNull();
         games.delete(event, owner);
         assertThat(db.queryForObject("SELECT count(*) FROM game_sessions WHERE id=?", Integer.class, lobby.id())).isZero();
+    }
+
+    @Test
+    void gameCommandJoinsJpaTransactionAndRollsBackTogetherWithJdbc() {
+        var lobby = openPublishedRoom();
+        var guest = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        play.start(lobby.id(), owner);
+        UUID command = UUID.randomUUID();
+
+        var tx = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        assertThatExceptionOfType(IllegalStateException.class).isThrownBy(() -> tx.executeWithoutResult(status -> {
+            play.adjust(lobby.id(), owner, command, guest.playerId(), 25, "Проверка отката");
+            assertThat(db.queryForObject("SELECT count(*) FROM game_manual_adjustments WHERE id=?", Integer.class, command)).isEqualTo(1);
+            throw new IllegalStateException("rollback");
+        }));
+        assertThat(db.queryForObject("SELECT count(*) FROM game_manual_adjustments WHERE id=?", Integer.class, command)).isZero();
+        assertThat(db.queryForObject("SELECT count(*) FROM game_score_entries WHERE session_id=? AND player_id=? AND kind='MANUAL'", Integer.class, lobby.id(), guest.playerId())).isZero();
     }
 
     @Test
@@ -526,7 +554,7 @@ class LobbyPostgresTest {
         when(access.getDeckForRead("astronomy", owner)).thenReturn(deck);
         when(cards.list("astronomy", owner)).thenReturn(List.of(source, source2));
         var transaction = new TransactionInterceptor();
-        transaction.setTransactionManager(new JdbcTransactionManager(db.getDataSource()));
+        transaction.setTransactionManager(transactionManager);
         transaction.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         var gameService = transactional(new GameService(db, cards, access, new JsonMapper()), GameService.class, transaction);
         var lobbyService = transactional(new LobbyService(db, new SecretKeySpec(randomBytes(), "HmacSHA256"), gameService), LobbyService.class, transaction);
@@ -578,7 +606,7 @@ class LobbyPostgresTest {
         when(access.getDeckForRead("astronomy", owner)).thenReturn(deck);
         when(cards.list("astronomy", owner)).thenReturn(List.of(source));
         var transaction = new TransactionInterceptor();
-        transaction.setTransactionManager(new JdbcTransactionManager(db.getDataSource()));
+        transaction.setTransactionManager(transactionManager);
         transaction.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         var gameService = transactional(new GameService(db, cards, access, new JsonMapper()), GameService.class, transaction);
         var lobbyService = transactional(new LobbyService(db, new SecretKeySpec(randomBytes(), "HmacSHA256"), gameService), LobbyService.class, transaction);
@@ -620,7 +648,7 @@ class LobbyPostgresTest {
         when(access.getDeckForRead("astronomy", owner)).thenReturn(deck);
         when(cards.list("astronomy", owner)).thenReturn(List.of(source));
         var transaction = new TransactionInterceptor();
-        transaction.setTransactionManager(new JdbcTransactionManager(db.getDataSource()));
+        transaction.setTransactionManager(transactionManager);
         transaction.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         var gameService = transactional(new GameService(db, cards, access, new JsonMapper()), GameService.class, transaction);
         var lobbyService = transactional(new LobbyService(db, new SecretKeySpec(randomBytes(), "HmacSHA256"), gameService), LobbyService.class, transaction);
