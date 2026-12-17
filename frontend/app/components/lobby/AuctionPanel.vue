@@ -2,6 +2,7 @@
 import MediaImage from '~/components/content/MediaImage.vue'
 import StatusBadge from '~/components/ui/StatusBadge.vue'
 import PlayerAvatar from '~/components/ui/PlayerAvatar.vue'
+import NumberInput from '~/components/ui/NumberInput.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type AuctionView } from '~/utils/apiEndpoints'
 
@@ -235,7 +236,17 @@ async function close() {
         <p v-else-if="outbid" class="mt-3 rounded-control border-2 border-orange-300 bg-orange-50 px-3 py-2 text-sm font-bold text-orange-800" role="status">! Вашу ставку перебили. Следующая минимальная — {{ auction.minimumBid }} баллов.</p>
         <form v-if="openEnough" class="mt-4 space-y-2" novalidate @submit.prevent="bid">
           <label class="block text-sm font-semibold">Сумма ставки, баллов
-            <input v-model.number="amount" type="number" inputmode="numeric" step="1" :min="auction.minimumBid" :max="auction.balance ?? undefined" :disabled="pending || disconnected" :aria-invalid="!!amountError" :aria-describedby="amountError ? 'auction-amount-error' : undefined" class="retro-field mt-1">
+            <NumberInput
+              v-model.number="amount"
+              class="mt-1"
+              step="1"
+              :min="auction.minimumBid"
+              :max="auction.balance ?? undefined"
+              :disabled="pending || disconnected"
+              :invalid="!!amountError"
+              :described-by="amountError ? 'auction-amount-error' : undefined"
+              required
+            />
           </label>
           <p v-if="amountError" id="auction-amount-error" class="text-sm font-semibold text-danger" role="alert">{{ amountError }}</p>
           <p v-else class="text-sm text-muted">Не меньше {{ auction.minimumBid }}<template v-if="auction.balance !== null"> и не больше вашего баланса {{ auction.balance }}</template>.</p>

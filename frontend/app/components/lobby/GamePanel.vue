@@ -9,6 +9,7 @@ import AnimatedBalance from '~/components/lobby/AnimatedBalance.vue'
 import MarketScale from '~/components/lobby/MarketScale.vue'
 import AppIcon from '~/components/base/AppIcon.vue'
 import PlayerAvatar from '~/components/ui/PlayerAvatar.vue'
+import NumberInput from '~/components/ui/NumberInput.vue'
 import StatusBadge from '~/components/ui/StatusBadge.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type GameView, type ScoreAdjustment } from '~/utils/apiEndpoints'
@@ -241,9 +242,9 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'r
               <button v-if="host && game.type === 'MARKET' && game.phase === 'AWAIT_RESULT' && !game.presetOutcomeEnabled" type="button" class="btn-secondary !min-h-10 !px-3 !py-1.5" :disabled="busy || disconnected" @click="confirmation = option.position">Выбрать исход</button>
             </div>
             <form v-if="!host && game.type === 'MARKET' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" class="mt-3 flex flex-wrap items-end gap-2" @submit.prevent="action('bet', option.position, option.position === 0 ? betA : betB)">
-              <label class="text-sm font-semibold">Ставка
-                <input v-if="option.position === 0" v-model.number="betA" type="number" min="0" :max="game.maxBet" required :disabled="busy || disconnected || (!game.allowChange && game.betA > 0)" class="retro-field ml-2 !inline-block !w-28 !min-h-10 !py-1.5">
-                <input v-else v-model.number="betB" type="number" min="0" :max="game.maxBet" required :disabled="busy || disconnected || (!game.allowChange && game.betB > 0)" class="retro-field ml-2 !inline-block !w-28 !min-h-10 !py-1.5">
+              <label class="flex items-center gap-2 text-sm font-semibold">Ставка
+                <NumberInput v-if="option.position === 0" v-model.number="betA" class="!w-28" :min="0" :max="game.maxBet" required :disabled="busy || disconnected || (!game.allowChange && game.betA > 0)" />
+                <NumberInput v-else v-model.number="betB" class="!w-28" :min="0" :max="game.maxBet" required :disabled="busy || disconnected || (!game.allowChange && game.betB > 0)" />
               </label>
               <button type="submit" :disabled="busy || disconnected || !accepting || (!game.allowChange && (option.position === 0 ? game.betA > 0 : game.betB > 0))" class="btn-primary !min-h-10 !px-3 !py-1.5">Поставить</button>
               <span class="text-xs text-muted">Принято: {{ option.position === 0 ? game.betA : game.betB }} · от {{ game.minBet }} до {{ game.maxBet }}</span>
@@ -309,7 +310,7 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'r
             </select>
           </label>
           <div class="grid gap-3 sm:grid-cols-2">
-            <label class="block text-sm font-semibold">Изменение баллов <span class="font-normal text-muted">(±)</span><input v-model.number="adjustmentAmount" type="number" min="-1000000000" max="1000000000" step="1" required class="retro-field mt-1"></label>
+            <label class="block text-sm font-semibold">Изменение баллов <span class="font-normal text-muted">(±)</span><NumberInput v-model.number="adjustmentAmount" class="mt-1" :min="-1000000000" :max="1000000000" step="1" required /></label>
             <label class="block text-sm font-semibold">Причина<input v-model="adjustmentReason" maxlength="500" required class="retro-field mt-1"></label>
           </div>
           <button type="submit" :disabled="busy || disconnected || !adjustmentAmount || !adjustmentReason.trim()" class="btn-secondary !border-danger/50 !text-danger">Проверить изменение</button>

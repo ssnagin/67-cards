@@ -13,7 +13,9 @@ const props = withDefaults(defineProps<{
   id?: string
   name?: string
   placeholder?: string
-}>(), { modelValue: null, min: undefined, max: undefined, step: 1, id: undefined, name: undefined, placeholder: undefined })
+  invalid?: boolean
+  describedBy?: string
+}>(), { modelValue: null, min: undefined, max: undefined, step: 1, id: undefined, name: undefined, placeholder: undefined, invalid: false, describedBy: undefined })
 
 const emit = defineEmits<{ 'update:modelValue': [value: string | number] }>()
 
@@ -61,7 +63,7 @@ function adjust(direction: 1 | -1) {
 </script>
 
 <template>
-  <div class="number-input settings-input" :class="{ 'is-disabled': disabled }">
+  <div class="number-input settings-input" :class="{ 'is-disabled': disabled, 'is-invalid': invalid }">
     <input
       :id="id"
       :name="name"
@@ -74,6 +76,8 @@ function adjust(direction: 1 | -1) {
       :placeholder="placeholder"
       :required="required"
       :disabled="disabled"
+      :aria-invalid="invalid ? 'true' : undefined"
+      :aria-describedby="describedBy"
       @input="onInput"
     >
     <span class="number-stepper" aria-hidden="false">
@@ -124,6 +128,15 @@ function adjust(direction: 1 | -1) {
 .number-input.is-disabled {
   cursor: not-allowed;
   opacity: 0.6;
+}
+
+.number-input.is-invalid {
+  border-color: var(--color-danger);
+}
+
+.number-input.is-invalid:focus-within {
+  border-color: var(--color-danger);
+  box-shadow: 0 0 0 2px rgba(179, 38, 30, 0.28);
 }
 
 .number-input__control {

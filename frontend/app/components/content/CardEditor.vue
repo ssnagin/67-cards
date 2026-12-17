@@ -2,6 +2,7 @@
 import RichTextEditor from '~/components/content/RichTextEditor.vue'
 import MediaUpload from '~/components/content/MediaUpload.vue'
 import MediaImage from '~/components/content/MediaImage.vue'
+import NumberInput from '~/components/ui/NumberInput.vue'
 import { useCardDraft } from '~/composables/content/useCardDraft'
 import { cardToDoc, cardContentFromDoc } from '~/utils/content/richText'
 import type { Card } from '~/types/content/card'
@@ -100,7 +101,7 @@ defineExpose({ flush, isDirty: () => dirty.value })
       </label>
       <label class="block text-sm font-semibold text-content">
         <span class="mb-1.5 block">Стоимость вопроса</span>
-        <UInput class="w-full" :input-class="retroFieldClass" :model-value="draft.points ?? 100" type="number" min="1" max="1000000" @update:model-value="changePoints" />
+        <NumberInput class="w-full" :model-value="draft.points ?? 100" :min="1" :max="1000000" @update:model-value="changePoints" />
       </label>
     </div>
     <fieldset v-if="quiz && !jeopardy" class="mt-4 border-t-2 border-divider pt-4">
