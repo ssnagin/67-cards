@@ -16,7 +16,7 @@ public class LobbyJoinLimiter {
     private long windowStarted = System.nanoTime();
     private int totalRequests;
 
-    synchronized void check(String clientAddress) {
+    public synchronized void check(String clientAddress) {
         long now = System.nanoTime();
         if (now - windowStarted >= WINDOW_NANOS) {
             windowStarted = now;

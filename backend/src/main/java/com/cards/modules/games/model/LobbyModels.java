@@ -1,4 +1,4 @@
-package com.cards.modules.games;
+package com.cards.modules.games.model;
 
 import java.util.List;
 import java.util.UUID;

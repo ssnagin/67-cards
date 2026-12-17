@@ -1,4 +1,6 @@
-package com.cards.modules.games;
+package com.cards.modules.games.cache;
+
+import com.cards.modules.games.PlayService;
 
 import java.time.Duration;
 import java.util.List;
@@ -13,17 +15,17 @@ import tools.jackson.databind.ObjectMapper;
 
 /** Cache only immutable published question content, never answers or player state. */
 @Component
-class PublishedQuestionCache {
-    record Question(String blocks, List<PlayService.Option> options, String answerRule) {}
+public class PublishedQuestionCache {
+    public record Question(String blocks, List<PlayService.Option> options, String answerRule) {}
     private final RedissonClient redis;
     private final ObjectMapper json;
 
-    PublishedQuestionCache(RedissonClient redis, ObjectMapper json) {
+    public PublishedQuestionCache(RedissonClient redis, ObjectMapper json) {
         this.redis = redis;
         this.json = json;
     }
 
-    Question get(UUID id, Supplier<Question> load) {
+    public Question get(UUID id, Supplier<Question> load) {
         var bucket = redis.<String>getBucket("cards:published-question:v1:" + id, StringCodec.INSTANCE);
         try {
             String value = bucket.get();

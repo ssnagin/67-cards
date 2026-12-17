@@ -1,14 +1,16 @@
 package com.cards.modules.games;
 
+import com.cards.modules.games.model.GameModels;
+
 import com.cards.commons.web.NotFoundException;
 import com.cards.modules.content.access.AccessService;
 import com.cards.modules.content.card.Card;
 import com.cards.modules.content.card.CardService;
 import com.cards.modules.content.deck.Deck;
 import com.cards.modules.content.deck.DeckType;
-import com.cards.modules.games.GameModels.Draft;
-import com.cards.modules.games.GameModels.SaveRequest;
-import com.cards.modules.games.GameModels.Stage;
+import com.cards.modules.games.model.GameModels.Draft;
+import com.cards.modules.games.model.GameModels.SaveRequest;
+import com.cards.modules.games.model.GameModels.Stage;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;

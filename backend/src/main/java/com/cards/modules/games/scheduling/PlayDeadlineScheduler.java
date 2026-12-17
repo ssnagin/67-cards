@@ -1,4 +1,6 @@
-package com.cards.modules.games;
+package com.cards.modules.games.scheduling;
+
+import com.cards.modules.games.PlayService;
 
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;

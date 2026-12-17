@@ -1,5 +1,7 @@
 package com.cards.modules.games;
 
+import com.cards.modules.games.rules.AuctionRules;
+
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;

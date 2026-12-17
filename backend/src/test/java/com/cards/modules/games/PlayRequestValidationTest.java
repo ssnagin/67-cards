@@ -1,5 +1,7 @@
 package com.cards.modules.games;
 
+import com.cards.modules.games.api.*;
+
 import jakarta.validation.Validation;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;

@@ -2,7 +2,7 @@ package com.cards.modules.games;
 
 import org.springframework.http.HttpStatus;
 
-final class LobbyException extends RuntimeException {
+public final class LobbyException extends RuntimeException {
     private final HttpStatus status;
 
     LobbyException(HttpStatus status, String message) {
@@ -10,7 +10,7 @@ final class LobbyException extends RuntimeException {
         this.status = status;
     }
 
-    HttpStatus status() {
+    public HttpStatus status() {
         return status;
     }
 }

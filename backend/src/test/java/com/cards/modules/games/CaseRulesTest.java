@@ -1,5 +1,7 @@
 package com.cards.modules.games;
 
+import com.cards.modules.games.rules.CaseRules;
+
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

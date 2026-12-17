@@ -1,4 +1,4 @@
-package com.cards.modules.games;
+package com.cards.modules.games.model;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;

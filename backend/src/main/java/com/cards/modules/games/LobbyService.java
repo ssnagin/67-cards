@@ -1,5 +1,7 @@
 package com.cards.modules.games;
 
+import com.cards.modules.games.model.LobbyModels;
+
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;

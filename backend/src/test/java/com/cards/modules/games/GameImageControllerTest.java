@@ -1,5 +1,7 @@
 package com.cards.modules.games;
 
+import com.cards.modules.games.api.*;
+
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.*;
 
