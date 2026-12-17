@@ -43,7 +43,7 @@ jobs:
         working-directory: ./frontend
         env:
           NUXT_PUBLIC_API_MODE: real
-          NUXT_PUBLIC_API_BASE: https://backend-ssnagin.ssngn.ru/67-cards
+          NUXT_PUBLIC_API_BASE: https://backend-se-itmo-labs.ssngn.ru/67-cards
         run: npm run generate
 
       - name: Configure GitHub Pages
