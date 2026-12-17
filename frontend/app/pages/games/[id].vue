@@ -10,6 +10,7 @@ import ConfirmInline from '~/components/ui/ConfirmInline.vue'
 import EmptyState from '~/components/ui/EmptyState.vue'
 import InlineAlert from '~/components/ui/InlineAlert.vue'
 import StatusBadge from '~/components/ui/StatusBadge.vue'
+import NumberInput from '~/components/ui/NumberInput.vue'
 import { useApi } from '~/composables/api/useApi'
 import { useOpenLobby } from '~/composables/content/useOpenLobby'
 import { gameError, useGameDrafts } from '~/composables/content/useGameDrafts'
@@ -504,6 +505,9 @@ function chooseCategoryDeck(deckId: string) {
 async function saveStageSettings(close = true): Promise<boolean> {
   if (!game.value || !stageForm.value) return false
   const form = stageForm.value
+  // maxBet скрыт из формы (ставка ограничена балансом игрока), но схема хранит его для совместимости.
+  if (form.market) form.market.maxBet = Math.max(form.market.maxBet ?? 0, form.market.minBet ?? 0)
+  if (form.roulette) form.roulette.maxBet = Math.max(form.roulette.maxBet ?? 0, form.roulette.minBet ?? 0)
   const numeric = form.quiz ? [form.quiz.seconds, form.quiz.points, form.quiz.speedBonus, form.quiz.wrongPenalty] : form.market ? [form.market.seconds, form.market.minBet, form.market.maxBet, form.market.noWinnersAmount, form.market.noBetsAmount] : []
   // Ошибки валидации показываем и при автосохранении, иначе форма навсегда остаётся «грязной».
   if (form.roulette && (!Number.isInteger(form.roulette.seconds) || form.roulette.seconds < 1 || form.roulette.seconds > 3600 || !Number.isInteger(form.roulette.minBet) || !Number.isInteger(form.roulette.maxBet) || form.roulette.minBet < 1 || form.roulette.maxBet > 1000000 || form.roulette.maxBet < form.roulette.minBet || form.roulette.weights.length !== 37 || form.roulette.weights.some(value => !Number.isInteger(value) || value < 0 || value > 1000000) || !form.roulette.weights.some(value => value > 0) || form.roulette.multipliers.length !== 5 || form.roulette.multipliers.some(value => !Number.isFinite(value) || value < 0 || value > 1000 || Math.abs(value * 100 - Math.round(value * 100)) > 1e-7))) { error.value = 'Проверьте время, ставки, веса и коэффициенты рулетки.'; return false }
@@ -655,7 +659,6 @@ const saveStatus = computed(() => {
         <div class="retro-panel">
           <div class="flex flex-wrap items-start justify-between gap-4">
             <div class="min-w-0 flex-1">
-              <p class="eyebrow">Конструктор игры</p>
               <h1 id="game-title" class="mt-1 min-w-0">
                 <UInput
                   v-if="renaming"
@@ -724,7 +727,7 @@ const saveStatus = computed(() => {
           <fieldset class="rounded-control border-2 border-divider bg-surface p-4">
             <legend class="px-1.5 text-sm font-bold text-content">Стартовый баланс</legend>
             <label class="block text-sm font-semibold">Начальный баланс игрока
-              <UInput v-model.number="initialBalance" class="settings-input" type="number" min="0" max="1000000" :disabled="pending" required />
+              <NumberInput v-model.number="initialBalance" class="settings-input" min="0" max="1000000" :disabled="pending" required />
             </label>
             <p class="mt-1.5 text-sm text-muted">Сколько баллов получает каждый игрок при старте игры. Можно оставить 0.</p>
           </fieldset>
@@ -735,7 +738,7 @@ const saveStatus = computed(() => {
               <UCheckbox v-model="transitionEnabled" :disabled="pending" /> Автоматически переходить после результата
             </label>
             <label class="mt-3 block max-w-xs text-sm font-semibold">Время показа результата, сек.
-              <UInput v-model.number="transitionDelay" class="settings-input" type="number" min="3" max="120" :disabled="pending" required />
+              <NumberInput v-model.number="transitionDelay" class="settings-input" min="3" max="120" :disabled="pending" required />
             </label>
             <p class="mt-1.5 text-sm text-muted">Задержку можно менять в лобби и во время игры.</p>
           </fieldset>
@@ -750,11 +753,11 @@ const saveStatus = computed(() => {
               <div class="grid gap-3 sm:grid-cols-2">
                 <div class="space-y-2">
                   <p class="text-xs font-bold uppercase tracking-wider text-terracotta-700">Штрафы лидерам</p>
-                  <label v-for="(_, index) in dynamicBalance.leaderPenalties" :key="`leader-${index}`" class="block text-sm font-semibold">{{ index + 1 }} место, %<UInput v-model.number="dynamicBalance.leaderPenalties[index]" type="number" min="0" max="100" required class="settings-input" /></label>
+                  <label v-for="(_, index) in dynamicBalance.leaderPenalties" :key="`leader-${index}`" class="block text-sm font-semibold">{{ index + 1 }} место, %<NumberInput v-model.number="dynamicBalance.leaderPenalties[index]" min="0" max="100" required class="settings-input" /></label>
                 </div>
                 <div class="space-y-2">
                   <p class="text-xs font-bold uppercase tracking-wider text-sage-700">Бонусы отстающим</p>
-                  <label v-for="(_, index) in dynamicBalance.trailingBonuses" :key="`trailing-${index}`" class="block text-sm font-semibold">{{ index + 1 }} с конца, %<UInput v-model.number="dynamicBalance.trailingBonuses[index]" type="number" min="0" max="100" required class="settings-input" /></label>
+                  <label v-for="(_, index) in dynamicBalance.trailingBonuses" :key="`trailing-${index}`" class="block text-sm font-semibold">{{ index + 1 }} с конца, %<NumberInput v-model.number="dynamicBalance.trailingBonuses[index]" min="0" max="100" required class="settings-input" /></label>
                 </div>
               </div>
             </template>
@@ -763,8 +766,8 @@ const saveStatus = computed(() => {
             </label>
             <template v-if="dynamicBalance.reductionEnabled">
               <div class="grid gap-3 sm:grid-cols-2">
-                <label class="block text-sm font-semibold">Порог отрыва от второго места, %<UInput :model-value="dynamicBalance.leadThresholdPercent ?? 0" type="number" min="0" max="1000000000" required class="settings-input" @update:model-value="dynamicBalance.leadThresholdPercent = $event === '' ? null : Number($event)" /></label>
-                <label class="block text-sm font-semibold">Граней из шести для уменьшения баланса вдвое<UInput v-model.number="dynamicBalance.reductionFaces" type="number" min="1" max="6" required class="settings-input" /></label>
+                <label class="block text-sm font-semibold">Порог отрыва от второго места, %<NumberInput :model-value="dynamicBalance.leadThresholdPercent ?? 0" min="0" max="1000000000" required class="settings-input" @update:model-value="dynamicBalance.leadThresholdPercent = $event === '' ? null : Number($event)" /></label>
+                <label class="block text-sm font-semibold">Граней из шести для уменьшения баланса вдвое<NumberInput v-model.number="dynamicBalance.reductionFaces" min="1" max="6" required class="settings-input" /></label>
               </div>
               <p class="text-sm text-muted">Отрыв считается от положительного баланса второго игрока. При ничьей или неположительном балансе второго места бросок не делается.</p>
             </template>
@@ -784,7 +787,6 @@ const saveStatus = computed(() => {
         <!-- Этапы -->
         <div class="mt-8 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p class="eyebrow">Сценарий</p>
             <h2 class="heading-display mt-1 text-2xl">Этапы игры</h2>
           </div>
           <p class="text-sm text-muted">Перетаскивайте карточки или используйте стрелки, чтобы изменить порядок.</p>
@@ -795,7 +797,7 @@ const saveStatus = computed(() => {
             <li class="flex items-center gap-3 rounded-control border-2 border-dashed border-divider bg-surface px-4 py-3 text-sm font-semibold text-muted">
               <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-raised text-navy-600" aria-hidden="true"><AppIcon name="user" :size="16" /></span>
               <span>Лобби</span>
-              <span class="text-xs font-normal">— игроки входят по коду или ссылке</span>
+              <span class="text-xs font-normal"></span>
             </li>
 
             <li
@@ -891,10 +893,10 @@ const saveStatus = computed(() => {
                   <fieldset v-if="stageForm.quiz" class="rounded-control border-2 border-divider bg-canvas p-4">
                     <legend class="px-1.5 text-sm font-bold text-teal-700">Правила викторины</legend>
                     <div class="grid gap-4 sm:grid-cols-2">
-                      <label class="block text-sm font-semibold">Время ответа, сек.<UInput v-model.number="stageForm.quiz.seconds" class="settings-input" type="number" min="1" max="3600" required /></label>
-                      <label class="block text-sm font-semibold">Баллы за верный ответ<UInput v-model.number="stageForm.quiz.points" class="settings-input" type="number" min="0" max="1000000" required /></label>
-                      <label class="block text-sm font-semibold">Максимальный бонус за скорость<UInput v-model.number="stageForm.quiz.speedBonus" class="settings-input" type="number" min="0" max="1000000" required /></label>
-                      <label class="block text-sm font-semibold">Штраф за неверный ответ<UInput v-model.number="stageForm.quiz.wrongPenalty" class="settings-input" type="number" min="0" max="1000000" required /></label>
+                      <label class="block text-sm font-semibold">Время ответа, сек.<NumberInput v-model.number="stageForm.quiz.seconds" class="settings-input" min="1" max="3600" required /></label>
+                      <label class="block text-sm font-semibold">Баллы за верный ответ<NumberInput v-model.number="stageForm.quiz.points" class="settings-input" min="0" max="1000000" required /></label>
+                      <label class="block text-sm font-semibold">Максимальный бонус за скорость<NumberInput v-model.number="stageForm.quiz.speedBonus" class="settings-input" min="0" max="1000000" required /></label>
+                      <label class="block text-sm font-semibold">Штраф за неверный ответ<NumberInput v-model.number="stageForm.quiz.wrongPenalty" class="settings-input" min="0" max="1000000" required /></label>
                     </div>
                     <p class="mt-3 text-sm text-muted">Бонус за скорость линейно уменьшается от максимума до нуля за отведённое время. Время и начисления считает сервер.</p>
                   </fieldset>
@@ -916,11 +918,11 @@ const saveStatus = computed(() => {
                       </fieldset>
                     </fieldset>
                     <div class="grid gap-4 sm:grid-cols-2">
-                      <label class="block text-sm font-semibold">Время приёма готовности, сек.<UInput v-model.number="stageForm.jeopardy.seconds" type="number" min="1" max="3600" required class="settings-input" /></label>
-                      <label class="block text-sm font-semibold">Начисление за устный ответ, % от стоимости<UInput v-model.number="stageForm.jeopardy.manualBonusPercent" type="number" min="100" max="1000" required class="settings-input" /></label>
+                      <label class="block text-sm font-semibold">Время приёма готовности, сек.<NumberInput v-model.number="stageForm.jeopardy.seconds" min="1" max="3600" required class="settings-input" /></label>
+                      <label class="block text-sm font-semibold">Начисление за устный ответ, % от стоимости<NumberInput v-model.number="stageForm.jeopardy.manualBonusPercent" min="100" max="1000" required class="settings-input" /></label>
                       <div class="sm:col-span-2">
                         <label class="flex min-h-11 items-center gap-2 text-sm font-semibold"><UCheckbox :model-value="stageForm.jeopardy.wrongPenalty === null" @update:model-value="stageForm.jeopardy.wrongPenalty = $event ? null : 0" /> Штраф равен стоимости вопроса</label>
-                        <label v-if="stageForm.jeopardy.wrongPenalty !== null" class="mt-2 block max-w-xs text-sm font-semibold">Фиксированный штраф за неверный ответ<UInput v-model.number="stageForm.jeopardy.wrongPenalty" type="number" min="0" max="1000000" required class="settings-input" /></label>
+                        <label v-if="stageForm.jeopardy.wrongPenalty !== null" class="mt-2 block max-w-xs text-sm font-semibold">Фиксированный штраф за неверный ответ<NumberInput v-model.number="stageForm.jeopardy.wrongPenalty" min="0" max="1000000" required class="settings-input" /></label>
                         <p class="mt-1 text-sm text-muted">Ноль отключает штраф. Карточки с вариантами проверяются автоматически, карточки без вариантов оценивает ведущий.</p>
                       </div>
                     </div>
@@ -936,7 +938,7 @@ const saveStatus = computed(() => {
                         <div v-for="price in category.prices" :key="price.cardId" class="space-y-2 rounded-control border border-divider bg-canvas p-3">
                           <BlocksView v-if="categoryQuestion(category.deckId, price.cardId)" :blocks="categoryQuestion(category.deckId, price.cardId)!" />
                           <p v-else class="text-sm text-muted">{{ categoryCardErrors[category.deckId] ? 'Коллекция недоступна.' : categoryCards[category.deckId] ? 'Вопрос недоступен для предпросмотра.' : 'Загружаем вопрос…' }} Идентификатор: {{ price.cardId }}</p>
-                          <label class="block max-w-xs text-sm font-semibold">Стоимость вопроса<UInput v-model.number="price.points" type="number" min="1" max="1000000" required class="settings-input" /></label>
+                          <label class="block max-w-xs text-sm font-semibold">Стоимость вопроса<NumberInput v-model.number="price.points" min="1" max="1000000" required class="settings-input" /></label>
                         </div>
                         <div class="flex flex-wrap gap-2">
                           <button type="button" class="btn-ghost !min-h-9 !px-2.5 !py-1.5 !text-xs" :disabled="categoryIndex === 0" @click="moveCategory(categoryIndex, -1)">Выше</button>
@@ -987,17 +989,17 @@ const saveStatus = computed(() => {
                           <p class="mt-1 text-sm text-muted">Чтобы загрузить видео, выберите выше заранее заданный исход. После видео он раскроется автоматически.</p>
                         </div>
                       </div>
-                      <label class="block text-sm font-semibold">Время ставок, сек.<UInput v-model.number="stageForm.market.seconds" class="settings-input" type="number" min="1" max="3600" required /></label>
-                      <label class="block text-sm font-semibold">Минимальная ставка<UInput v-model.number="stageForm.market.minBet" class="settings-input" type="number" min="0" max="1000000" required /></label>
-                      <label class="block text-sm font-semibold">Максимальная ставка<UInput v-model.number="stageForm.market.maxBet" class="settings-input" type="number" min="0" max="1000000" required /></label>
+                      <label class="block text-sm font-semibold">Время ставок, сек.<NumberInput v-model.number="stageForm.market.seconds" class="settings-input" min="1" max="3600" required /></label>
+                      <label class="block text-sm font-semibold">Минимальная ставка<NumberInput v-model.number="stageForm.market.minBet" class="settings-input" min="0" max="1000000" required /></label>
+                      <p class="self-end text-sm leading-5 text-muted">Максимальная ставка не ограничена: игрок может поставить до своего доступного баланса.</p>
                       <div class="flex flex-col gap-1 sm:col-span-2">
                         <label class="flex min-h-11 items-center gap-2 text-sm font-semibold"><UCheckbox v-model="stageForm.market.allowChange" /> Разрешить изменение ставки до закрытия</label>
                         <label class="flex min-h-11 items-center gap-2 text-sm font-semibold"><UCheckbox v-model="stageForm.market.showPool" /> Показывать банк ставок</label>
                       </div>
                       <label class="block text-sm font-semibold">Если никто не угадал<USelect v-model="stageForm.market.noWinners" class="mt-1.5" :options="[{ label: 'Ничего не начислять', value: 'NONE' }, { label: 'Вернуть ставки', value: 'RETURN' }, { label: 'Начислить всем', value: 'REWARD' }, { label: 'Оштрафовать всех', value: 'PENALTY' }]" /></label>
-                      <label v-if="['REWARD', 'PENALTY'].includes(stageForm.market.noWinners)" class="block text-sm font-semibold">Сумма на игрока<UInput v-model.number="stageForm.market.noWinnersAmount" class="settings-input" type="number" min="0" max="1000000" required /></label>
+                      <label v-if="['REWARD', 'PENALTY'].includes(stageForm.market.noWinners)" class="block text-sm font-semibold">Сумма на игрока<NumberInput v-model.number="stageForm.market.noWinnersAmount" class="settings-input" min="0" max="1000000" required /></label>
                       <label class="block text-sm font-semibold">Если ставок нет<USelect v-model="stageForm.market.noBets" class="mt-1.5" :options="[{ label: 'Ничего не делать', value: 'NONE' }, { label: 'Начислить всем', value: 'REWARD' }, { label: 'Оштрафовать всех', value: 'PENALTY' }]" /></label>
-                      <label v-if="stageForm.market.noBets !== 'NONE'" class="block text-sm font-semibold">Сумма на игрока<UInput v-model.number="stageForm.market.noBetsAmount" class="settings-input" type="number" min="0" max="1000000" required /></label>
+                      <label v-if="stageForm.market.noBets !== 'NONE'" class="block text-sm font-semibold">Сумма на игрока<NumberInput v-model.number="stageForm.market.noBetsAmount" class="settings-input" min="0" max="1000000" required /></label>
                     </div>
                   </fieldset>
 
@@ -1005,21 +1007,21 @@ const saveStatus = computed(() => {
                   <fieldset v-if="stageForm.roulette" class="space-y-4 rounded-control border-2 border-divider bg-canvas p-4">
                     <legend class="px-1.5 text-sm font-bold text-sage-700">Рулетка</legend>
                     <div class="grid gap-4 sm:grid-cols-3">
-                      <label class="block text-sm font-semibold">Время ставок, сек.<UInput v-model.number="stageForm.roulette.seconds" class="settings-input" type="number" min="1" max="3600" required /></label>
-                      <label class="block text-sm font-semibold">Минимальная ставка<UInput v-model.number="stageForm.roulette.minBet" class="settings-input" type="number" min="1" max="1000000" required /></label>
-                      <label class="block text-sm font-semibold">Максимальная ставка<UInput v-model.number="stageForm.roulette.maxBet" class="settings-input" type="number" min="1" max="1000000" required /></label>
+                      <label class="block text-sm font-semibold">Время ставок, сек.<NumberInput v-model.number="stageForm.roulette.seconds" class="settings-input" min="1" max="3600" required /></label>
+                      <label class="block text-sm font-semibold">Минимальная ставка<NumberInput v-model.number="stageForm.roulette.minBet" class="settings-input" min="1" max="1000000" required /></label>
                     </div>
+                    <p class="-mt-2 text-sm leading-5 text-muted">Максимальная ставка не ограничена: игрок может поставить до своего свободного баланса.</p>
                     <fieldset>
                       <legend class="text-sm font-bold text-content">Коэффициенты выплат <span class="font-normal text-muted">(с возвратом ставки)</span></legend>
                       <div class="mt-2 grid gap-3 sm:grid-cols-5">
-                        <label v-for="(label, multiplierIndex) in ['Число', 'Красное', 'Чёрное', 'Чётное', 'Нечётное']" :key="label" class="block text-sm font-semibold">{{ label }}<UInput v-model.number="stageForm.roulette.multipliers[multiplierIndex]" class="settings-input" type="number" min="0" max="1000" step="0.01" required /></label>
+                        <label v-for="(label, multiplierIndex) in ['Число', 'Красное', 'Чёрное', 'Чётное', 'Нечётное']" :key="label" class="block text-sm font-semibold">{{ label }}<NumberInput v-model.number="stageForm.roulette.multipliers[multiplierIndex]" class="settings-input" min="0" max="1000" step="0.01" required /></label>
                       </div>
                     </fieldset>
                     <details class="rounded-control border-2 border-divider bg-surface p-3">
                       <summary class="min-h-11 cursor-pointer py-2 text-sm font-bold">Веса секторов</summary>
                       <p class="text-sm text-muted">Ноль исключает сектор. При равных весах все числа равновероятны.</p>
                       <div class="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-8">
-                        <label v-for="(_, number) in stageForm.roulette.weights" :key="number" class="block text-xs font-semibold text-muted">{{ number }}<UInput v-model.number="stageForm.roulette.weights[number]" type="number" min="0" max="1000000" required class="settings-input !mt-0.5" /></label>
+                        <label v-for="(_, number) in stageForm.roulette.weights" :key="number" class="block text-xs font-semibold text-muted">{{ number }}<NumberInput v-model.number="stageForm.roulette.weights[number]" min="0" max="1000000" required class="settings-input !mt-0.5" /></label>
                       </div>
                     </details>
                   </fieldset>
@@ -1048,15 +1050,15 @@ const saveStatus = computed(() => {
                       </div>
                       <label class="block text-sm font-semibold">Название сектора<UInput v-model="sector.title" maxlength="200" placeholder="Например, «Крупный выигрыш»" required class="settings-input" /></label>
                       <div class="grid gap-3 sm:grid-cols-3">
-                        <label class="block text-sm font-semibold">Вес<UInput v-model.number="sector.weight" type="number" min="0" max="1000000" required class="settings-input" /></label>
+                        <label class="block text-sm font-semibold">Вес<NumberInput v-model.number="sector.weight" min="0" max="1000000" required class="settings-input" /></label>
                         <label class="block text-sm font-semibold">Эффект
                           <USelect class="mt-1.5" :model-value="sector.kind" :options="[{ label: 'Баллы (±)', value: 'POINTS' }, { label: 'Процент от баланса', value: 'PERCENT' }]" @update:model-value="changeCaseKind(sector, String($event))" />
                         </label>
-                        <label v-if="sector.kind === 'POINTS'" class="block text-sm font-semibold">Баллы (можно минус)<UInput :model-value="sector.amount ?? 0" type="number" min="-1000000000" max="1000000000" required class="settings-input" @update:model-value="setCaseNumber(sector, 'amount', $event)" /></label>
+                        <label v-if="sector.kind === 'POINTS'" class="block text-sm font-semibold">Баллы (можно минус)<NumberInput :model-value="sector.amount ?? 0" min="-1000000000" max="1000000000" required class="settings-input" @update:model-value="setCaseNumber(sector, 'amount', $event)" /></label>
                       </div>
                       <div v-if="sector.kind === 'PERCENT'" class="grid gap-3 sm:grid-cols-2">
-                        <label class="block text-sm font-semibold">Минимальный процент<UInput :model-value="sector.minPercent ?? 0" type="number" min="-100" max="1000" required class="settings-input" @update:model-value="setCaseNumber(sector, 'minPercent', $event)" /></label>
-                        <label class="block text-sm font-semibold">Максимальный процент<UInput :model-value="sector.maxPercent ?? 0" type="number" min="-100" max="1000" required class="settings-input" @update:model-value="setCaseNumber(sector, 'maxPercent', $event)" /></label>
+                        <label class="block text-sm font-semibold">Минимальный процент<NumberInput :model-value="sector.minPercent ?? 0" min="-100" max="1000" required class="settings-input" @update:model-value="setCaseNumber(sector, 'minPercent', $event)" /></label>
+                        <label class="block text-sm font-semibold">Максимальный процент<NumberInput :model-value="sector.maxPercent ?? 0" min="-100" max="1000" required class="settings-input" @update:model-value="setCaseNumber(sector, 'maxPercent', $event)" /></label>
                         <p class="text-sm text-muted sm:col-span-2">Игроку случайно выпадает процент из диапазона; итог — этот процент от его текущего баланса. Отрицательные значения списывают баллы.</p>
                       </div>
                     </div>
@@ -1073,10 +1075,10 @@ const saveStatus = computed(() => {
                       <label class="block text-sm font-semibold">Повышение шага
                         <USelect v-model="stageForm.auction.stepType" class="mt-1.5" :options="[{ label: 'Линейное', value: 'LINEAR' }, { label: 'Экспоненциальное (шаг удваивается)', value: 'EXPONENTIAL' }]" />
                       </label>
-                      <label class="block text-sm font-semibold">Минимальный шаг<UInput v-model.number="stageForm.auction.minimumStep" type="number" min="1" max="1000000" required class="settings-input" /></label>
+                      <label class="block text-sm font-semibold">Минимальный шаг<NumberInput v-model.number="stageForm.auction.minimumStep" min="1" max="1000000" required class="settings-input" /></label>
                       <template v-if="stageForm.auction.closeMode === 'TIMED'">
-                        <label class="block text-sm font-semibold">Время торгов, сек.<UInput v-model.number="stageForm.auction.seconds" type="number" min="1" max="3600" required class="settings-input" /></label>
-                        <label class="block text-sm font-semibold">Продление, если ставка в последние, сек.<UInput v-model.number="stageForm.auction.extensionSeconds" type="number" min="0" max="3600" required class="settings-input" /></label>
+                        <label class="block text-sm font-semibold">Время торгов, сек.<NumberInput v-model.number="stageForm.auction.seconds" min="1" max="3600" required class="settings-input" /></label>
+                        <label class="block text-sm font-semibold">Продление, если ставка в последние, сек.<NumberInput v-model.number="stageForm.auction.extensionSeconds" min="0" max="3600" required class="settings-input" /></label>
                       </template>
                     </div>
                     <ul class="list-disc space-y-1 pl-5 text-sm text-muted">
@@ -1098,7 +1100,7 @@ const saveStatus = computed(() => {
                         <label class="block text-sm font-semibold sm:col-span-2">Название лота<UInput v-model="lot.title" maxlength="200" placeholder="Например, «Ужин с ведущим»" class="settings-input" /></label>
                         <label class="block text-sm font-semibold sm:col-span-2">Описание<UTextarea v-model="lot.description" maxlength="1000" class="settings-input" /></label>
                         <label class="block text-sm font-semibold sm:col-span-2">Награда или эффект<UInput v-model="lot.reward" maxlength="500" placeholder="Что получит победитель" class="settings-input" /></label>
-                        <label class="block text-sm font-semibold">Начальная цена<UInput v-model.number="lot.startPrice" type="number" min="0" max="1000000000" required class="settings-input" /></label>
+                        <label class="block text-sm font-semibold">Начальная цена<NumberInput v-model.number="lot.startPrice" min="0" max="1000000000" required class="settings-input" /></label>
                         <MediaUpload class="sm:col-span-2" :path="`/api/events/${route.params.id}/images`" :image-id="lot.imageId" @update:image-id="lot.imageId = $event" />
                       </div>
                     </div>
@@ -1124,7 +1126,7 @@ const saveStatus = computed(() => {
             <li class="flex items-center gap-3 rounded-control border-2 border-dashed border-divider bg-surface px-4 py-3 text-sm font-semibold text-muted">
               <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-raised text-teal-700" aria-hidden="true"><AppIcon name="list" :size="16" /></span>
               <span>Результаты</span>
-              <span class="text-xs font-normal">— итоговый рейтинг и победители</span>
+              <span class="text-xs font-normal"></span>
             </li>
           </ol>
         </fieldset>
@@ -1172,19 +1174,19 @@ const saveStatus = computed(() => {
           <div class="mt-3 grid gap-3 sm:grid-cols-2">
             <button type="button" class="group flex min-h-16 items-center gap-3 rounded-control border-2 border-divider bg-surface p-4 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-orange-400 hover:bg-orange-50 hover:shadow-retro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-50" :disabled="pending || stageDirty" @click="addMarket">
               <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border-2 border-orange-200 bg-orange-50 text-orange-700 transition-transform group-hover:rotate-6" aria-hidden="true"><AppIcon name="chart" :size="18" /></span>
-              <span class="min-w-0"><span class="block font-bold">Рынок прогнозов</span><span class="block text-sm text-muted">Ставки на два исхода</span></span>
+              <span class="min-w-0"><span class="block font-bold">Рынок прогнозов</span></span>
             </button>
             <button type="button" class="group flex min-h-16 items-center gap-3 rounded-control border-2 border-divider bg-surface p-4 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-teal-400 hover:bg-teal-50 hover:shadow-retro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-50" :disabled="pending || stageDirty" @click="addAuction">
               <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border-2 border-navy-200 bg-navy-50 text-navy-700 transition-transform group-hover:-rotate-6" aria-hidden="true"><AppIcon name="coins" :size="18" /></span>
-              <span class="min-w-0"><span class="block font-bold">Аукцион</span><span class="block text-sm text-muted">Лоты и повышение ставок</span></span>
+              <span class="min-w-0"><span class="block font-bold">Аукцион</span></span>
             </button>
             <button type="button" class="group flex min-h-16 items-center gap-3 rounded-control border-2 border-divider bg-surface p-4 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-sage-500 hover:bg-sage-50 hover:shadow-retro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-50" :disabled="pending || stageDirty" @click="addRoulette">
               <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border-2 border-sage-300 bg-sage-50 text-sage-800 transition-transform group-hover:rotate-6" aria-hidden="true"><AppIcon name="sync" :size="18" /></span>
-              <span class="min-w-0"><span class="block font-bold">Рулетка</span><span class="block text-sm text-muted">Ставки и колесо 0–36</span></span>
+              <span class="min-w-0"><span class="block font-bold">Рулетка</span></span>
             </button>
             <button type="button" class="group flex min-h-16 items-center gap-3 rounded-control border-2 border-divider bg-surface p-4 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-terracotta-400 hover:bg-terracotta-50 hover:shadow-retro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-50" :disabled="pending || stageDirty" @click="addCase">
               <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border-2 border-terracotta-200 bg-terracotta-50 text-terracotta-700 transition-transform group-hover:-rotate-6" aria-hidden="true"><AppIcon name="help" :size="18" /></span>
-              <span class="min-w-0"><span class="block font-bold">Кейс</span><span class="block text-sm text-muted">Случайные секторы и эффекты</span></span>
+              <span class="min-w-0"><span class="block font-bold">Кейс</span></span>
             </button>
           </div>
         </section>
@@ -1195,6 +1197,16 @@ const saveStatus = computed(() => {
 
 <style scoped>
 .settings-input {
-  @apply mt-1 block min-h-11 w-full rounded-control border-2 border-divider bg-surface px-3 py-2 text-[15px] leading-5 text-content transition-colors placeholder:text-muted focus-visible:border-teal-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/35;
+  @apply mt-1 w-full;
+}
+
+/* Поля Nuxt UI внутри обёртки: одна ретро-рамка, без вложенного белого input и лишних колец. */
+.settings-input:not(.number-input) :deep(input),
+.settings-input:not(.number-input) :deep(textarea) {
+  @apply !min-h-11 !w-full !rounded-control !border-2 !border-divider !bg-surface !px-3.5 !py-2 !text-[15px] !leading-5 !text-content !shadow-none !ring-0 placeholder:!text-muted transition-colors hover:!border-navy-300 focus:!border-teal-500 focus:!ring-2 focus:!ring-teal-500/35 focus:!outline-none disabled:!cursor-not-allowed disabled:!opacity-60;
+}
+
+.settings-input.number-input {
+  @apply mt-1;
 }
 </style>

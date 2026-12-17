@@ -981,7 +981,7 @@ Spring **не читает** `backend/.env` — переменные надо п
 
 | Файл | Что делает |
 |---|---|
-| `.github/workflows/backend.yml` | запуск при пуше в `main` (и вручную через `workflow_dispatch`) в окружении `production`. Проверяет секреты и Compose, запускает Gradle, передаёт исходники и конфигурацию, собирает образ до обновления контейнеров |
+| `.github/workflows/backend.yml` | запуск при пуше в `main` (и вручную через `workflow_dispatch`) в окружении `production`. Проверяет секреты и Compose, собирает Gradle без тестов (`-x test`), передаёт исходники и конфигурацию, собирает образ до обновления контейнеров |
 | `.github/workflows/github_pages.yml` | Node 24, `npm ci`, `npm run lint`, `npm run generate` с `apiBase=https://backend-se-itmo-labs.ssngn.ru/67-cards`, выкладка `frontend/.output/public` на GitHub Pages |
 
 Следствия, которые важно помнить:

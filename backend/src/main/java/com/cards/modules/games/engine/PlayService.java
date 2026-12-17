@@ -130,7 +130,7 @@ public class PlayService {
     public List<Adjustment> adjustments(UUID id, long owner) {
         repository.hostLock(id, owner);
         return db.query("SELECT a.id, a.player_id, p.name, a.author_id, a.amount, a.reason, a.created_at FROM game_manual_adjustments a JOIN session_players p ON p.id=a.player_id WHERE a.session_id=? ORDER BY a.created_at, a.id",
-            (rs, row) -> new Adjustment(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getLong(4), rs.getLong(5), rs.getString(6), rs.getTimestamp(7).toInstant()), id);
+            (rs, row) -> { UUID playerId = rs.getObject(2, UUID.class); return new Adjustment(rs.getObject(1, UUID.class), playerId, rs.getString(3), AvatarRegistry.get(playerId), rs.getLong(4), rs.getLong(5), rs.getString(6), rs.getTimestamp(7).toInstant()); }, id);
     }
 
     public View hostView(UUID id, long owner) {

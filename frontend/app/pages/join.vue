@@ -4,6 +4,8 @@ import GamePanel from '~/components/lobby/GamePanel.vue'
 import BrandLogo from '~/components/brand/BrandLogo.vue'
 import InlineAlert from '~/components/ui/InlineAlert.vue'
 import AppIcon from '~/components/base/AppIcon.vue'
+import PlayerAvatar from '~/components/ui/PlayerAvatar.vue'
+import { AVATARS, isAvatarId, randomAvatarId, readStoredAvatar, storeAvatar, type AvatarId } from '~/utils/avatars'
 import { useApi } from '~/composables/api/useApi'
 import useAppAuth from '~/composables/auth/useAppAuth'
 import { apiEndpoints } from '~/utils/apiEndpoints'
@@ -19,13 +21,23 @@ const accountId = computed(() => auth.status.value === 'authenticated' ? auth.us
 const signedIn = computed(() => accountId.value !== null)
 async function initializeIdentity() {
   identityReady.value = false
-  try { await auth.ensureInitialized(); identityReady.value = true; readSaved() }
+  try {
+    await auth.ensureInitialized()
+    identityReady.value = true
+    readSaved()
+  }
   catch { error.value = 'Не удалось проверить профиль. Проверьте соединение и повторите.' }
 }
 const initialCode = typeof route.query.code === 'string' ? route.query.code : ''
 const inviteId = typeof route.query.inviteId === 'string' ? route.query.inviteId : undefined
 const code = ref(initialCode)
 const name = ref('')
+const selectedAvatar = ref<AvatarId>(readStoredAvatar() ?? randomAvatarId())
+function chooseAvatar(id: AvatarId) {
+  if (pending.value || attempt.value) return
+  selectedAvatar.value = id
+  storeAvatar(id)
+}
 const session = ref<LobbySession>()
 const game = ref<GameView>()
 const token = ref('')
@@ -35,7 +47,7 @@ const expired = ref(false)
 const pendingKey = computed(() => accountId.value === null ? '67cards:lobby:pending' : `67cards:lobby:pending:user:${accountId.value}`)
 const sessionKey = computed(() => accountId.value === null ? '67cards:lobby:session' : `67cards:lobby:session:user:${accountId.value}`)
 const rememberedKey = '67cards:lobby:rooms'
-type JoinAttempt = { code: string; name: string; inviteId?: string; joinId: string; token: string }
+type JoinAttempt = { code: string; name: string; avatar?: string; inviteId?: string; joinId: string; token: string }
 type SavedSession = { id: string; token: string; code: string; inviteId?: string; playerId?: string; accountId?: number | null }
 const attempt = ref<JoinAttempt>()
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -68,6 +80,7 @@ function readSaved() {
       attempt.value = storedAttempt
       code.value = storedAttempt.code
       name.value = storedAttempt.name
+      if (isAvatarId(storedAttempt.avatar)) selectedAvatar.value = storedAttempt.avatar
     }
     const inTab = JSON.parse(sessionStorage.getItem(sessionKey.value) ?? 'null') as SavedSession | null
     const saved = inTab?.id && inTab.token && (inTab.accountId ?? null) === accountId.value && (!initialCode || (inTab.code === initialCode && (!inviteId || inTab.inviteId === inviteId)))
@@ -110,15 +123,15 @@ async function join() {
     if (!attempt.value && !signedIn.value && !trimmedName) { error.value = 'Введите имя.'; return }
     // Сохраняем идентификатор и секрет до запроса, чтобы повтор не создавал второго игрока.
     if (!attempt.value) {
-      const nextAttempt = { code: code.value, name: signedIn.value ? auth.user.value?.username ?? '' : trimmedName, ...(inviteId && code.value === initialCode ? { inviteId } : {}), joinId: crypto.randomUUID(), token: makeSecret() }
+      const nextAttempt = { code: code.value, name: signedIn.value ? auth.user.value?.username ?? '' : trimmedName, avatar: selectedAvatar.value, ...(inviteId && code.value === initialCode ? { inviteId } : {}), joinId: crypto.randomUUID(), token: makeSecret() }
       sessionStorage.setItem(pendingKey.value, JSON.stringify(nextAttempt))
       attempt.value = nextAttempt
     }
     const request = attempt.value
     const headers = { 'X-Join-Request-Id': request.joinId, 'X-Join-Request-Secret': request.token }
     const result = signedIn.value
-      ? await api.request(apiEndpoints.sessions.join, { body: { code: request.code, ...(request.inviteId ? { inviteId: request.inviteId } : {}) }, headers })
-      : await api.request(apiEndpoints.lobby.join, { body: { code: request.code, name: request.name, ...(request.inviteId ? { inviteId: request.inviteId } : {}) }, headers })
+      ? await api.request(apiEndpoints.sessions.join, { body: { code: request.code, ...(request.inviteId ? { inviteId: request.inviteId } : {}), avatar: request.avatar ?? selectedAvatar.value }, headers })
+      : await api.request(apiEndpoints.lobby.join, { body: { code: request.code, name: request.name, ...(request.inviteId ? { inviteId: request.inviteId } : {}), avatar: request.avatar ?? selectedAvatar.value }, headers })
     const savedSession = { id: result.session.id, playerId: result.playerId, token: result.token, code: request.code, inviteId: request.inviteId, accountId: accountId.value }
     sessionStorage.setItem(sessionKey.value, JSON.stringify(savedSession))
     remember(savedSession)
@@ -200,8 +213,8 @@ async function resetAttempt() {
     try {
       const headers = { 'X-Join-Request-Id': request.joinId, 'X-Join-Request-Secret': request.token }
       const result = signedIn.value
-        ? await api.request(apiEndpoints.sessions.join, { body: { code: request.code, ...(request.inviteId ? { inviteId: request.inviteId } : {}) }, headers })
-        : await api.request(apiEndpoints.lobby.join, { body: { code: request.code, name: request.name, ...(request.inviteId ? { inviteId: request.inviteId } : {}) }, headers })
+        ? await api.request(apiEndpoints.sessions.join, { body: { code: request.code, ...(request.inviteId ? { inviteId: request.inviteId } : {}), avatar: request.avatar ?? selectedAvatar.value }, headers })
+        : await api.request(apiEndpoints.lobby.join, { body: { code: request.code, name: request.name, ...(request.inviteId ? { inviteId: request.inviteId } : {}), avatar: request.avatar ?? selectedAvatar.value }, headers })
       await api.request(apiEndpoints.lobby.leave(result.session.id), { headers: { 'X-Player-Token': result.token } })
     } catch (failure) {
       const status = (failure as { statusCode?: number }).statusCode
@@ -224,7 +237,7 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
     <span class="pointer-events-none absolute -right-6 top-40 hidden h-32 w-24 sm:block rotate-12 rounded-2xl border-4 border-teal-300 bg-surface shadow-retro" aria-hidden="true" />
     <span class="pointer-events-none absolute bottom-10 left-1/2 hidden h-24 w-20 sm:block -rotate-6 rounded-2xl border-4 border-orange-300 bg-surface shadow-retro opacity-70" aria-hidden="true" />
 
-    <div class="relative mx-auto flex min-h-[calc(100dvh-3rem)] w-full max-w-xl flex-col">
+    <div class="relative mx-auto flex min-h-[calc(100dvh-3rem)] w-full flex-col" :class="session ? 'max-w-5xl' : 'max-w-xl'">
       <div class="flex justify-center"><BrandLogo to="/join" /></div>
 
       <template v-if="session">
@@ -278,7 +291,7 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
           </label>
 
           <div v-if="signedIn" class="flex items-center gap-3 rounded-control border-2 border-sage-300 bg-sage-50 px-4 py-3 text-sm font-semibold text-sage-800">
-            <span class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-navy-600 text-xs font-bold text-peach-100" aria-hidden="true">{{ (auth.user.value?.username ?? '?').slice(0, 2).toUpperCase() }}</span>
+            <PlayerAvatar :avatar="selectedAvatar" :name="auth.user.value?.username" size="md" highlight />
             <span>Вы войдёте как <strong class="break-words">{{ auth.user.value?.username }}</strong></span>
           </div>
           <p v-else-if="!identityReady" class="flex items-center gap-2 text-sm text-muted" role="status"><span class="skeleton h-4 w-4 !rounded-full" /> Проверяем профиль…</p>
@@ -287,6 +300,27 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
             <input v-model="name" autocomplete="nickname" maxlength="80" placeholder="Как вас объявить" :disabled="pending || !!attempt" class="retro-field mt-1.5">
             <span class="mt-1.5 block text-xs text-muted">Имя увидят ведущий и остальные игроки. Можно войти под своим именем или гостем.</span>
           </label>
+
+          <div v-if="signedIn || identityReady" class="block">
+            <span class="text-sm font-bold">Ваш аватар</span>
+            <p class="mt-1 text-xs leading-5 text-muted">Выберите смешного персонажа — он будет виден в лобби, в рейтинге и на общем экране.</p>
+            <div class="mt-2 grid grid-cols-5 gap-2" role="group" aria-label="Выбор аватара">
+              <button
+                v-for="(avatar, index) in AVATARS"
+                :key="avatar.id"
+                type="button"
+                class="avatar-choice"
+                :class="{ 'avatar-choice--selected': selectedAvatar === avatar.id }"
+                :disabled="pending || !!attempt"
+                :aria-pressed="selectedAvatar === avatar.id"
+                :aria-label="`Выбрать аватар ${index + 1}`"
+                @click="chooseAvatar(avatar.id)"
+              >
+                <PlayerAvatar :avatar="avatar.id" :size="'lg'" :highlight="selectedAvatar === avatar.id" />
+                <span v-if="selectedAvatar === avatar.id" class="avatar-choice__check" aria-hidden="true">✓</span>
+              </button>
+            </div>
+          </div>
 
           <div v-if="attempt" class="rounded-control border-2 border-orange-300 bg-orange-50 px-4 py-3 text-sm leading-5 text-orange-800" role="status">
             Данные входа сохранены. Перед изменением мы проверим, не был ли вход уже принят.
@@ -304,3 +338,62 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
     </div>
   </main>
 </template>
+
+<style scoped>
+.avatar-choice {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 56px;
+  padding: 4px;
+  border-radius: 1rem;
+  border: 2px solid transparent;
+  background: transparent;
+  transition: transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 160ms ease, background-color 160ms ease;
+}
+
+.avatar-choice:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.04);
+  background: #fef1de;
+}
+
+.avatar-choice:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.avatar-choice--selected {
+  border-color: #b94b30;
+  background: #fde7cf;
+  box-shadow: 0 3px 0 rgba(133, 50, 31, 0.25);
+  transform: translateY(-2px) scale(1.04);
+}
+
+.avatar-choice:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.avatar-choice__check {
+  position: absolute;
+  right: -2px;
+  bottom: 0;
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 999px;
+  border: 2px solid #fff9f0;
+  background: #b94b30;
+  color: #fff9f0;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .avatar-choice { transition: none; }
+  .avatar-choice:hover:not(:disabled),
+  .avatar-choice--selected { transform: none; }
+}
+</style>

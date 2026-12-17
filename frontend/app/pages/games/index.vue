@@ -23,6 +23,7 @@ const { drafts, legacy, legacyRaw, error: gamesError, pending: gamesPending, cre
 const api = useApi()
 const openLobbyWithConfirmation = useOpenLobby()
 const gamesLimit = ref(10)
+const query = ref('')
 const activeLobbies = ref<ActiveLobby[]>([])
 const lobbyError = ref('')
 const lobbyLoading = ref(true)
@@ -32,7 +33,14 @@ const confirmDeleteGame = ref<{ id: string; title: string } | null>(null)
 const notice = ref('')
 let noticeTimer: ReturnType<typeof setTimeout> | undefined
 
-const visibleGames = computed(() => drafts.value.slice(0, gamesLimit.value))
+const filteredGames = computed(() => {
+  const q = query.value.trim().toLocaleLowerCase('ru')
+  if (!q) return drafts.value
+  return drafts.value.filter(game => game.title.toLocaleLowerCase('ru').includes(q)
+    || stageBadges(game.stages).some(badge => badge.label.toLocaleLowerCase('ru').includes(q)))
+})
+const visibleGames = computed(() => filteredGames.value.slice(0, gamesLimit.value))
+watch(query, () => { gamesLimit.value = 10 })
 
 const stageTypes: Record<string, { label: string; tone: 'teal' | 'orange' | 'terracotta' | 'navy' | 'sage' }> = {
   QUIZ: { label: 'Викторина', tone: 'teal' },
@@ -113,9 +121,7 @@ onMounted(() => { void refreshLobbies() })
 
     <main class="mx-auto w-full max-w-[1312px] px-4 pb-20 pt-8 sm:px-8 lg:px-16">
       <PageHeader
-        eyebrow="Рабочее пространство"
         title="Мои игры"
-        :subtitle="`${user?.username ? user.username + ', собирайте' : 'Собирайте'} сценарии мероприятий из этапов: викторина, «Своя игра», рынок прогнозов, аукцион, рулетка и кейс. Затем откройте лобби и пригласите игроков.`"
       >
         <template #actions>
           <button type="button" class="btn-primary" :disabled="!user || gamesPending" @click="openGameEditor">
@@ -157,7 +163,15 @@ onMounted(() => { void refreshLobbies() })
       <section class="mt-10" aria-labelledby="games-heading">
         <div class="flex flex-wrap items-end justify-between gap-2">
           <h2 id="games-heading" class="heading-display text-2xl">Сценарии</h2>
-          <p v-if="!gamesPending && !gamesError" class="text-sm font-semibold text-muted">{{ drafts.length }} {{ drafts.length === 1 ? 'игра' : (drafts.length >= 2 && drafts.length <= 4) ? 'игры' : 'игр' }}</p>
+          <p v-if="!gamesPending && !gamesError" class="text-sm font-semibold text-muted">{{ filteredGames.length }} {{ filteredGames.length === 1 ? 'игра' : (filteredGames.length >= 2 && filteredGames.length <= 4) ? 'игры' : 'игр' }}</p>
+        </div>
+
+        <div v-if="!gamesPending && !gamesError && drafts.length" class="mt-4 flex flex-wrap items-center gap-3">
+          <label class="relative min-w-0 flex-1 basis-64">
+            <span class="sr-only">Поиск по играм</span>
+            <AppIcon name="eye" :size="16" class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
+            <input v-model="query" type="search" class="retro-field !pl-10" placeholder="Поиск по играм">
+          </label>
         </div>
 
         <div v-if="gamesPending" class="mt-4 grid gap-4 lg:grid-cols-2" role="status" aria-label="Загрузка игр">
@@ -181,6 +195,16 @@ onMounted(() => { void refreshLobbies() })
           icon="table"
         >
           <button type="button" class="btn-primary" :disabled="!user || gamesPending" @click="openGameEditor"><AppIcon name="plus" :size="16" /> Создать игру</button>
+        </EmptyState>
+
+        <EmptyState
+          v-else-if="!filteredGames.length"
+          class="mt-4"
+          title="Ничего не нашлось"
+          :text="`По запросу «${query.trim()}» игр нет. Попробуйте изменить запрос.`"
+          icon="help"
+        >
+          <button type="button" class="btn-secondary" @click="query = ''">Сбросить поиск</button>
         </EmptyState>
 
         <ul v-else class="mt-4 grid gap-4 lg:grid-cols-2">
@@ -228,7 +252,7 @@ onMounted(() => { void refreshLobbies() })
           </li>
         </ul>
 
-        <div v-if="drafts.length > gamesLimit" class="mt-6 flex justify-center">
+        <div v-if="filteredGames.length > gamesLimit" class="mt-6 flex justify-center">
           <button type="button" class="btn-secondary" @click="gamesLimit += 10">Показать больше игр</button>
         </div>
       </section>

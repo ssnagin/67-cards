@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import RouletteWheel from '~/components/lobby/RouletteWheel.vue'
 import StatusBadge from '~/components/ui/StatusBadge.vue'
+import NumberInput from '~/components/ui/NumberInput.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type RouletteView } from '~/utils/apiEndpoints'
 const props = defineProps<{ sessionId: string; host?: boolean; display?: boolean; token?: string; disconnected?: boolean }>()
@@ -89,7 +90,7 @@ onBeforeUnmount(() => { stopped = true; generation++; clearTimeout(timer); clear
         </div>
       </div>
       <template v-if="!host && state.phase === 'OPEN'">
-        <p class="mt-2 text-center text-sm font-semibold text-muted">Доступно: <strong class="text-content">{{ state.availableBalance }}</strong> · ставка от {{ state.minBet }} до {{ state.maxBet }}</p>
+        <p class="mt-2 text-center text-sm font-semibold text-muted">Доступно: <strong class="text-content">{{ state.availableBalance }}</strong> · ставка от {{ state.minBet }} до вашего баланса</p>
         <div class="mt-4 grid grid-cols-6 gap-1.5" role="group" aria-label="Ставка на число">
           <button
             v-for="n in 37"
@@ -115,7 +116,7 @@ onBeforeUnmount(() => { stopped = true; generation++; clearTimeout(timer); clear
           >{{ item.label }}{{ kind === item.id ? ' ✓' : '' }}</button>
         </div>
         <form class="mt-4 flex flex-wrap items-end gap-3" @submit.prevent="submit">
-          <label class="text-sm font-semibold">Сумма<UInput v-model.number="amount" class="mt-1" type="number" :min="state.minBet" :max="state.maxBet" required :disabled="busy || !!pending" /></label>
+          <label class="text-sm font-semibold">Сумма<NumberInput v-model.number="amount" class="mt-1" :min="state.minBet" :max="state.availableBalance ?? undefined" required :disabled="busy || !!pending" /></label>
           <button type="submit" class="btn-primary" :disabled="busy || disconnected">{{ pending ? 'Повторить отправку' : 'Поставить' }}</button>
         </form>
       </template>

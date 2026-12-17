@@ -48,7 +48,8 @@ public final class RouletteMode {
         if (!round.phase().equals("OPEN") || !repository.dbNow().isBefore(round.deadline())) throw conflict("Приём ставок закрыт");
         if (!List.of("NUMBER","RED","BLACK","EVEN","ODD").contains(kind) || (kind.equals("NUMBER") ? number == null || number < 0 || number > 36 : number != null)) throw conflict("Выберите ставку");
         long[] limits = db.queryForObject("SELECT min_bet,max_bet FROM event_version_roulette_settings WHERE stage_id=?", (rs, row) -> new long[]{rs.getLong(1),rs.getLong(2)}, round.stageId());
-        if (amount < limits[0] || amount > limits[1]) throw conflict("Ставка вне разрешённых границ");
+        // Верхняя граница ставки — свободный баланс игрока (проверяется ниже), а не фиксированный лимит.
+        if (amount < limits[0]) throw conflict("Ставка меньше минимальной");
         int count = db.queryForObject("SELECT count(*)::integer FROM game_roulette_bets WHERE round_id=? AND player_id=?", Integer.class, roundId, player);
         if (count >= 100) throw conflict("Достигнут предел ставок на этот раунд");
         long reserved = db.queryForObject("SELECT coalesce(sum(amount),0) FROM game_roulette_bets WHERE round_id=? AND player_id=?", Long.class, roundId, player);

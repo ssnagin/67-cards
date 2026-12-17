@@ -59,9 +59,7 @@ onMounted(() => { void refresh() })
 
     <main class="mx-auto w-full max-w-[1312px] px-4 pb-20 pt-8 sm:px-8 lg:px-16">
       <PageHeader
-        eyebrow="Рабочее пространство"
         :title="`Мои карточки`"
-        :subtitle="`${user?.username ? user.username + ', здесь' : 'Здесь'} хранятся ваши коллекции: обычные наборы для повторения, викторины и «Своя игра».`"
       >
         <template #actions>
           <button type="button" class="btn-primary" @click="creating = true">

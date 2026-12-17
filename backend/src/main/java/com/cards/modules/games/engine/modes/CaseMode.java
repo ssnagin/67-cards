@@ -1,5 +1,7 @@
 package com.cards.modules.games.engine.modes;
 
+import com.cards.modules.games.engine.AvatarRegistry;
+
 import com.cards.modules.games.engine.DynamicBalance;
 import com.cards.modules.games.engine.PlayService;
 import com.cards.modules.games.model.play.*;
@@ -113,7 +115,7 @@ public final class CaseMode {
             Object[] args = viewer == null ? new Object[]{round.id()} : new Object[]{round.id(), viewer};
             var rows = db.query(sql, (rs, row) -> {
                 UUID playerId = rs.getObject(1, UUID.class);
-                return new CaseResult(playerId, rs.getString(2), rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5), rs.getObject(6, Long.class), rs.getObject(7, Integer.class), rs.getObject(8, Integer.class), rs.getObject(9, Integer.class), rs.getLong(10), rs.getLong(11), repository.balance(session, playerId));
+                return new CaseResult(playerId, rs.getString(2), AvatarRegistry.get(playerId), rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5), rs.getObject(6, Long.class), rs.getObject(7, Integer.class), rs.getObject(8, Integer.class), rs.getObject(9, Integer.class), rs.getLong(10), rs.getLong(11), repository.balance(session, playerId));
             }, args);
             if (viewer == null) results = rows;
             else myResult = rows.stream().findFirst().orElse(null);

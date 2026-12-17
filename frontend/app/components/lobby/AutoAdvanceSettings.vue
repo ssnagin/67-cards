@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import AppIcon from '~/components/base/AppIcon.vue'
+import NumberInput from '~/components/ui/NumberInput.vue'
 import InlineAlert from '~/components/ui/InlineAlert.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints } from '~/utils/apiEndpoints'
@@ -66,15 +67,13 @@ onMounted(load)
       <div class="flex flex-wrap items-end gap-3">
         <label class="flex flex-col gap-1.5 text-sm font-semibold text-content">
           <span>Задержка, сек.</span>
-          <input
+          <NumberInput
             v-model.number="delay"
-            type="number"
-            min="3"
-            max="120"
-            inputmode="numeric"
-            class="retro-field w-24 text-center font-display text-lg"
+            class="!w-24"
+            :min="3"
+            :max="120"
             :disabled="loading"
-          >
+          />
         </label>
         <button
           type="button"

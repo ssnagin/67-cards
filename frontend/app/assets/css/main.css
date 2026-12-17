@@ -51,6 +51,26 @@
   --radius-control: 0.75rem;
 }
 
+/* Nuxt UI позиционирует иконки и задаёт отступы под них классами из
+   node_modules, но те не попадают в content Tailwind: стрелка селекта
+   остаётся в левом краю и перекрывает текст. Задаём эти утилиты явно. */
+.start-0 { inset-inline-start: 0; }
+.end-0 { inset-inline-end: 0; }
+.ps-7 { padding-inline-start: 1.75rem; }
+.pe-7 { padding-inline-end: 1.75rem; }
+.ps-8 { padding-inline-start: 2rem; }
+.pe-8 { padding-inline-end: 2rem; }
+.ps-9 { padding-inline-start: 2.25rem; }
+.pe-9 { padding-inline-end: 2.25rem; }
+.ps-10 { padding-inline-start: 2.5rem; }
+.pe-10 { padding-inline-end: 2.5rem; }
+.ps-11 { padding-inline-start: 2.75rem; }
+.pe-11 { padding-inline-end: 2.75rem; }
+.ps-12 { padding-inline-start: 3rem; }
+.pe-12 { padding-inline-end: 3rem; }
+/* Нативную стрелку скрываем: у Nuxt UI Select своя иконка справа. */
+.form-select { appearance: none; -webkit-appearance: none; }
+
 /* Разделитель карточек в редакторе (совместимость с Tiptap-рендером). */
 .tiptap hr,
 .tiptap-render hr,

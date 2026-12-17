@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import MediaImage from '~/components/content/MediaImage.vue'
 import StatusBadge from '~/components/ui/StatusBadge.vue'
+import PlayerAvatar from '~/components/ui/PlayerAvatar.vue'
+import NumberInput from '~/components/ui/NumberInput.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type AuctionView } from '~/utils/apiEndpoints'
 
@@ -214,7 +216,13 @@ async function close() {
       <dl class="mt-4 grid gap-2 text-sm sm:grid-cols-3">
         <div class="rounded-control border-2 border-divider bg-surface px-3 py-2"><dt class="text-xs font-semibold uppercase tracking-wider text-muted">Начальная цена</dt><dd class="mt-0.5 text-lg font-bold tabular-nums">{{ auction.lot.startPrice }} баллов</dd></div>
         <div class="rounded-control border-2 border-divider bg-surface px-3 py-2"><dt class="text-xs font-semibold uppercase tracking-wider text-muted">Текущая ставка</dt><dd class="mt-0.5 text-lg font-bold tabular-nums">{{ auction.currentBid ?? 'пока нет' }}</dd></div>
-        <div class="rounded-control border-2 border-divider bg-surface px-3 py-2"><dt class="text-xs font-semibold uppercase tracking-wider text-muted">Лидирует</dt><dd class="mt-0.5 break-words text-lg font-bold">{{ auction.leaderName ?? '—' }}</dd></div>
+        <div class="rounded-control border-2 border-divider bg-surface px-3 py-2">
+          <dt class="text-xs font-semibold uppercase tracking-wider text-muted">Лидирует</dt>
+          <dd class="mt-0.5 flex items-center gap-2 break-words text-lg font-bold">
+            <PlayerAvatar v-if="auction.leaderName" :avatar="auction.leaderAvatar" :name="auction.leaderName" size="sm" highlight />
+            <span>{{ auction.leaderName ?? '—' }}</span>
+          </dd>
+        </div>
       </dl>
       <p v-if="auction.phase !== 'RESULT' && auction.closeMode === 'TIMED'" class="mt-2 text-xs text-muted">Минимальную следующую ставку проверяет сервер.</p>
 
@@ -228,7 +236,17 @@ async function close() {
         <p v-else-if="outbid" class="mt-3 rounded-control border-2 border-orange-300 bg-orange-50 px-3 py-2 text-sm font-bold text-orange-800" role="status">! Вашу ставку перебили. Следующая минимальная — {{ auction.minimumBid }} баллов.</p>
         <form v-if="openEnough" class="mt-4 space-y-2" novalidate @submit.prevent="bid">
           <label class="block text-sm font-semibold">Сумма ставки, баллов
-            <input v-model.number="amount" type="number" inputmode="numeric" step="1" :min="auction.minimumBid" :max="auction.balance ?? undefined" :disabled="pending || disconnected" :aria-invalid="!!amountError" :aria-describedby="amountError ? 'auction-amount-error' : undefined" class="retro-field mt-1">
+            <NumberInput
+              v-model.number="amount"
+              class="mt-1"
+              step="1"
+              :min="auction.minimumBid"
+              :max="auction.balance ?? undefined"
+              :disabled="pending || disconnected"
+              :invalid="!!amountError"
+              :described-by="amountError ? 'auction-amount-error' : undefined"
+              required
+            />
           </label>
           <p v-if="amountError" id="auction-amount-error" class="text-sm font-semibold text-danger" role="alert">{{ amountError }}</p>
           <p v-else class="text-sm text-muted">Не меньше {{ auction.minimumBid }}<template v-if="auction.balance !== null"> и не больше вашего баланса {{ auction.balance }}</template>.</p>
@@ -246,7 +264,10 @@ async function close() {
           <p class="text-sm text-muted">Побеждает наибольшая ставка.</p>
           <ul class="max-h-64 space-y-1.5 overflow-y-auto">
             <li v-for="entry in auction.bids" :key="entry.id" class="flex flex-wrap items-center justify-between gap-2 break-words rounded-control border-2 border-divider bg-surface px-3 py-2 text-sm">
-              <span class="min-w-0 break-words font-semibold">{{ entry.playerName }}</span>
+              <span class="flex min-w-0 items-center gap-2 break-words font-semibold">
+                <PlayerAvatar :avatar="entry.playerAvatar" :name="entry.playerName" size="sm" />
+                <span class="min-w-0 break-words">{{ entry.playerName }}</span>
+              </span>
               <span class="shrink-0 font-bold tabular-nums">{{ entry.amount }} баллов</span>
             </li>
           </ul>
@@ -265,7 +286,10 @@ async function close() {
 
       <div v-if="auction.phase === 'RESULT'" class="mt-4 rounded-control border-2 border-divider bg-raised p-4" role="status">
         <template v-if="auction.winnerName">
-          <p class="break-words text-lg">Победитель: <strong>{{ auction.winnerName }}</strong></p>
+          <div class="flex flex-wrap items-center gap-2.5">
+            <PlayerAvatar :avatar="auction.winnerAvatar" :name="auction.winnerName" size="lg" highlight />
+            <p class="break-words text-lg">Победитель: <strong>{{ auction.winnerName }}</strong></p>
+          </div>
           <p v-if="auction.winningBid !== null" class="mt-1 text-sm">Оплачено: <strong>{{ auction.winningBid }}</strong> баллов</p>
           <p class="mt-1 break-words text-sm">Награда: {{ auction.lot.reward || 'не указана' }}</p>
           <p v-if="!host && auction.viewerId && auction.winnerId === auction.viewerId" class="mt-2 font-bold text-sage-700">✓ Вы победили в этом лоте.</p>

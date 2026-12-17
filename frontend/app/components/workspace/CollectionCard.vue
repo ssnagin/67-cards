@@ -91,7 +91,7 @@ async function remove() {
     <p v-else class="mt-1 text-sm italic text-muted/80">Без описания</p>
 
     <div class="mt-4 flex flex-wrap items-center gap-2 text-[13px] text-muted">
-      <span class="inline-flex items-center gap-1.5"><AppIcon name="clock" :size="14" /> Изменена {{ formatEditedAt(deck.updatedAt) }}</span>
+      <span class="inline-flex items-center gap-1.5"><AppIcon name="clock" :size="14" /> {{ formatEditedAt(deck.updatedAt) }}</span>
     </div>
 
     <div class="mt-5 flex flex-wrap items-center gap-2 border-t-2 border-dashed border-divider pt-4">
