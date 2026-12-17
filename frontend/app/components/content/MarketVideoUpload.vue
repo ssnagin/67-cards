@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { useAuthSession } from '~/composables/auth/useAuthSession'
+
 const props = defineProps<{ eventId: string; videoId?: string | null }>()
 const emit = defineEmits<{ 'update:videoId': [id: string | null] }>()
 const config = useRuntimeConfig()
-const auth = useAuth()
+const session = useAuthSession()
 const busy = ref(false)
 const error = ref('')
 async function upload(event: Event) {
@@ -15,7 +17,8 @@ async function upload(event: Event) {
   try {
     const body = new FormData(); body.append('file', file)
     const headers = new Headers()
-    if (auth.token.value) headers.set('Authorization', auth.token.value)
+    const token = await session.ensureFreshToken()
+    if (token) headers.set('Authorization', token)
     const response = await fetch(`${config.public.apiBase}/api/events/${props.eventId}/market-videos`, { method: 'POST', headers, body })
     if (!response.ok) { const result = await response.json().catch(() => null); throw new Error(result?.message || 'Не удалось загрузить видео.') }
     emit('update:videoId', (await response.json()).id)

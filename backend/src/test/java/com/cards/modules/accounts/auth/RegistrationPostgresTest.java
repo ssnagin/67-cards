@@ -85,7 +85,7 @@ class RegistrationPostgresTest {
     @Configuration(proxyBeanMethods = false)
     @TestComponent
     @Import({
-        RegistrationWebConfiguration.class, AuthService.class, PasswordConfig.class,
+        RegistrationWebConfiguration.class, AuthService.class, RefreshTokenService.class, PasswordConfig.class,
         AuthenticationConfig.class, CustomUserDetailsService.class
     })
     @ImportAutoConfiguration({
@@ -96,7 +96,12 @@ class RegistrationPostgresTest {
     })
     @EntityScan(basePackageClasses = Users.class)
     @EnableJpaRepositories(basePackageClasses = UserRepository.class)
-    static class Context {}
+    static class Context {
+        @org.springframework.context.annotation.Bean
+        org.springframework.jdbc.core.JdbcTemplate jdbcTemplate(javax.sql.DataSource dataSource) {
+            return new org.springframework.jdbc.core.JdbcTemplate(dataSource);
+        }
+    }
 
     @Autowired
     private WebApplicationContext context;

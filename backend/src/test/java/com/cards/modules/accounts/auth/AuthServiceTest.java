@@ -36,6 +36,10 @@ class AuthServiceTest {
     private AuthenticationManager authenticationManager;
     @Mock
     private JwtService jwtService;
+    @Mock
+    private RefreshTokenService refreshTokenService;
+    @Mock
+    private CustomUserDetailsService userDetailsService;
     @InjectMocks
     private AuthService authService;
 

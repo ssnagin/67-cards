@@ -2373,3 +2373,17 @@ ALTER TABLE ONLY session_players
 --
 
 
+
+-- Refresh tokens for sliding user sessions: only SHA-256 hashes are stored, tokens rotate on every refresh.
+CREATE TABLE refresh_tokens (
+    id uuid PRIMARY KEY,
+    user_id bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash bytea NOT NULL UNIQUE,
+    family_id uuid NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL,
+    revoked_at timestamptz,
+    replaced_by uuid REFERENCES refresh_tokens(id) ON DELETE SET NULL
+);
+CREATE INDEX refresh_tokens_user_family_idx ON refresh_tokens (user_id, family_id);
+CREATE INDEX refresh_tokens_expires_at_idx ON refresh_tokens (expires_at);

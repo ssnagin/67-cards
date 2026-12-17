@@ -43,17 +43,36 @@ export default defineNuxtConfig({
     // Реальный адрес бэкенда задаётся в плагине 00.auth-config.ts из runtimeConfig.apiBase.
     baseURL: '',
     disableInternalRouting: true,
-    sessionRefresh: { enableOnWindowFocus: true, enablePeriodically: 60000 },
+    // Проактивным обновлением управляет собственный single-flight планировщик (01.auth-refresh.client.ts),
+    // иначе встроенный таймер обновлял бы токен при каждом фокусе окна.
+    sessionRefresh: { enableOnWindowFocus: false, enablePeriodically: false },
     provider: {
       type: 'local',
       pages: { login: '/auth/login' },
       endpoints: {
         signIn: { path: apiEndpoints.auth.login.path, method: 'post' },
         signUp: { path: apiEndpoints.auth.register.path, method: 'post' },
-        signOut: false,
+        signOut: { path: apiEndpoints.auth.logout.path, method: 'post' },
         getSession: { path: apiEndpoints.users.me.path, method: 'get' },
       },
-      token: { signInResponseTokenPointer: '/accessToken', maxAgeInSeconds: 900 },
+      token: {
+        signInResponseTokenPointer: '/accessToken',
+        maxAgeInSeconds: 900,
+        sameSiteAttribute: 'lax',
+      },
+      refresh: {
+        isEnabled: true,
+        endpoint: { path: apiEndpoints.auth.refresh.path, method: 'post' },
+        refreshOnlyToken: false,
+        token: {
+          signInResponseRefreshTokenPointer: '/refreshToken',
+          refreshResponseTokenPointer: '/accessToken',
+          refreshRequestTokenPointer: '/refreshToken',
+          cookieName: '67cards.refresh',
+          maxAgeInSeconds: 60 * 60 * 24 * 30,
+          sameSiteAttribute: 'lax',
+        },
+      },
       session: { dataType: { id: 'number', username: 'string', email: 'string', role: 'string' } },
     },
   },

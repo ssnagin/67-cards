@@ -7,6 +7,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.cards.modules.accounts.auth.RefreshTokenService;
 import com.cards.modules.content.deck.DeckService;
 import com.cards.commons.web.NotFoundException;
 
@@ -18,6 +19,7 @@ public class UserService {
     private final UserRepository userRepository;
     private final DeckService deckService;
     private final PasswordEncoder passwordEncoder;
+    private final RefreshTokenService refreshTokens;
 
     @Transactional(readOnly = true)
     public Users getById(Long userId) {
@@ -50,6 +52,8 @@ public class UserService {
         }
         if (passwordChanged) {
             user.changePasswordHash(passwordEncoder.encode(request.password()));
+            // All existing sessions become invalid after a password change.
+            refreshTokens.revokeAllForUser(userId);
         }
         return userRepository.save(user);
     }

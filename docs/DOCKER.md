@@ -157,7 +157,7 @@ docker compose --env-file credentials.env up -d postgresql mongo
 
 Spring не читает `backend/.env` автоматически. Переменные нужно передать
 процессу: `POSTGRES_PORT` (опубликованный порт из `credentials.env`),
-`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `JWT_SECRET`,
+`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `JWT_SECRET` (при необходимости `JWT_ACCESS_TTL`, `JWT_REFRESH_TTL`),
 `SPRING_MONGODB_URI=mongodb://localhost:27017/cards`.
 По умолчанию backend слушает 8080; порт 16768 публикует Compose.
 

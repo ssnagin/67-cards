@@ -3,12 +3,17 @@ export default defineNuxtPlugin({
   enforce: 'pre',
   setup() {
     const config = useRuntimeConfig()
-    // NuxtAuth и обычный API-клиент ходят на один и тот же бэкенд.
+    // NuxtAuth получает адрес API-сервера во время выполнения, а не при сборке.
     config.public.auth.baseURL = config.public.apiBase
     const provider = config.public.auth.provider
     if (provider.type === 'local') {
+      const secure = import.meta.client && location.protocol === 'https:'
       provider.token.cookieName = '67cards.token'
-      provider.token.secureCookieAttribute = import.meta.client && location.protocol === 'https:'
+      provider.token.secureCookieAttribute = secure
+      if (provider.refresh?.token) {
+        provider.refresh.token.cookieName = '67cards.refresh'
+        provider.refresh.token.secureCookieAttribute = secure
+      }
     }
   },
 })
