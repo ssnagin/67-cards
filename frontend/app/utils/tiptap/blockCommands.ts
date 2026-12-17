@@ -5,6 +5,7 @@ import type { IconName } from '~/components/base/AppIcon.vue'
 export interface BlockCommand {
   title: string
   icon: IconName
+  action?: 'image'
   // Добавляет команду к цепочке и возвращает её (run() вызывается один раз в конце).
   run: (chain: ChainedCommands) => ChainedCommands
 }
@@ -17,6 +18,7 @@ export const BLOCK_COMMANDS: BlockCommand[] = [
   { title: 'Маркированный список', icon: 'list', run: c => c.toggleBulletList() },
   { title: 'Нумерованный список', icon: 'list-ordered', run: c => c.toggleOrderedList() },
   { title: 'Таблица', icon: 'table', run: c => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }) },
+  { title: 'Изображение', icon: 'image', action: 'image', run: c => c },
   { title: 'Разделитель', icon: 'divider', run: c => c.setHorizontalRule() },
 ]
 

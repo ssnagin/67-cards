@@ -52,6 +52,11 @@ public class DeckController {
         return deckService.rename(deckId, currentUserService.getCurrentUserId(), request.title());
     }
 
+    @PatchMapping("/{deckId}/game-mode")
+    public Deck updateGameMode(@PathVariable String deckId, @Valid @RequestBody GameModeRequest request) {
+        return deckService.updateGameMode(deckId, currentUserService.getCurrentUserId(), request);
+    }
+
     @DeleteMapping("/{deckId}")
     public ResponseEntity<Void> delete(@PathVariable String deckId) {
         deckService.delete(deckId, currentUserService.getCurrentUserId());

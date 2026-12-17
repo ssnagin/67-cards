@@ -7,11 +7,10 @@ const PAGE_SIZE = 10
 export function useWorkspace() {
   const api = useApi()
   const collections = ref<Deck[]>([])
-  // Недавние карточки пока не возвращаются API.
-  const recentCards = ref<Deck[]>([])
   const pending = ref(true)
   const loadingMore = ref(false)
   const error = ref('')
+  const loadMoreError = ref('')
   const nextPage = ref(0)
   const hasMore = ref(false)
   let requestVersion = 0
@@ -21,7 +20,8 @@ export function useWorkspace() {
     const pageNumber = append ? nextPage.value : 0
     pending.value = !append
     loadingMore.value = append
-    error.value = ''
+    if (!append) error.value = ''
+    loadMoreError.value = ''
     try {
       const page = await api.request(apiEndpoints.decks.list, {
         query: { page: pageNumber, size: PAGE_SIZE, sort: ['updatedAt,desc', 'id,asc'] },
@@ -33,7 +33,10 @@ export function useWorkspace() {
       nextPage.value = pageNumber + 1
       hasMore.value = nextPage.value < page.totalPages
     } catch {
-      if (requestVersion === version) error.value = 'Не удалось загрузить коллекции.'
+      if (requestVersion === version) {
+        if (append) loadMoreError.value = 'Не удалось загрузить следующие коллекции.'
+        else error.value = 'Не удалось загрузить коллекции.'
+      }
     } finally {
       if (requestVersion === version) {
         pending.value = false
@@ -49,7 +52,7 @@ export function useWorkspace() {
   }
 
   return {
-    collections, recentCards, pending, error, createDeck, hasMore, loadingMore,
+    collections, pending, error, loadMoreError, createDeck, hasMore, loadingMore,
     refresh: () => fetchPage(false),
     loadMore: () => !pending.value && !loadingMore.value && hasMore.value ? fetchPage(true) : undefined,
   }

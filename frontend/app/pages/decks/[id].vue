@@ -6,7 +6,7 @@ import CardListItem from '~/components/content/CardListItem.vue'
 import AppIcon from '~/components/base/AppIcon.vue'
 import { useApi } from '~/composables/api/useApi'
 import { useCards } from '~/composables/content/useCards'
-import { apiEndpoints } from '~/utils/apiEndpoints'
+import { apiEndpoints, type DeckCategory } from '~/utils/apiEndpoints'
 import { normalizeCard, isSupportedCard } from '~/utils/content/legacy'
 import { docFromText, cardContentFromDoc } from '~/utils/content/richText'
 import type { Card } from '~/types/content/card'
@@ -17,11 +17,88 @@ const deckId = route.params.id as string
 const api = useApi()
 const { cards, list, create, update, remove } = useCards(deckId)
 
+// @nuxt/ui v2: тема из app.config не переопределяет утилиты полей по умолчанию,
+// поэтому ретро-оформление UInput/USelect/UTextarea задаём явно (important-утилиты).
+const retroFieldClass = '!min-h-11 !rounded-control !border-2 !border-divider !bg-surface !px-3.5 !py-2.5 !text-[15px] !leading-5 !text-content !shadow-none !ring-0 placeholder:!text-muted hover:!border-navy-300 focus:!border-teal-500 focus:!ring-2 focus:!ring-teal-500/35 disabled:!cursor-not-allowed disabled:!opacity-60'
+const composerClass = '!min-h-8 !w-full !resize-none !border-0 !bg-transparent !px-1 !py-1 !text-[15px] !leading-6 !text-content !shadow-none !ring-0 placeholder:!text-muted focus:!outline-none'
+
 const deck = ref<Deck | null>(null)
+const categories = ref<DeckCategory[]>([])
+const categoryTitle = ref('')
+const categorySearch = ref('')
+const categoryBusy = ref(false)
+const categoryTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const categoryRequests = new Map<string, Promise<unknown>>()
+const categoryDirtyIds = ref<Set<string>>(new Set())
+const visibleCategories = computed(() => categories.value.filter(category => category.title.toLocaleLowerCase('ru').includes(categorySearch.value.trim().toLocaleLowerCase('ru'))))
+async function createCategory() {
+  const title = categoryTitle.value.trim()
+  if (!title || categoryBusy.value) return
+  categoryBusy.value = true
+  try { const category = await api.request(apiEndpoints.categories(deckId).create, { body: { title } }); categories.value = [...categories.value, category]; categoryTitle.value = '' }
+  catch { showToast('Не удалось создать категорию.') }
+  finally { categoryBusy.value = false }
+}
+function renameCategory(category: DeckCategory, title: string) {
+  categories.value = categories.value.map(item => item.id === category.id ? { ...item, title } : item)
+  categoryDirtyIds.value = new Set([...categoryDirtyIds.value, category.id])
+  clearTimeout(categoryTimers.get(category.id))
+  const timer = setTimeout(async () => {
+    if (!title.trim()) { showToast('Название категории не может быть пустым.'); return }
+    const request = (categoryRequests.get(category.id) ?? Promise.resolve()).catch(() => undefined).then(() => api.request(apiEndpoints.categories(deckId).rename(category.id), { body: { title: title.trim() } }))
+    categoryRequests.set(category.id, request)
+    try { await request; if (categoryTimers.get(category.id) === timer) { categoryTimers.delete(category.id); categoryDirtyIds.value = new Set([...categoryDirtyIds.value].filter(value => value !== category.id)) } }
+    catch { showToast('Не удалось сохранить название категории.') }
+    finally { if (categoryRequests.get(category.id) === request) categoryRequests.delete(category.id) }
+  }, 800)
+  categoryTimers.set(category.id, timer)
+}
+async function flushCategoryTitles() {
+  for (const [id, timer] of categoryTimers) {
+    clearTimeout(timer)
+    const category = categories.value.find(item => item.id === id)
+    if (!category || !category.title.trim()) { showToast('Введите название категории.'); return false }
+    try {
+      await categoryRequests.get(id)?.catch(() => undefined)
+      await api.request(apiEndpoints.categories(deckId).rename(id), { body: { title: category.title.trim() } })
+      if (categoryTimers.get(id) === timer) { categoryTimers.delete(id); categoryDirtyIds.value = new Set([...categoryDirtyIds.value].filter(value => value !== id)) }
+    } catch { showToast('Не удалось сохранить название категории.'); return false }
+  }
+  return categoryTimers.size === 0
+}
+async function moveCategory(category: DeckCategory, offset: number) {
+  if (categoryBusy.value || !(await flushCategoryTitles())) return
+  const items = [...categories.value]; const from = items.findIndex(item => item.id === category.id); const to = from + offset
+  if (from < 0 || to < 0 || to >= items.length) return
+  const [item] = items.splice(from, 1); if (!item) return; items.splice(to, 0, item)
+  categoryBusy.value = true
+  try { categories.value = await api.request(apiEndpoints.categories(deckId).reorder, { body: { ids: items.map(value => value.id) } }) }
+  catch { showToast('Не удалось изменить порядок категорий.') }
+  finally { categoryBusy.value = false }
+}
+async function deleteCategory(category: DeckCategory) {
+  if (categoryBusy.value || !window.confirm(`Удалить категорию «${category.title}»? Сначала переместите из неё карточки.`) || !(await flushCategoryTitles())) return
+  const handle = activeHandle()
+  if (handle && !(await handle.flush())) { showToast('Не удалось сохранить карточку.'); return }
+  categoryBusy.value = true
+  try { await api.request(apiEndpoints.categories(deckId).delete(category.id)); categories.value = categories.value.filter(item => item.id !== category.id) }
+  catch (failure) { showToast((failure as { data?: { message?: string } }).data?.message || 'Не удалось удалить категорию.') }
+  finally { categoryBusy.value = false }
+}
 const settingsOpen = ref(false)
 const settingsTitle = ref('')
+const settingsMode = ref<'QUIZ' | 'JEOPARDY'>('QUIZ')
 const settingsBusy = ref(false)
 const settingsError = ref('')
+let settingsSaveTimer: ReturnType<typeof setTimeout> | undefined
+const settingsDirty = computed(() => !!deck.value && (settingsTitle.value.trim() !== deck.value.title || ((deck.value.type === 'QUIZ' || deck.value.type === 'JEOPARDY') && settingsMode.value !== deck.value.type)))
+function scheduleSettingsSave() {
+  clearTimeout(settingsSaveTimer)
+  if (!settingsOpen.value || settingsBusy.value || !settingsDirty.value || !settingsTitle.value.trim()) return
+  settingsSaveTimer = setTimeout(() => { void saveSettings(false) }, 800)
+}
+watch([settingsTitle, settingsMode, settingsOpen], scheduleSettingsSave)
+watch(settingsBusy, busy => { if (!busy && !settingsError.value) scheduleSettingsSave() })
 const canEdit = ref(false)
 const loaded = ref(false)
 const failure = ref('')
@@ -61,7 +138,7 @@ function showToast(message: string) {
 
 const status = computed(() =>
   titleStatus.value === 'error' || cardStatus.value === 'error' ? 'Не удалось сохранить'
-    : titleStatus.value === 'saving' || cardStatus.value === 'saving' || titleStatus.value === 'dirty' || cardStatus.value === 'dirty' ? 'Сохраняем…'
+    : titleStatus.value === 'saving' || cardStatus.value === 'saving' || titleStatus.value === 'dirty' || cardStatus.value === 'dirty' || categoryDirtyIds.value.size > 0 ? 'Сохраняем…'
       : 'Сохранено',
 )
 
@@ -94,10 +171,11 @@ async function setActive(cardId: string | null) {
 function openSettings() {
   if (!deck.value || titleStatus.value !== 'saved') return
   settingsTitle.value = deck.value.title
+  settingsMode.value = deck.value.type === 'JEOPARDY' ? 'JEOPARDY' : 'QUIZ'
   settingsError.value = ''
   settingsOpen.value = true
 }
-async function saveSettings() {
+async function saveSettings(close = true) {
   if (!deck.value || settingsBusy.value) return
   const title = settingsTitle.value.trim()
   if (!title) { settingsError.value = 'Укажите название коллекции.'; return }
@@ -106,13 +184,36 @@ async function saveSettings() {
   try {
     const handle = activeHandle()
     if (handle && !(await handle.flush())) throw new Error('card')
-    if (title !== deck.value.title) {
+    if (deck.value.type === 'QUIZ' || deck.value.type === 'JEOPARDY') {
+      if (title !== deck.value.title || settingsMode.value !== deck.value.type) {
+        const wasJeopardy = deck.value.type === 'JEOPARDY'
+        deck.value = await api.request(apiEndpoints.decks.gameMode(deckId), { body: { title, type: settingsMode.value } })
+        if (!wasJeopardy && deck.value.type === 'JEOPARDY') categories.value = await api.request(apiEndpoints.categories(deckId).list)
+      }
+    } else if (title !== deck.value.title) {
       deck.value = await api.request(apiEndpoints.decks.update(deckId), { body: { title } })
     }
-    settingsOpen.value = false
+    if (close && !settingsDirty.value) settingsOpen.value = false
   } catch {
     settingsError.value = 'Не удалось сохранить настройки. Повторите попытку.'
   } finally { settingsBusy.value = false }
+}
+
+// Быстрое переключение режима коллекции в шапке: использует тот же saveSettings,
+// что и диалог настроек, поэтому запросы и валидация остаются прежними.
+const deckTypeInfo = computed(() => {
+  if (deck.value?.type === 'QUIZ') return { label: 'Викторина', tone: 'badge-teal' }
+  if (deck.value?.type === 'JEOPARDY') return { label: 'Своя игра', tone: 'badge-terracotta' }
+  return { label: 'Коллекция', tone: 'badge-sage' }
+})
+const canSwitchMode = computed(() => !!deck.value && (deck.value.type === 'QUIZ' || deck.value.type === 'JEOPARDY'))
+async function switchMode(mode: 'QUIZ' | 'JEOPARDY') {
+  if (!deck.value || settingsBusy.value || titleStatus.value !== 'saved' || deck.value.type === mode) return
+  settingsTitle.value = deck.value.title
+  settingsMode.value = mode
+  settingsError.value = ''
+  await saveSettings(false)
+  if (settingsError.value) showToast(settingsError.value)
 }
 
 async function addCard(initialText = '') {
@@ -248,7 +349,7 @@ function retry() {
 }
 
 function warnUnsaved(event: BeforeUnloadEvent) {
-  if (titleStatus.value !== 'saved' || activeHandle()?.isDirty()) {
+  if (titleStatus.value !== 'saved' || activeHandle()?.isDirty() || settingsBusy.value || settingsDirty.value && settingsOpen.value || categoryTimers.size > 0) {
     event.preventDefault()
     event.returnValue = ''
   }
@@ -259,8 +360,12 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 onBeforeRouteLeave(async () => {
+  clearTimeout(settingsSaveTimer)
+  if (!(await flushCategoryTitles())) return false
+  if (settingsBusy.value) return false
+  if (settingsOpen.value && settingsDirty.value) { await saveSettings(false); if (settingsDirty.value) return false }
   const handle = activeHandle()
-  if (handle) await handle.flush()
+  if (handle && !(await handle.flush())) return false
 })
 
 onMounted(async () => {
@@ -273,6 +378,7 @@ onMounted(async () => {
       list(),
     ])
     deck.value = result
+    if (result.type === 'JEOPARDY') categories.value = await api.request(apiEndpoints.categories(deckId).list)
     canEdit.value = result.ownerId === user.id
     // Ленивая нормализация legacy-карточек (стрелки `->` в front при пустом back).
     const normalized = cards.value.map(card => normalizeCard(card))
@@ -294,6 +400,8 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   clearTimeout(toastTimer)
+  clearTimeout(settingsSaveTimer)
+  for (const timer of categoryTimers.values()) clearTimeout(timer)
   window.removeEventListener('beforeunload', warnUnsaved)
   window.removeEventListener('keydown', onKeydown)
 })
@@ -308,67 +416,125 @@ onBeforeUnmount(() => {
     :training="false"
     :preview-label="deck?.type === 'QUIZ' ? 'Предпросмотр викторины' : undefined"
     :disabled="!loaded"
-    @back="navigateTo('/')"
+    @back="navigateTo('/cards')"
     @preview="openTraining"
     @retry="retry"
   >
     <template #tools>
-      <button v-if="canEdit" type="button" class="grid h-11 w-11 place-items-center rounded-control text-muted hover:bg-raised focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" aria-label="Настройки коллекции" title="Настройки коллекции" :disabled="titleStatus !== 'saved'" @click="openSettings"><AppIcon name="settings" :size="20" /></button>
+      <button v-if="canEdit" type="button" class="icon-btn" aria-label="Настройки коллекции" title="Настройки коллекции" :disabled="titleStatus !== 'saved'" @click="openSettings"><AppIcon name="settings" :size="20" /></button>
     </template>
     <template #sidebar>
-      <section class="mt-8" aria-label="Последние отредактированные коллекции">
-        <h2 class="text-sm font-semibold text-content">Последние коллекции</h2>
-        <p v-if="!recentDecks.length" class="mt-2 text-sm text-muted">Пока нет отредактированных коллекций</p>
-        <ul v-else class="mt-2 space-y-1">
+      <section aria-label="Последние отредактированные коллекции">
+        <h2 class="eyebrow">Последние коллекции</h2>
+        <p v-if="!recentDecks.length" class="mt-2 text-sm leading-5 text-muted">Пока нет отредактированных коллекций.</p>
+        <ul v-else class="mt-2 space-y-0.5">
           <li v-for="item in recentDecks" :key="item.id">
-            <NuxtLink :to="`/decks/${item.id}`" external class="block min-h-11 truncate rounded-control px-2 py-3 text-sm text-muted hover:bg-raised hover:text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">{{ item.title }}</NuxtLink>
+            <NuxtLink :to="`/decks/${item.id}`" external class="block min-h-11 truncate rounded-control px-2.5 py-2.5 text-sm font-medium text-muted transition-colors hover:bg-raised hover:text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" :class="item.id === deckId ? 'bg-peach-100 text-content' : ''">{{ item.title }}</NuxtLink>
           </li>
         </ul>
       </section>
     </template>
     <Teleport to="body">
-      <div v-if="settingsOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" @click.self="!settingsBusy && (settingsOpen = false)" @keydown.esc="!settingsBusy && (settingsOpen = false)">
-        <form role="dialog" aria-modal="true" aria-labelledby="deck-settings-title" class="w-full max-w-md border border-divider bg-surface p-6 shadow-lg" @submit.prevent="saveSettings">
-          <h2 id="deck-settings-title" class="mb-4 text-xl font-semibold">Настройки коллекции</h2>
-          <label for="settings-title" class="mb-2 block">Название коллекции</label>
-          <input id="settings-title" v-model="settingsTitle" maxlength="200" :disabled="settingsBusy" class="min-h-11 w-full border border-divider bg-canvas px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
-          <template v-if="deck?.type === 'QUIZ'">
-            <label for="settings-game" class="mb-2 mt-4 block">Игровой режим</label>
-            <select id="settings-game" class="min-h-11 w-full rounded-control border border-divider bg-canvas px-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus">
-              <option value="QUIZ">Викторина</option>
-            </select>
+      <div v-if="settingsOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/55 p-4 backdrop-blur-sm" @click.self="saveSettings()" @keydown.esc="saveSettings()">
+        <form role="dialog" aria-modal="true" aria-labelledby="deck-settings-title" class="retro-panel w-full max-w-md !shadow-retro-lg animate-pop-in" @submit.prevent="saveSettings()">
+          <p class="eyebrow">Коллекция</p>
+          <h2 id="deck-settings-title" class="heading-display mt-1 text-xl">Настройки коллекции</h2>
+          <label for="settings-title" class="mb-1.5 mt-5 block text-sm font-semibold">Название коллекции</label>
+          <UInput id="settings-title" v-model="settingsTitle" maxlength="200" :disabled="settingsBusy" class="w-full" :input-class="retroFieldClass" />
+          <template v-if="deck?.type === 'QUIZ' || deck?.type === 'JEOPARDY'">
+            <label for="settings-game" class="mb-1.5 mt-4 block text-sm font-semibold">Игровой режим</label>
+            <USelect id="settings-game" v-model="settingsMode" :disabled="settingsBusy" :options="[{ label: 'Викторина', value: 'QUIZ' }, { label: 'Своя игра', value: 'JEOPARDY' }]" class="w-full" :select-class="retroFieldClass" />
+            <p class="mt-2 text-sm leading-5 text-muted">Карточки сохраняются. Для «Своей игры» категории и стоимость задаются в этой коллекции.</p>
+            <p v-if="settingsMode !== deck.type" class="mt-2 rounded-control border-2 border-orange-300 bg-orange-50 px-3 py-2 text-sm leading-5 text-orange-800">Тип уже добавленных этапов игры не изменится. Для викторины понадобится коллекция режима «Викторина».</p>
           </template>
-          <p v-if="settingsError" class="mt-3 text-danger" role="alert">{{ settingsError }}</p>
-          <div class="mt-4 flex gap-3"><button type="submit" :disabled="settingsBusy" class="min-h-11 bg-brand-primary px-4 disabled:opacity-50">{{ settingsBusy ? 'Сохраняем…' : 'Сохранить' }}</button><button type="button" :disabled="settingsBusy" class="min-h-11 px-4 text-muted" @click="settingsOpen = false">Отмена</button></div>
+          <p v-if="!settingsTitle.trim()" class="mt-3 text-sm font-medium text-danger" role="alert">Введите название коллекции.</p>
+          <p v-if="settingsError" class="mt-3 flex flex-wrap items-center gap-2 text-sm font-medium text-danger" role="alert">{{ settingsError }} <UButton type="button" variant="ghost" size="sm" @click="saveSettings(false)">Повторить</UButton></p>
+          <div class="mt-5 flex flex-wrap items-center gap-3 border-t-2 border-dashed border-divider pt-4">
+            <p class="text-sm text-muted" role="status">{{ settingsError ? 'Не удалось сохранить' : !settingsTitle.trim() ? 'Название не сохранено' : settingsBusy || settingsDirty ? 'Сохраняем…' : 'Сохранено' }}</p>
+            <UButton type="submit" :disabled="settingsBusy || !settingsTitle.trim()" variant="ghost" class="ml-auto">Закрыть</UButton>
+          </div>
         </form>
       </div>
     </Teleport>
-    <main class="mx-auto grid min-w-0 max-w-[880px] grid-cols-[minmax(1.25rem,max-content)_minmax(0,1fr)] gap-x-11 px-6 pb-16 pt-12">
+    <main class="mx-auto grid min-w-0 w-full max-w-[860px] grid-cols-[minmax(1.25rem,max-content)_minmax(0,1fr)] gap-x-11 px-1 pb-20 pt-6 sm:px-3 sm:pt-8">
+      <div v-if="deck" class="col-start-2 mb-2 flex flex-wrap items-center gap-2.5">
+        <span v-if="!(canSwitchMode && canEdit)" class="badge" :class="deckTypeInfo.tone">{{ deckTypeInfo.label }}</span>
+        <div v-if="canSwitchMode && canEdit" class="inline-flex rounded-full border-2 border-divider bg-raised p-1" role="group" aria-label="Режим коллекции">
+          <button
+            type="button"
+            class="min-h-9 rounded-full px-3.5 text-xs font-bold transition-all duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50"
+            :class="deck.type === 'QUIZ' ? 'bg-navy-600 text-peach-100 shadow-retro-sm' : 'text-content hover:bg-surface'"
+            :aria-pressed="deck.type === 'QUIZ'"
+            :disabled="settingsBusy || titleStatus !== 'saved'"
+            @click="switchMode('QUIZ')"
+          >
+            Викторина
+          </button>
+          <button
+            type="button"
+            class="min-h-9 rounded-full px-3.5 text-xs font-bold transition-all duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50"
+            :class="deck.type === 'JEOPARDY' ? 'bg-navy-600 text-peach-100 shadow-retro-sm' : 'text-content hover:bg-surface'"
+            :aria-pressed="deck.type === 'JEOPARDY'"
+            :disabled="settingsBusy || titleStatus !== 'saved'"
+            @click="switchMode('JEOPARDY')"
+          >
+            Своя игра
+          </button>
+        </div>
+      </div>
+
       <DeckTitleEditor v-if="deck && canEdit" ref="titleEditor" :deck="deck" class="col-start-2" @saved="deck = $event" @sync-status="titleStatus = $event" />
-      <h1 v-else-if="deck" class="col-start-2 mb-3 break-words text-3xl font-semibold text-content">{{ deck.title }}</h1>
+      <h1 v-else-if="deck" class="heading-display col-start-2 mb-3 break-words text-2xl leading-tight sm:text-[40px] sm:leading-[1.1]">{{ deck.title }}</h1>
 
-      <div v-if="toast" class="fixed bottom-6 right-6 z-50 max-w-sm rounded-control border border-divider bg-raised p-4 text-content shadow-lg" role="alert">{{ toast }}<button type="button" class="ml-2 text-link underline" @click="toast = ''">Закрыть</button></div>
+      <div v-if="toast" class="retro-card fixed bottom-6 right-6 z-50 flex max-w-sm flex-wrap items-center gap-2 border-terracotta-300 bg-surface p-4 text-sm text-content !shadow-retro-lg" role="alert">
+        <span class="break-words">{{ toast }}</span>
+        <button type="button" class="link text-sm" @click="toast = ''">Закрыть</button>
+      </div>
 
-      <p v-if="failure" class="col-start-2 my-4 text-danger" role="alert"><span aria-hidden="true">⚠ </span>{{ failure }}</p>
+      <div v-if="failure" class="col-start-2 my-4 flex items-start gap-2.5 rounded-control border-2 border-danger bg-red-50 px-4 py-3 text-sm font-medium leading-5 text-danger" role="alert">
+        <span class="grid h-5 w-5 shrink-0 place-items-center rounded-full border border-current text-[11px] font-bold" aria-hidden="true">!</span>
+        <span class="min-w-0 break-words">{{ failure }}</span>
+      </div>
 
+      <section v-if="deck?.type === 'JEOPARDY'" class="retro-panel col-start-2 mt-6 !p-4 sm:!p-5" aria-label="Категории коллекции">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="heading-display text-xl">Категории</h2>
+          <span class="badge badge-terracotta">{{ categories.length }}</span>
+        </div>
+        <p class="mt-1.5 text-sm leading-5 text-muted">Создайте категории и выберите категорию у каждой карточки.</p>
+        <form v-if="canEdit" class="mt-3 flex flex-wrap gap-2" @submit.prevent="createCategory"><UInput v-model="categoryTitle" class="min-w-0 flex-1" maxlength="200" placeholder="Название категории" aria-label="Название новой категории" :input-class="retroFieldClass" /><UButton type="submit" :disabled="categoryBusy || !categoryTitle.trim()">Добавить</UButton></form>
+        <UInput v-if="categories.length > 10" v-model="categorySearch" class="mt-3" placeholder="Поиск категории" aria-label="Поиск категории" :input-class="retroFieldClass" />
+        <ul class="mt-3 max-h-80 space-y-2 overflow-auto pr-1">
+          <li v-for="category in visibleCategories" :key="category.id" class="flex flex-wrap items-center gap-1.5 rounded-control border border-divider bg-canvas p-1.5 sm:flex-nowrap">
+            <UInput :model-value="category.title" :disabled="!canEdit" :aria-label="`Название категории ${category.title}`" class="min-w-0 flex-1" :input-class="retroFieldClass" @update:model-value="renameCategory(category, $event)" />
+            <UButton v-if="canEdit" type="button" variant="ghost" :disabled="categoryBusy || categories.indexOf(category) === 0" aria-label="Переместить выше" @click="moveCategory(category, -1)">↑</UButton>
+            <UButton v-if="canEdit" type="button" variant="ghost" :disabled="categoryBusy || categories.indexOf(category) === categories.length - 1" aria-label="Переместить ниже" @click="moveCategory(category, 1)">↓</UButton>
+            <UButton v-if="canEdit" type="button" color="red" variant="ghost" :disabled="categoryBusy" :aria-label="`Удалить категорию ${category.title}`" @click="deleteCategory(category)">Удалить</UButton>
+          </li>
+        </ul>
+      </section>
       <div v-if="loaded" class="col-span-full mt-6 grid grid-cols-subgrid gap-y-3">
-        <p v-if="cards.length === 0" class="col-start-2 text-muted">Пока нет карточек.</p>
+        <div v-if="cards.length === 0" class="empty-state col-start-2 !py-8">
+          <span class="grid h-12 w-12 place-items-center rounded-2xl border-2 border-divider bg-raised text-brand-primary shadow-retro-sm" aria-hidden="true"><AppIcon name="cards" :size="22" /></span>
+          <p class="heading-display text-lg">Пока нет карточек</p>
+          <p class="max-w-sm text-sm leading-6 text-muted">{{ canEdit ? 'Напишите первую карточку в поле ниже — вопрос и ответ можно разделить командой «/».' : 'В этой коллекции ещё нет карточек.' }}</p>
+        </div>
 
         <ol v-else class="col-span-full grid grid-cols-subgrid gap-y-3" role="list" aria-label="Карточки">
-          <li v-for="(card, index) in cards" :id="`card-${card.id}`" :key="card.id" class="relative col-span-full grid grid-cols-subgrid items-start transition-opacity motion-reduce:transition-none" :class="{ 'opacity-40': draggingId === card.id }" @dragover="onCardDragOver(card.id, $event)" @drop="onCardDrop(card.id, $event)">
+          <li v-for="(card, index) in cards" :id="`card-${card.id}`" :key="card.id" class="relative col-span-full grid grid-cols-subgrid items-start transition-opacity motion-reduce:transition-none" :class="{ 'opacity-40': draggingId === card.id, 'z-30': activeCardId === card.id }" @dragover="onCardDragOver(card.id, $event)" @drop="onCardDrop(card.id, $event)">
             <span
               v-if="dragOverId === card.id && draggingId && draggingId !== card.id"
               aria-hidden="true"
               class="pointer-events-none absolute left-0 right-0 z-10 h-1 rounded-full bg-link"
               :class="cards.findIndex(item => item.id === draggingId) < index ? '-bottom-2' : '-top-2'"
             />
-            <div class="relative pt-[17px] text-right text-sm leading-6 tabular-nums text-muted">
+            <div class="relative pt-[17px] text-right font-display text-sm leading-6 tabular-nums text-navy-500">
               <span aria-hidden="true">{{ index + 1 }}</span>
               <button
                 v-if="!isReadOnly(card)"
                 type="button"
                 draggable="true"
-                class="absolute left-full top-2 grid h-11 w-11 cursor-grab place-items-center rounded-control hover:text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus active:cursor-grabbing"
+                class="absolute left-full top-2 grid h-11 w-11 cursor-grab place-items-center rounded-control text-muted transition-colors hover:bg-raised hover:text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus active:cursor-grabbing"
                 :aria-label="`Переместить карточку ${index + 1}`"
                 title="Перетащите или используйте Alt и стрелки"
                 aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
@@ -382,7 +548,9 @@ onBeforeUnmount(() => {
             </div>
             <CardListItem
               :card="card"
-              :quiz="deck?.type === 'QUIZ'"
+              :quiz="deck?.type === 'QUIZ' || deck?.type === 'JEOPARDY'"
+              :jeopardy="deck?.type === 'JEOPARDY'"
+              :categories="categories"
               :is-active="activeCardId === card.id"
               :is-read-only="isReadOnly(card)"
               :persist="persistCard"
@@ -394,15 +562,15 @@ onBeforeUnmount(() => {
           </li>
         </ol>
 
-        <div v-if="canEdit" class="group relative col-start-2 -mx-2 flex items-start gap-1 rounded-control px-2 py-3 transition-colors hover:bg-surface/50">
+        <div v-if="canEdit" class="group relative col-start-2 -mx-3 flex items-start gap-2 rounded-card border-2 border-dashed border-divider bg-surface px-3 py-2.5 transition-colors focus-within:border-teal-400 hover:border-teal-300">
           <label for="new-card-composer" class="sr-only">Новая карточка</label>
-          <span class="mt-0.5 shrink-0 text-muted"><AppIcon name="plus" :size="16" /></span>
-          <textarea
+          <span class="mt-2 shrink-0 text-brand-primary" aria-hidden="true"><AppIcon name="plus" :size="16" /></span>
+          <UTextarea
             id="new-card-composer"
             v-model="newCardDraft"
             rows="1"
             placeholder="Нажмите и пишите — Enter создаст карточку…"
-            class="min-h-8 w-full resize-none bg-transparent px-1 py-1 text-[15px] leading-6 text-content placeholder:text-muted focus-visible:outline-none"
+            :textarea-class="composerClass"
             @keydown="onNewCardKeydown"
             @blur="newCardDraft.trim() && commitNewCard()"
           />

@@ -1,4 +1,4 @@
-export type DeckType = 'NORMAL' | 'QUIZ'
+export type DeckType = 'NORMAL' | 'QUIZ' | 'JEOPARDY'
 
 // Коллекция карточек (Mongo «decks»). Ответ Spring Page<Deck> приходит как
 // { content: Deck[], totalElements, ... } — для списка используем поле content.

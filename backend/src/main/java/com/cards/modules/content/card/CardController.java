@@ -16,12 +16,16 @@ import org.springframework.web.bind.annotation.RestController;
 import com.cards.commons.security.CurrentUserId;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 
 @RestController
 @RequestMapping("/api/decks/{deckId}/cards")
 @RequiredArgsConstructor
 public class CardController {
+    public record Batch(@NotEmpty @Size(max = 100) List<@NotNull @Valid Card> cards) {}
     private final CardService cardService;
     private final CurrentUserId currentUserService;
 
@@ -29,6 +33,11 @@ public class CardController {
     public ResponseEntity<Card> create(@PathVariable String deckId, @Valid @RequestBody Card card) {
         Card saved = cardService.create(deckId, currentUserService.getCurrentUserId(), card);
         return ResponseEntity.status(HttpStatus.CREATED).body(saved);
+    }
+
+    @PostMapping("/batch")
+    public ResponseEntity<List<Card>> createBatch(@PathVariable String deckId, @Valid @RequestBody Batch request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(cardService.createBatch(deckId, currentUserService.getCurrentUserId(), request.cards()));
     }
 
     @GetMapping

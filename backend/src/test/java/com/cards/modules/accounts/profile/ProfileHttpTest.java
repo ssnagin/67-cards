@@ -63,7 +63,7 @@ class ProfileHttpTest extends AuthenticatedApiTest {
 
         mvc.perform(patch(PROFILE).header("Authorization", authorization)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(JSON.writeValueAsString(Map.of("email", newEmail, "password", newPassword))))
+                .content(JSON.writeValueAsString(Map.of("email", newEmail, "password", newPassword, "currentPassword", "Abcdef12"))))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.email").value(newEmail))
             .andExpect(jsonPath("$.passwordHash").doesNotHaveJsonPath());
@@ -86,7 +86,7 @@ class ProfileHttpTest extends AuthenticatedApiTest {
 
         mvc.perform(patch(PROFILE).header("Authorization", authorization)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(JSON.writeValueAsString(Map.of("email", other.getEmail(), "password", "NewPassword123"))))
+                .content(JSON.writeValueAsString(Map.of("email", other.getEmail(), "password", "NewPassword123", "currentPassword", "Abcdef12"))))
             .andExpect(status().isConflict());
 
         assertAccountUnchanged();

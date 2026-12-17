@@ -143,11 +143,21 @@ onBeforeUnmount(() => {
 <template>
   <div class="mb-3">
     <label for="deck-title" class="sr-only">Название коллекции</label>
-    <input id="deck-title" v-model="title" type="text" maxlength="200" required :aria-invalid="!!error" :aria-describedby="error && errorVisible ? 'deck-title-error' : undefined" class="min-h-11 w-full min-w-0 rounded-control bg-transparent text-3xl font-semibold text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @input="scheduleSave">
-    <p v-if="error && errorVisible" id="deck-title-error" class="fixed bottom-6 right-6 z-50 max-w-sm rounded-control border border-divider bg-raised p-4 text-sm text-content shadow-lg" role="alert">
-      {{ error }}
-      <button v-if="title.trim()" type="button" class="underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @click="retry">Повторить</button>
-      <button type="button" class="ml-2 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" @click="restore">Отменить изменение</button>
+    <input
+      id="deck-title"
+      v-model="title"
+      type="text"
+      maxlength="200"
+      required
+      :aria-invalid="!!error"
+      :aria-describedby="error && errorVisible ? 'deck-title-error' : undefined"
+      class="heading-display -mx-2 min-h-12 w-full min-w-0 rounded-control border-2 border-transparent bg-transparent px-2 pb-1 text-2xl leading-tight transition-colors placeholder:text-muted hover:border-divider focus-visible:border-teal-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/35 sm:text-[40px] sm:leading-[1.1]"
+      @input="scheduleSave"
+    >
+    <p v-if="error && errorVisible" id="deck-title-error" class="retro-card fixed bottom-6 right-6 z-50 flex max-w-sm flex-wrap items-center gap-2 border-terracotta-300 bg-surface p-4 text-sm text-content !shadow-retro-lg" role="alert">
+      <span class="break-words">{{ error }}</span>
+      <button v-if="title.trim()" type="button" class="link text-sm" @click="retry">Повторить</button>
+      <button type="button" class="link text-sm" @click="restore">Отменить изменение</button>
     </p>
   </div>
 </template>

@@ -40,14 +40,14 @@ function parseRows(data: unknown): string[][] | null {
     <article
       v-for="card in ordered"
       :key="card.id"
-      class="group relative rounded-control border border-divider bg-surface p-4 transition-colors hover:border-focus/60"
+      class="group relative rounded-control border border-divider bg-surface p-4 transition-colors hover:border-teal-400"
       :style="{ marginLeft: `${Math.min(card.depth ?? 0, 12) * 20}px` }"
     >
       <!-- Инлайн-кнопка «+»: добавить карточку после этой (появляется на hover) -->
       <button
         v-if="editable && !editingId"
         type="button"
-        class="absolute -bottom-3 left-3 z-10 grid h-6 w-6 place-items-center rounded-full border border-divider bg-raised text-muted opacity-0 transition-opacity hover:bg-brand-primary hover:text-content group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
+        class="absolute -bottom-3 left-3 z-10 grid h-6 w-6 place-items-center rounded-full border border-divider bg-raised text-muted opacity-0 transition-opacity hover:bg-brand-primary hover:text-white group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
         :aria-label="`Добавить карточку после «${card.front?.blocks?.[0]?.content ?? ''}»`"
         title="Добавить карточку после этой"
         @mousedown.prevent

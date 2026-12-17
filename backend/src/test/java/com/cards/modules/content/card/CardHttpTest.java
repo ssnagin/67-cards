@@ -38,6 +38,44 @@ class CardHttpTest extends AuthenticatedApiTest {
     private String ownerToken;
     private String readerToken;
 
+    @Test
+    void preservesMultipleCorrectAnswersAndRule() throws Exception {
+        Deck deck = saveDeck(ownerId, "Ответы", false);
+        Card card = saveCard(deck.getId());
+        String body = CARD_BODY.replaceFirst("\\{", "{\"quizOptions\":[\"А\",\"Б\",\"В\"],\"correctOption\":0,\"correctOptions\":[0,2],\"answerRule\":\"ALL\",");
+        mvc.perform(put(CARD, deck.getId(), card.getId()).header("Authorization", ownerToken).contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.correctOptions[1]").value(2)).andExpect(jsonPath("$.answerRule").value("ALL"));
+        mvc.perform(put(CARD, deck.getId(), card.getId()).header("Authorization", ownerToken).contentType(MediaType.APPLICATION_JSON).content(CARD_BODY))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.correctOptions[1]").value(2)).andExpect(jsonPath("$.answerRule").value("ALL"));
+    }
+
+    @Test
+    void batchCreatesCardsOnlyInAnOwnedDeck() throws Exception {
+        Deck deck = saveDeck(ownerId, "Шаблон", false);
+        String batch = "{\"cards\":[" + CARD_BODY + "," + CARD_BODY + "]}";
+        mvc.perform(post(CARDS + "/batch", deck.getId()).header("Authorization", readerToken)
+            .contentType(MediaType.APPLICATION_JSON).content(batch)).andExpect(status().isForbidden());
+        mvc.perform(post(CARDS + "/batch", deck.getId()).header("Authorization", ownerToken)
+            .contentType(MediaType.APPLICATION_JSON).content(batch)).andExpect(status().isCreated())
+            .andExpect(jsonPath("$.length()").value(2));
+        assertThat(cards.findByDeckId(deck.getId())).hasSize(2);
+    }
+
+    @Test
+    void imageIsPreservedForOlderClientsAndCanBeExplicitlyRemoved() throws Exception {
+        Deck deck = saveDeck(ownerId, "География", false);
+        Card card = saveCard(deck.getId());
+        UUID imageId = UUID.randomUUID();
+        card.setImageId(imageId.toString());
+        cards.save(card);
+        mvc.perform(put(CARD, deck.getId(), card.getId()).header("Authorization", ownerToken)
+            .contentType(MediaType.APPLICATION_JSON).content(CARD_BODY)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.imageId").value(imageId.toString()));
+        mvc.perform(put(CARD, deck.getId(), card.getId()).header("Authorization", ownerToken)
+            .contentType(MediaType.APPLICATION_JSON).content(CARD_BODY.replaceFirst("\\{", "{\"imageId\":null,")))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.imageId").doesNotExist());
+    }
+
     @BeforeEach
     void createAccounts() {
         String suffix = UUID.randomUUID() + "@example.com";
@@ -77,6 +115,8 @@ class CardHttpTest extends AuthenticatedApiTest {
             .andExpect(jsonPath("$.front.blocks[1].data[1][1]").value(3))
             .andExpect(jsonPath("$.back.blocks[0].content").value("6"));
         assertThat(cards.findById(existing.getId()).orElseThrow().getDeckId()).isEqualTo(anotherDeck.getId());
+        assertThat(decks.findById(deck.getId()).orElseThrow().getUpdatedAt()).isNotNull();
+        assertThat(decks.findById(anotherDeck.getId()).orElseThrow().getUpdatedAt()).isNull();
     }
 
     @Test
@@ -117,6 +157,7 @@ class CardHttpTest extends AuthenticatedApiTest {
         assertThat(saved.getFront().getBlocks().getFirst().getContent()).isEqualTo("Столица Франции?");
         assertThat(saved.getBack().getBlocks().getFirst().getContent()).isEqualTo("Париж");
         assertThat(cards.findById(anotherCard.getId()).orElseThrow().getFront()).isNull();
+        assertThat(decks.findById(deck.getId()).orElseThrow().getUpdatedAt()).isNotNull();
     }
 
     @Test
@@ -132,6 +173,7 @@ class CardHttpTest extends AuthenticatedApiTest {
 
         assertThat(cards.findById(card.getId())).isEmpty();
         assertThat(cards.findById(remaining.getId())).isPresent();
+        assertThat(decks.findById(deck.getId()).orElseThrow().getUpdatedAt()).isNotNull();
     }
 
     @Test

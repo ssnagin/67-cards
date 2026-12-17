@@ -12,6 +12,12 @@ export default defineNuxtConfig({
   compatibilityDate: '2026-11-06',
   devtools: { enabled: true },
   ssr: false,
+  // Светлая ретро-тема — единственная: не переключаемся на тёмные варианты Nuxt UI по системной настройке ОС.
+  colorMode: {
+    preference: 'light',
+    fallback: 'light',
+    classSuffix: '',
+  },
 
   postcss: {
     plugins: {
@@ -20,8 +26,11 @@ export default defineNuxtConfig({
     },
   },
 
+  tailwindcss: { exposeConfig: true },
+
   modules: [
     '@nuxtjs/tailwindcss',
+    '@nuxt/ui',
     '@nuxt/eslint',
     '@nuxt/icon',
     '@nuxt/image',
@@ -52,12 +61,12 @@ export default defineNuxtConfig({
   security: {
     // JWT передаётся в Authorization, cookie-аутентификации здесь нет.
     csrf: false,
+    // Изображения получают с авторизацией и показывают через временный blob URL.
+    headers: { contentSecurityPolicy: { 'img-src': ["'self'", 'data:', 'blob:'], 'media-src': ["'self'", 'blob:'] } },
   },
 
   css: [
     '~/assets/css/main.css',
-    // Иконки — Font Awesome (webfont), без ручных SVG-путей.
-    '@fortawesome/fontawesome-free/css/all.css',
   ],
 
   app: {

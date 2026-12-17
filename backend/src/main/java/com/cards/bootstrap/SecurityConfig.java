@@ -7,12 +7,7 @@ import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.web.cors.CorsConfiguration;
-import org.springframework.web.cors.CorsConfigurationSource;
-import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
-import java.util.Arrays;
-import java.util.List;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
@@ -31,6 +26,16 @@ public class SecurityConfig {
     .csrf(csrf -> csrf.disable())
     .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
     .authorizeHttpRequests(auth -> auth.requestMatchers("/api/auth/**").permitAll()
+    .requestMatchers(HttpMethod.POST, "/api/lobby/join").permitAll()
+    .requestMatchers(HttpMethod.POST, "/api/lobby/{id}/leave").permitAll()
+    .requestMatchers(HttpMethod.GET, "/api/lobby/{id}").permitAll()
+    .requestMatchers(HttpMethod.GET, "/api/lobby/{id}/game").permitAll()
+    .requestMatchers(HttpMethod.GET, "/api/lobby/{id}/game/jeopardy").permitAll()
+    .requestMatchers(HttpMethod.GET, "/api/lobby/{id}/game/auction", "/api/lobby/{id}/game/roulette", "/api/lobby/{id}/game/case").permitAll()
+    .requestMatchers(HttpMethod.POST, "/api/lobby/{id}/game/auction/bid", "/api/lobby/{id}/game/roulette/bet").permitAll()
+    .requestMatchers(HttpMethod.POST, "/api/lobby/{id}/game/jeopardy/ready", "/api/lobby/{id}/game/jeopardy/answer", "/api/lobby/{id}/game/jeopardy/select").permitAll()
+    .requestMatchers(HttpMethod.GET, "/api/lobby/{id}/game/images/{imageId}").permitAll()
+    .requestMatchers(HttpMethod.POST, "/api/lobby/{id}/game/answer", "/api/lobby/{id}/game/bet").permitAll()
     .anyRequest().authenticated()
     )
     .formLogin(formlogin -> formlogin.disable())
@@ -52,6 +57,9 @@ public class SecurityConfig {
     configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
     configuration.setAllowedHeaders(List.of("*"));
     configuration.setAllowCredentials(true);
+    // Cross-origin game actions send JSON and X-Player-Token; cache their preflight instead of
+    // paying an extra OPTIONS round trip before every answer, bid or readiness press.
+    configuration.setMaxAge(3600L);
 
     UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
     source.registerCorsConfiguration("/**", configuration);

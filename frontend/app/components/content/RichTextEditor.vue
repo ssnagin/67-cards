@@ -18,7 +18,7 @@ const props = defineProps<{
   editable?: boolean
   placeholder?: string
 }>()
-const emit = defineEmits<{ 'update:modelValue': [doc: JSONContent] }>()
+const emit = defineEmits<{ 'update:modelValue': [doc: JSONContent]; image: [] }>()
 
 // Содержимое редактора — всегда валидный ProseMirror-документ. Родитель (CardEditor)
 // гарантирует это через cardToDoc/ensureValidDoc, но на всякий случай не передаём
@@ -41,7 +41,7 @@ const editor = useEditor({
     }),
     TableKit.configure({ table: { resizable: true } }),
     Placeholder.configure({ placeholder: props.placeholder ?? 'Введите текст…' }),
-    SlashCommand,
+    SlashCommand.configure({ onImage: () => emit('image') }),
   ],
   editorProps: {
     attributes: {
@@ -89,6 +89,7 @@ function insertBlock(block: BlockCommand) {
   const current = editor.value
   if (!current) return
   plusOpen.value = false
+  if (block.action === 'image') { emit('image'); return }
   block.run(current.chain().focus()).run()
 }
 
@@ -97,11 +98,13 @@ function insertBlock(block: BlockCommand) {
 // считаем top сами через coordsAtPos от начала текущего блока.
 const rootEl = ref<HTMLElement | null>(null)
 const plusTop = ref(0)
+const inTable = ref(false)
 
 function updatePlusPosition() {
   const ed = editor.value
   const root = rootEl.value
   if (!ed || !root) return
+  inTable.value = ed.isActive('table')
   try {
     const { from } = ed.state.selection
     const coords = ed.view.coordsAtPos(from)
@@ -178,6 +181,14 @@ onBeforeUnmount(() => document.removeEventListener('click', onPlusDocClick))
           {{ block.title }}
         </button>
       </div>
+    </div>
+
+    <div v-if="editor && inTable" class="my-2 flex flex-wrap gap-2" role="toolbar" aria-label="Действия с таблицей">
+      <button type="button" class="min-h-11 px-2 text-sm text-link underline" @mousedown.prevent @click="editor.chain().focus().addRowAfter().run()">Добавить строку</button>
+      <button type="button" class="min-h-11 px-2 text-sm text-link underline" @mousedown.prevent @click="editor.chain().focus().deleteRow().run()">Удалить строку</button>
+      <button type="button" class="min-h-11 px-2 text-sm text-link underline" @mousedown.prevent @click="editor.chain().focus().addColumnAfter().run()">Добавить столбец</button>
+      <button type="button" class="min-h-11 px-2 text-sm text-link underline" @mousedown.prevent @click="editor.chain().focus().deleteColumn().run()">Удалить столбец</button>
+      <button type="button" class="min-h-11 px-2 text-sm text-danger underline" @mousedown.prevent @click="editor.chain().focus().deleteTable().run()">Удалить таблицу</button>
     </div>
 
     <BubbleMenu

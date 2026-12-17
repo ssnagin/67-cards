@@ -21,6 +21,7 @@ import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -34,6 +35,38 @@ class DeckHttpTest extends AuthenticatedApiTest {
     private Long otherId;
     private String ownerToken;
     private String otherToken;
+
+    @Test
+    void categoriesBelongToCollectionAndCannotBeDeletedWhileUsed() throws Exception {
+        Deck deck = saveDeck(ownerId, "Поле", false); deck.setType(DeckType.JEOPARDY); deck = decks.save(deck);
+        var response = mvc.perform(post(DECK + "/categories", deck.getId()).header("Authorization", ownerToken).contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"Наука\"}"))
+            .andExpect(status().isOk()).andReturn().getResponse();
+        String id = JSON.readTree(response.getContentAsByteArray()).get("id").asString();
+        mvc.perform(get(DECK + "/categories", deck.getId()).header("Authorization", otherToken)).andExpect(status().isForbidden());
+        Card card = saveCard(deck.getId()); card.setCategoryId(id); cards.save(card);
+        mvc.perform(delete(DECK + "/categories/{category}", deck.getId(), id).header("Authorization", ownerToken)).andExpect(status().isConflict());
+        card.setCategoryId(null); cards.save(card);
+        mvc.perform(delete(DECK + "/categories/{category}", deck.getId(), id).header("Authorization", ownerToken)).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void ownerCanSwitchGameModeWithoutChangingCards() throws Exception {
+        Deck deck = saveDeck(ownerId, "Викторина", false);
+        deck.setType(DeckType.QUIZ);
+        deck = decks.save(deck);
+        Card card = saveCard(deck.getId());
+        String body = "{\"title\":\"Категория\",\"type\":\"JEOPARDY\"}";
+        mvc.perform(patch(DECK + "/game-mode", deck.getId()).header("Authorization", otherToken)
+            .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+        mvc.perform(patch(DECK + "/game-mode", deck.getId()).header("Authorization", ownerToken)
+            .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.type").value("JEOPARDY")).andExpect(jsonPath("$.title").value("Категория"));
+        assertThat(cards.findById(card.getId())).isPresent();
+        mvc.perform(patch(DECK + "/game-mode", deck.getId()).header("Authorization", ownerToken)
+            .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"Категория\",\"type\":\"QUIZ\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.type").value("QUIZ"));
+        assertThat(cards.findById(card.getId())).isPresent();
+    }
 
     @BeforeEach
     void createAccounts() {

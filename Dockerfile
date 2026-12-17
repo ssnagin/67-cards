@@ -7,9 +7,12 @@ COPY backend/gradle ./gradle
 COPY backend/src ./src
 
 # Сборка внутри образа исключает попадание устаревшего локального JAR.
-RUN chmod +x gradlew && ./gradlew --no-daemon bootJar
+RUN sed -i 's/\r$//' gradlew && chmod +x gradlew && ./gradlew --no-daemon bootJar
 
 FROM eclipse-temurin:25-alpine
+
+# cwebp reduces uploaded image sizes and is available for x86-64 and ARM64.
+RUN apk add --no-cache libwebp-tools ffmpeg
 
 WORKDIR /67-cards
 
