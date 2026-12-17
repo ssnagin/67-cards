@@ -67,7 +67,7 @@ public class UserService {
             user.changeEmail(newEmail);
         }
         if (passwordChanged) {
-            user.changePasswordHash(passwordEncoder.encode(request.password()));
+            user.changePasswordHash(passwordEncoder.encode(CharBuffer.wrap(request.password())));
             // All existing sessions become invalid after a password change.
             refreshTokens.revokeAllForUser(userId);
         }
