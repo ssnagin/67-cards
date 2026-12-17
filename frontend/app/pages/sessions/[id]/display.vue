@@ -5,6 +5,8 @@ import RouletteWheel from '~/components/lobby/RouletteWheel.vue'
 import CaseBox from '~/components/lobby/CaseBox.vue'
 import BrandLogo from '~/components/brand/BrandLogo.vue'
 import StatusBadge from '~/components/ui/StatusBadge.vue'
+import InviteQr from '~/components/lobby/InviteQr.vue'
+import { useInviteUrl } from '~/composables/lobby/useInviteUrl'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type HostLobbySession, type GameView, type JeopardyView, type AuctionView, type RouletteView, type CaseView } from '~/utils/apiEndpoints'
 import { boardRows, boardQuestion } from '~/utils/content/jeopardy-board.mjs'
@@ -16,6 +18,7 @@ useHead({ title: '67 Cards — Презентация игры' })
 const route = useRoute()
 const api = useApi()
 const session = ref<HostLobbySession>()
+const inviteUrl = useInviteUrl(session)
 const game = ref<GameView>()
 const board = ref<JeopardyView>()
 const auction = ref<AuctionView>()
@@ -96,6 +99,8 @@ onBeforeUnmount(() => { stopped = true; clearTimeout(timer); clearTimeout(roulet
         <div class="mx-auto mt-4 inline-block rounded-card border-4 border-navy-600 bg-surface px-8 py-5 shadow-retro-lg sm:px-16">
           <p class="font-display text-6xl leading-none tracking-[0.16em] text-navy-700 sm:text-8xl">{{ session.code }}</p>
         </div>
+        <div class="mx-auto mt-5 w-56 rounded-card border-2 border-divider bg-white p-2 shadow-retro-sm sm:w-64"><InviteQr :url="inviteUrl" /></div>
+        <p class="mt-2 text-xl font-semibold">Отсканируйте QR-код или введите код игры</p>
         <p class="mt-6 text-2xl font-semibold">Игроки · {{ session.players.length }} <span class="font-normal text-muted">/ 30</span></p>
         <ul v-if="session.players.length" class="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-5">
           <li v-for="player in session.players" :key="player.id" class="break-words rounded-control border-2 border-divider bg-surface px-4 py-3 text-xl font-semibold shadow-retro-sm md:text-2xl">{{ player.name }}</li>

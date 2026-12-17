@@ -9,6 +9,8 @@ import ConfirmInline from '~/components/ui/ConfirmInline.vue'
 import LobbyPlayers from '~/components/lobby/LobbyPlayers.vue'
 import AutoAdvanceSettings from '~/components/lobby/AutoAdvanceSettings.vue'
 import GamePanel from '~/components/lobby/GamePanel.vue'
+import InviteQr from '~/components/lobby/InviteQr.vue'
+import { useInviteUrl } from '~/composables/lobby/useInviteUrl'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints } from '~/utils/apiEndpoints'
 import type { HostLobbySession, LobbyPlayer, GameView } from '~/utils/apiEndpoints'
@@ -19,7 +21,6 @@ useHead({ title: '67 Cards — Лобби ведущего' })
 const route = useRoute()
 // The display is a nested Nuxt route; render it without the host controls.
 const isDisplay = computed(() => route.path.replace(/\/+$/, '').endsWith('/display'))
-const config = useRuntimeConfig()
 const api = useApi()
 const session = ref<HostLobbySession>()
 const error = ref('')
@@ -34,13 +35,17 @@ const removalError = ref('')
 const closeError = ref('')
 let timer: ReturnType<typeof setTimeout> | undefined
 let generation = 0
-const inviteUrl = computed(() => {
-  if (!session.value || !import.meta.client) return ''
-  const url = new URL(`${config.app.baseURL}join`, window.location.origin)
-  url.searchParams.set('code', session.value.code)
-  url.searchParams.set('inviteId', session.value.inviteId)
-  return url.toString()
-})
+const inviteUrl = useInviteUrl(session)
+const copyStatus = ref('')
+async function copyInvite() {
+  try {
+    await navigator.clipboard.writeText(inviteUrl.value)
+    copyStatus.value = 'Ссылка скопирована.'
+  } catch {
+    copyStatus.value = 'Не удалось скопировать ссылку. Выделите её и скопируйте вручную.'
+  }
+}
+watch(inviteUrl, () => { copyStatus.value = '' })
 
 // Презентационные подписи статуса лобби (не меняют логику опроса и команд).
 type StatusTone = 'neutral' | 'terracotta' | 'teal' | 'sage' | 'orange' | 'navy' | 'danger'
@@ -239,10 +244,17 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
               </p>
               <div class="relative mt-6 rounded-control border-2 border-dashed border-divider bg-surface p-4">
                 <p class="eyebrow">Ссылка для игроков</p>
-                <a :href="inviteUrl" class="link mt-1.5 block break-all text-sm leading-5">{{ inviteUrl }}</a>
-                <p class="mt-3 text-sm leading-6 text-muted">
-                  Отправьте ссылку или попросите игроков открыть страницу входа и ввести код.
-                </p>
+                <div class="mt-3 flex flex-wrap items-start gap-4">
+                  <div class="w-36 shrink-0 rounded-control border-2 border-divider bg-white p-1"><InviteQr :url="inviteUrl" /></div>
+                  <div class="min-w-0 flex-1">
+                    <a :href="inviteUrl" class="link block break-all text-sm leading-5">{{ inviteUrl }}</a>
+                    <button type="button" class="btn-secondary mt-3 min-h-11" :disabled="!inviteUrl" @click="copyInvite">
+                      <AppIcon name="link" :size="15" /> Скопировать ссылку
+                    </button>
+                    <p v-if="copyStatus" class="mt-2 text-sm text-muted" role="status">{{ copyStatus }}</p>
+                  </div>
+                </div>
+                <p class="mt-3 text-sm leading-6 text-muted">Игроки могут отсканировать QR-код, открыть ссылку или ввести код игры.</p>
               </div>
             </section>
 

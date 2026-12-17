@@ -7,5 +7,10 @@ useHead({ title: 'Вход — 67 Cards' })
 </script>
 
 <template>
-  <AuthForm mode="login" />
+  <div>
+    <div class="mx-auto max-w-[460px] px-4 pt-6 sm:px-0">
+      <NuxtLink to="/join" class="btn-secondary min-h-11 w-full">Присоединиться к игре по коду</NuxtLink>
+    </div>
+    <AuthForm mode="login" />
+  </div>
 </template>
