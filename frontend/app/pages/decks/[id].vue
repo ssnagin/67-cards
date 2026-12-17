@@ -20,7 +20,9 @@ const { cards, list, create, update, remove } = useCards(deckId)
 
 // @nuxt/ui v2: тема из app.config не переопределяет утилиты полей по умолчанию,
 // поэтому ретро-оформление UInput/USelect/UTextarea задаём явно (important-утилиты).
-const retroFieldClass = '!min-h-11 !rounded-control !border-2 !border-divider !bg-surface !px-3.5 !py-2.5 !text-[15px] !leading-5 !text-content !shadow-none !ring-0 placeholder:!text-muted hover:!border-navy-300 focus:!border-teal-500 focus:!ring-2 focus:!ring-teal-500/35 disabled:!cursor-not-allowed disabled:!opacity-60'
+const retroFieldClass = '!min-h-11 !rounded-control !border-2 !border-divider !bg-surface !pl-3.5 !pr-3.5 !py-2.5 !text-[15px] !leading-5 !text-content !shadow-none !ring-0 placeholder:!text-muted hover:!border-navy-300 focus:!border-teal-500 focus:!ring-2 focus:!ring-teal-500/35 disabled:!cursor-not-allowed disabled:!opacity-60'
+// Селекту нужен запас справа под стрелку, иначе длинный текст заходит под иконку.
+const retroSelectClass = retroFieldClass.replace('!pr-3.5', '!pr-10')
 const composerClass = '!min-h-8 !w-full !resize-none !border-0 !bg-transparent !px-1 !py-1 !text-[15px] !leading-6 !text-content !shadow-none !ring-0 placeholder:!text-muted focus:!outline-none'
 
 const deck = ref<Deck | null>(null)
@@ -457,7 +459,7 @@ onBeforeUnmount(() => {
         <p v-if="!recentDecks.length" class="mt-2 text-sm leading-5 text-muted">Пока нет отредактированных коллекций.</p>
         <ul v-else class="mt-2 space-y-0.5">
           <li v-for="item in recentDecks" :key="item.id">
-            <NuxtLink :to="`/decks/${item.id}`" external class="block min-h-11 truncate rounded-control px-2.5 py-2.5 text-sm font-medium text-muted transition-colors hover:bg-raised hover:text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" :class="item.id === deckId ? 'bg-peach-100 text-content' : ''">{{ item.title }}</NuxtLink>
+            <NuxtLink :to="`/decks/${item.id}`" class="block min-h-11 truncate rounded-control px-2.5 py-2.5 text-sm font-medium text-muted transition-colors hover:bg-raised hover:text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" :class="item.id === deckId ? 'bg-peach-100 text-content' : ''">{{ item.title }}</NuxtLink>
           </li>
         </ul>
       </section>
@@ -471,7 +473,7 @@ onBeforeUnmount(() => {
           <UInput id="settings-title" v-model="settingsTitle" maxlength="200" :disabled="settingsBusy" class="w-full" :input-class="retroFieldClass" />
           <template v-if="deck?.type === 'QUIZ' || deck?.type === 'JEOPARDY'">
             <label for="settings-game" class="mb-1.5 mt-4 block text-sm font-semibold">Игровой режим</label>
-            <USelect id="settings-game" v-model="settingsMode" :disabled="settingsBusy" :options="[{ label: 'Викторина', value: 'QUIZ' }, { label: 'Своя игра', value: 'JEOPARDY' }]" class="w-full" :select-class="retroFieldClass" />
+            <USelect id="settings-game" v-model="settingsMode" :disabled="settingsBusy" :options="[{ label: 'Викторина', value: 'QUIZ' }, { label: 'Своя игра', value: 'JEOPARDY' }]" class="w-full" :select-class="retroSelectClass" />
             <p class="mt-2 text-sm leading-5 text-muted">Карточки сохраняются. Для «Своей игры» категории и стоимость задаются в этой коллекции.</p>
             <p v-if="settingsMode !== deck.type" class="mt-2 rounded-control border-2 border-orange-300 bg-orange-50 px-3 py-2 text-sm leading-5 text-orange-800">Тип уже добавленных этапов игры не изменится. Для викторины понадобится коллекция режима «Викторина».</p>
           </template>
