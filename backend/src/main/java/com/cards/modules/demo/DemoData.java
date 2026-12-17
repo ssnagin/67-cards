@@ -21,6 +21,8 @@ import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import javax.imageio.ImageIO;
@@ -31,7 +33,6 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Creates sample content only when explicitly enabled for a fresh demo account. */
 @Component
@@ -46,17 +47,16 @@ public class DemoData implements ApplicationRunner {
     private final CardService cards;
     private final GameService games;
     private final ImageStorage images;
-    private final JdbcTemplate db;
+    private final DemoInstallationRepository installations;
     @Value("${app.demo.password:}") private String password;
 
     @Override public void run(ApplicationArguments args) throws Exception {
         if (password.length() < 8 || password.length() > 72) {
             throw new IllegalStateException("DEMO_PASSWORD must contain 8–72 characters when demo is enabled");
         }
-        var records = db.query("SELECT user_id, deck_id, event_id, completed FROM demo_installation WHERE name='default'",
-            (rs, row) -> new Installation(rs.getLong(1), rs.getString(2), rs.getObject(3, UUID.class), rs.getBoolean(4)));
-        Installation installation;
-        if (records.isEmpty()) {
+        var existingInstallation = installations.findById("default");
+        DemoInstallation installation;
+        if (existingInstallation.isEmpty()) {
             // Never attach demo content to an unrelated pre-existing account.
             if (users.existsByEmail(EMAIL)) {
                 log.info("Demo account already exists; sample content is left unchanged");
@@ -64,15 +64,15 @@ public class DemoData implements ApplicationRunner {
             }
             auth.register(new RegisterRequest(EMAIL, "Демонстрация", password));
             Long owner = users.findByEmail(EMAIL).orElseThrow().getId();
-            installation = new Installation(owner, null, UUID.randomUUID(), false);
-            db.update("INSERT INTO demo_installation(name, user_id, event_id) VALUES ('default', ?, ?)", owner, installation.eventId());
-        } else installation = records.getFirst();
-        if (installation.completed()) return;
-        Long owner = installation.owner();
-        String deckId = installation.deckId();
+            installation = installations.save(new DemoInstallation(owner, UUID.randomUUID()));
+        } else installation = existingInstallation.orElseThrow();
+        if (installation.isCompleted()) return;
+        Long owner = installation.getOwner();
+        String deckId = installation.getDeckId();
         if (deckId == null) {
             deckId = decks.create(owner, new CreateDeckRequest("Путешествие по миру", "Вопросы для демонстрационной игры", false, DeckType.QUIZ)).getId();
-            db.update("UPDATE demo_installation SET deck_id=? WHERE name='default'", deckId);
+            installation.attachDeck(deckId);
+            installations.save(installation);
         }
         int existingCards = cards.list(deckId, owner).size();
         if (existingCards < 1) {
@@ -85,7 +85,7 @@ public class DemoData implements ApplicationRunner {
             ocean.setImageId(images.upload(ImageController.deckScope(deckId), illustration(true)).toString());
             cards.create(deckId, owner, ocean);
         }
-        UUID id = installation.eventId();
+        UUID id = installation.getEventId();
         GameModels.Draft draft;
         try { draft = games.get(id, owner); }
         catch (NotFoundException missing) {
@@ -93,14 +93,30 @@ public class DemoData implements ApplicationRunner {
         var quiz = new GameModels.Stage(UUID.randomUUID(), "QUIZ", "Викторина", deckId);
         var market = new GameModels.Stage(UUID.randomUUID(), "MARKET", "Рынок прогнозов", null, null,
             new GameModels.MarketSettings("Угадаете ли вы следующий ответ?", "Да", "Нет", 60, 0, 1000, true, true, "RETURN", 0, "NONE", 0, marketImage));
-        draft = games.save(id, owner, new GameModels.SaveRequest("Демонстрационная игра", 0L, List.of(quiz, market), 1000));
+        var prices = cards.list(deckId, owner).stream()
+            .map(card -> new GameModels.JeopardyPrice(card.getId(), 200)).toList();
+        var category = new GameModels.JeopardyCategory(UUID.randomUUID(), "Путешествие по миру", deckId, prices);
+        var jeopardy = new GameModels.Stage(UUID.randomUUID(), "JEOPARDY", "Своя игра", null, null, null,
+            new GameModels.JeopardySettings(List.of(category), 30, 0, "CHOICE", 100, "VOTE", "ALL"));
+        var auction = new GameModels.Stage(UUID.randomUUID(), "AUCTION", "Аукцион", null, null, null, null,
+            new GameModels.AuctionSettings(45, 50, 10, List.of(
+                new GameModels.AuctionLot(UUID.randomUUID(), "Подсказка путешественника", "Получите подсказку ведущего", "Подсказка", 100))));
+        var roulette = new GameModels.Stage(UUID.randomUUID(), "ROULETTE", "Рулетка", null, null, null, null, null,
+            new GameModels.RouletteSettings(30, 10, 500, Collections.nCopies(37, 1),
+                List.of("36", "1.5", "2", "2", "2").stream().map(BigDecimal::new).toList()));
+        var caseStage = new GameModels.Stage(UUID.randomUUID(), "CASE", "Кейс с бонусами", null, null, null, null, null, null,
+            new GameModels.CaseSettings("HOST", List.of(
+                new GameModels.CaseSector(UUID.randomUUID(), "Бонус", 3, "POINTS", 200L, null, null),
+                new GameModels.CaseSector(UUID.randomUUID(), "Штраф", 2, "POINTS", -100L, null, null),
+                new GameModels.CaseSector(UUID.randomUUID(), "Удача", 1, "PERCENT", null, 10, 20))));
+        draft = games.save(id, owner, new GameModels.SaveRequest("Демонстрационная игра", 0L,
+            List.of(quiz, market, jeopardy, auction, roulette, caseStage), 1000));
         }
         if (draft.publishedVersionId() == null) games.publish(id, owner, draft.revision());
-        db.update("UPDATE demo_installation SET completed=true WHERE name='default'");
+        installation.complete();
+        installations.save(installation);
         log.info("Created demo account and published demo game");
     }
-
-    private record Installation(Long owner, String deckId, UUID eventId, boolean completed) {}
 
     private static Card question(String text, String correct, String incorrect) {
         var card = new Card();

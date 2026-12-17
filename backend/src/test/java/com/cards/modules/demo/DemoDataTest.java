@@ -11,7 +11,6 @@ import com.cards.modules.games.GameService;
 import com.cards.modules.media.ImageStorage;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 class DemoDataTest {
     @Test void existingAccountIsNeverChanged() {
@@ -21,7 +20,7 @@ class DemoDataTest {
         var cards = mock(CardService.class);
         var games = mock(GameService.class);
         when(users.existsByEmail("demo@example.invalid")).thenReturn(true);
-        var demo = new DemoData(auth, users, decks, cards, games, mock(ImageStorage.class), mock(JdbcTemplate.class));
+        var demo = new DemoData(auth, users, decks, cards, games, mock(ImageStorage.class), mock(DemoInstallationRepository.class));
         ReflectionTestUtils.setField(demo, "password", "a-valid-password");
 
         try { demo.run(null); } catch (Exception failure) { throw new AssertionError(failure); }
