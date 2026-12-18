@@ -265,8 +265,8 @@ Workflow `Deploy Spring Boot backend` запускается автоматич�
 в окружении `production` или в репозитории секреты `HOST`, `USERNAME`, `SSH_KEY`,
 `PORT`, `SSH_PASSPHRASE` (если ключ защищён), `POSTGRES_USER`, `POSTGRES_PASSWORD`,
 `POSTGRES_DB`, `JWT_SECRET`, `GARAGE_RPC_SECRET`, `GARAGE_ACCESS_KEY`,
-`GARAGE_SECRET_KEY`. В переменной Actions `CORS_ALLOWED_ORIGINS` задайте через
-запятую точные HTTPS-источники фронтенда. Ключи Garage должны соответствовать
+`GARAGE_SECRET_KEY`. В необязательной переменной Actions `CORS_ALLOWED_ORIGINS` можно задать
+дополнительные источники через запятую. Ключи Garage должны соответствовать
 уже созданным бакету и ключу доступа; постоянные секреты нельзя менять при каждом
 запуске. На сервере заранее необходимы Docker и Compose. Перед первым запуском
 проверьте совместимость Flyway и подготовьте резервные копии данных.
@@ -279,7 +279,7 @@ Workflow `Deploy Spring Boot backend` запускается автоматич�
 
 [Workflow фронтенда](../.github/workflows/frontend.yml) запускается при пуше в `main` и вручную из этой ветки. GitHub-hosted runner выполняет `npm ci`, `npm run lint` и `npm run generate` на Node 24. На сервер передаётся только архив `frontend/.output/public`. Caddy читает статику из `/var/www/67-cards/current`.
 
-Фронтенд открывается на [ssnagin.ssngn.ru/67-cards/](https://ssnagin.ssngn.ru/67-cards/) и вызывает API по адресу `https://backend-ssnagin.ssngn.ru/67-cards`. Workflow бэкенда добавляет `https://ssnagin.ssngn.ru` к действующему списку `CORS_ALLOWED_ORIGINS` при следующем выкладывании.
+Фронтенд открывается на [ssnagin.ssngn.ru/67-cards/](https://ssnagin.ssngn.ru/67-cards/) и вызывает API по адресу `https://backend-ssnagin.ssngn.ru/67-cards`. Spring Security всегда разрешает запросы с `https://ssnagin.ssngn.ru` и `https://ssnagin.github.io`. Значения из `CORS_ALLOWED_ORIGINS` дополняют этот список.
 
 ### Настройка перед первым запуском
 
