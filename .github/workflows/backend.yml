@@ -40,17 +40,15 @@ jobs:
           from pathlib import Path
 
           names = ("POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB", "JWT_SECRET",
-                   "GARAGE_RPC_SECRET", "GARAGE_ACCESS_KEY", "GARAGE_SECRET_KEY",
-                   "CORS_ALLOWED_ORIGINS")
+                   "GARAGE_RPC_SECRET", "GARAGE_ACCESS_KEY", "GARAGE_SECRET_KEY")
           values = {name: os.environ[name] for name in names}
           for name, value in values.items():
               if not value.strip() or any(c in value for c in "\r\n"):
                   raise SystemExit(f"{name} must be a nonempty single-line secret")
-          frontend_origin = "https://ssnagin.ssngn.ru"
-          origins = [origin.strip() for origin in values["CORS_ALLOWED_ORIGINS"].split(",")]
-          if frontend_origin not in origins:
-              origins.append(frontend_origin)
-          values["CORS_ALLOWED_ORIGINS"] = ",".join(origins)
+          additional_origins = os.environ["CORS_ALLOWED_ORIGINS"]
+          if any(c in additional_origins for c in "\r\n"):
+              raise SystemExit("CORS_ALLOWED_ORIGINS must be a single line")
+          values["CORS_ALLOWED_ORIGINS"] = additional_origins.strip()
           try:
               valid_key = len(base64.b64decode(values["JWT_SECRET"], validate=True)) >= 32
           except ValueError:

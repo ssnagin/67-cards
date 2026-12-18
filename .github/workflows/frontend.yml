@@ -48,13 +48,7 @@ jobs:
         run: npm run generate
 
       - name: Package static files
-        env:
-          SSH_HOST_FINGERPRINT: ${{ vars.SSH_HOST_FINGERPRINT }}
         run: |
-          if [[ "$SSH_HOST_FINGERPRINT" != SHA256:* ]]; then
-            echo 'Set production variable SSH_HOST_FINGERPRINT to the server SSH host key fingerprint.' >&2
-            exit 1
-          fi
           tar -czf "frontend-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.tar.gz" -C frontend/.output/public .
 
       - name: Upload static files
@@ -83,29 +77,39 @@ jobs:
             web_root=/var/www/67-cards
             archive="$HOME/67-cards/frontend-${{ github.run_id }}-${{ github.run_attempt }}.tar.gz"
             link="$web_root/.current-${{ github.run_id }}-${{ github.run_attempt }}"
-            release=$(mktemp -d "$web_root/releases/release.XXXXXXXX")
+            release=
             cleanup() {
-              rm -f -- "$archive" "$link"
-              if [ "$(readlink "$web_root/current" || true)" != "$release" ]; then
-                rm -rf -- "$release"
+              rm -f -- "$archive"
+              if [ -n "$release" ]; then
+                rm -f -- "$link"
+                if [ "$(readlink "$web_root/current" || true)" != "$release" ]; then
+                  rm -rf -- "$release"
+                fi
               fi
             }
             trap cleanup EXIT
 
-            tar --no-same-owner -xzf "$archive" -C "$release"
+            if ! mkdir -p "$web_root/releases" || [ ! -w "$web_root" ] || [ ! -w "$web_root/releases" ]; then
+              printf 'The deploy user %s needs write access to %s and %s/releases.\n' \
+                "$(id -un)" "$web_root" "$web_root" >&2
+              exit 1
+            fi
+            release=$(mktemp -d "$web_root/releases/release.XXXXXXXX")
+
+            tar -xozf "$archive" -C "$release"
             test -s "$release/index.html"
             test -s "$release/200.html"
             test -d "$release/_nuxt"
             chmod -R a+rX "$release"
 
             # Caddy opens either the old release or the complete new release.
-            previous=$(readlink -e "$web_root/current" || true)
+            previous=$(readlink -f "$web_root/current" || true)
             ln -s "$release" "$link"
             mv -Tf -- "$link" "$web_root/current"
 
             find "$web_root/releases" -mindepth 1 -maxdepth 1 -type d \
-              -name 'release.????????' -mtime +7 -not -path "$release" \
-              -not -path "$previous" -exec rm -rf -- {} +
+              -name 'release.????????' -mtime +7 ! -path "$release" \
+              ! -path "$previous" -exec rm -rf -- {} +
 
       - name: Check public frontend
         run: |

@@ -3,6 +3,7 @@ package com.cards.bootstrap;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -46,14 +47,20 @@ public class SecurityConfig {
   }
 
   /**
-   * Список разрешённых источников берётся из app.cors.allowed-origins.
+   * Адреса опубликованного фронтенда разрешены всегда. Свойство app.cors.allowed-origins добавляет другие источники.
    */
   @Bean
   public CorsConfigurationSource corsConfigurationSource(
-    @Value("${app.cors.allowed-origins:http://localhost:3000}") String allowedOrigins
+    @Value("${app.cors.allowed-origins:http://localhost:3000}") String additionalOrigins
   ){
     CorsConfiguration configuration = new CorsConfiguration();
-    configuration.setAllowedOrigins(Arrays.asList(allowedOrigins.split(",")));
+    configuration.setAllowedOrigins(Stream.concat(
+            Stream.of("https://ssnagin.ssngn.ru", "https://ssnagin.github.io"),
+            Arrays.stream(additionalOrigins.split(",")))
+        .map(String::strip)
+        .filter(origin -> !origin.isEmpty())
+        .distinct()
+        .toList());
     configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
     configuration.setAllowedHeaders(List.of("*"));
     configuration.setAllowCredentials(true);

@@ -265,8 +265,8 @@ Workflow `Deploy Spring Boot backend` запускается автоматич�
 в окружении `production` или в репозитории секреты `HOST`, `USERNAME`, `SSH_KEY`,
 `PORT`, `SSH_PASSPHRASE` (если ключ защищён), `POSTGRES_USER`, `POSTGRES_PASSWORD`,
 `POSTGRES_DB`, `JWT_SECRET`, `GARAGE_RPC_SECRET`, `GARAGE_ACCESS_KEY`,
-`GARAGE_SECRET_KEY`. В переменной Actions `CORS_ALLOWED_ORIGINS` задайте через
-запятую точные HTTPS-источники фронтенда. Ключи Garage должны соответствовать
+`GARAGE_SECRET_KEY`. В необязательной переменной Actions `CORS_ALLOWED_ORIGINS` можно задать
+дополнительные источники через запятую. Ключи Garage должны соответствовать
 уже созданным бакету и ключу доступа; постоянные секреты нельзя менять при каждом
 запуске. На сервере заранее необходимы Docker и Compose. Перед первым запуском
 проверьте совместимость Flyway и подготовьте резервные копии данных.
@@ -279,23 +279,24 @@ Workflow `Deploy Spring Boot backend` запускается автоматич�
 
 [Workflow фронтенда](../.github/workflows/frontend.yml) запускается при пуше в `main` и вручную из этой ветки. GitHub-hosted runner выполняет `npm ci`, `npm run lint` и `npm run generate` на Node 24. На сервер передаётся только архив `frontend/.output/public`. Caddy читает статику из `/var/www/67-cards/current`.
 
-Фронтенд открывается на [ssnagin.ssngn.ru/67-cards/](https://ssnagin.ssngn.ru/67-cards/) и вызывает API по адресу `https://backend-ssnagin.ssngn.ru/67-cards`. Workflow бэкенда добавляет `https://ssnagin.ssngn.ru` к действующему списку `CORS_ALLOWED_ORIGINS` при следующем выкладывании.
+Фронтенд открывается на [ssnagin.ssngn.ru/67-cards/](https://ssnagin.ssngn.ru/67-cards/) и вызывает API по адресу `https://backend-ssnagin.ssngn.ru/67-cards`. Spring Security всегда разрешает запросы с `https://ssnagin.ssngn.ru` и `https://ssnagin.github.io`. Значения из `CORS_ALLOWED_ORIGINS` дополняют этот список.
 
 ### Настройка перед первым запуском
 
-1. После подтверждения владельца проверьте, что DNS `ssnagin.ssngn.ru` указывает на сервер и его HTTPS-сертификат покрывает этот домен. В окружении GitHub `production` используйте SSH-секреты бэкенда (`HOST`, `USERNAME`, `SSH_KEY`, `PORT`, при необходимости `SSH_PASSPHRASE`). Добавьте переменную `SSH_HOST_FINGERPRINT` с отпечатком публичного ключа **сервера** (`SHA256:…`), полученным по доверенному каналу, например командой `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` из консоли сервера.
-2. Создайте каталоги публикации. Подставьте имя SSH-пользователя из `USERNAME` вместо `deploy_user`.
+1. После подтверждения владельца проверьте, что DNS `ssnagin.ssngn.ru` указывает на сервер и его HTTPS-сертификат покрывает этот домен. В окружении GitHub `production` используйте SSH-секреты бэкенда (`HOST`, `USERNAME`, `SSH_KEY`, `PORT`, при необходимости `SSH_PASSPHRASE`). Для дополнительной проверки SSH-сервера можно задать переменную `SSH_HOST_FINGERPRINT` с отпечатком его публичного ключа (`SHA256:…`), полученным по доверенному каналу, например командой `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` из консоли сервера.
+2. От имени `root` подготовьте каталог публикации. Подставьте имя SSH-пользователя из `USERNAME` вместо `deploy_user`. Workflow создаёт подкаталог `releases` при первом запуске. Если он уже существует, SSH-пользователю нужна запись в оба каталога.
 
-   ```bash
-   sudo install -d -m 0755 -o deploy_user /var/www/67-cards /var/www/67-cards/releases
-   sudo install -m 0644 deploy/67-cards.caddy /etc/caddy/67-cards.caddy
+   ```sh
+   install -d -m 0755 -o deploy_user /var/www/67-cards /var/www/67-cards/releases
+   install -m 0644 deploy/67-cards.caddy /etc/caddy/67-cards.caddy
    ```
 
 3. В существующем блоке Caddy для `ssnagin.ssngn.ru` добавьте `import /etc/caddy/67-cards.caddy`. Если блока ещё нет, заведите его для этого домена с рабочей настройкой TLS. Импорт перенаправляет `/67-cards` на `/67-cards/` и отдаёт `200.html` при прямом открытии вложенной страницы SPA.
 
-   ```bash
-   sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-   sudo systemctl reload caddy
+   В Alpine Linux с OpenRC выполните от имени `root`.
+
+   ```sh
+   rc-service caddy checkconfig && rc-service caddy reload
    ```
 
 4. Опубликуйте изменения в `main`. Первый запуск обоих workflow подготовит фронтенд и применит новый источник CORS. Фронтенд проверяет по HTTPS главную страницу, прямой вход на вложенный маршрут и JS-файл. После запуска бэкенда проверьте, что preflight ниже возвращает заголовок `Access-Control-Allow-Origin: https://ssnagin.ssngn.ru`.
