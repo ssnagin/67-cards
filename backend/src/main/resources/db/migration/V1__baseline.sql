@@ -2069,7 +2069,7 @@ ALTER TABLE ONLY game_auction_rounds
 --
 
 ALTER TABLE ONLY game_auction_rounds
-    ADD CONSTRAINT game_auction_rounds_stage_id_lot_id_fkey FOREIGN KEY (stage_id, lot_id) REFERENCES event_version_auction_lots(stage_id, id);
+    ADD CONSTRAINT game_auction_rounds_stage_id_lot_id_fkey FOREIGN KEY (stage_id, lot_id) REFERENCES event_version_auction_lots(stage_id, id) ON DELETE CASCADE;
 
 
 --
@@ -2101,7 +2101,7 @@ ALTER TABLE ONLY game_case_results
 --
 
 ALTER TABLE ONLY game_case_results
-    ADD CONSTRAINT game_case_results_sector_id_fkey FOREIGN KEY (sector_id) REFERENCES event_version_case_sectors(id);
+    ADD CONSTRAINT game_case_results_sector_id_fkey FOREIGN KEY (sector_id) REFERENCES event_version_case_sectors(id) ON DELETE CASCADE;
 
 
 --
@@ -2165,7 +2165,7 @@ ALTER TABLE ONLY game_jeopardy_votes
 --
 
 ALTER TABLE ONLY game_jeopardy_votes
-    ADD CONSTRAINT game_jeopardy_votes_question_id_fkey FOREIGN KEY (question_id) REFERENCES event_version_questions(id);
+    ADD CONSTRAINT game_jeopardy_votes_question_id_fkey FOREIGN KEY (question_id) REFERENCES event_version_questions(id) ON DELETE CASCADE;
 
 
 --
@@ -2293,7 +2293,7 @@ ALTER TABLE ONLY game_round_rank_snapshot
 --
 
 ALTER TABLE ONLY game_rounds
-    ADD CONSTRAINT game_rounds_question_id_fkey FOREIGN KEY (question_id) REFERENCES event_version_questions(id);
+    ADD CONSTRAINT game_rounds_question_id_fkey FOREIGN KEY (question_id) REFERENCES event_version_questions(id) ON DELETE CASCADE;
 
 
 --
@@ -2309,7 +2309,7 @@ ALTER TABLE ONLY game_rounds
 --
 
 ALTER TABLE ONLY game_rounds
-    ADD CONSTRAINT game_rounds_stage_id_fkey FOREIGN KEY (stage_id) REFERENCES event_version_stages(id);
+    ADD CONSTRAINT game_rounds_stage_id_fkey FOREIGN KEY (stage_id) REFERENCES event_version_stages(id) ON DELETE CASCADE;
 
 
 --

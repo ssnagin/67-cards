@@ -147,11 +147,17 @@ class LobbyPostgresTest {
     @Test
     void deletingGameRequiresOwnerAndRemovesItsLobby() {
         var lobby = openPublishedRoom();
+        lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        var round = play.start(lobby.id(), owner);
+        makeRoundReady(lobby.id(), round.roundId());
         UUID event = db.queryForObject("SELECT event_id FROM game_sessions WHERE id=?", UUID.class, lobby.id());
+        assertThat(db.queryForObject("SELECT count(*) FROM game_rounds WHERE session_id=?", Integer.class, lobby.id())).isEqualTo(1);
         assertThatExceptionOfType(com.cards.commons.web.NotFoundException.class).isThrownBy(() -> games.delete(event, other));
         assertThat(lobbies.host(lobby.id(), owner)).isNotNull();
         games.delete(event, owner);
         assertThat(db.queryForObject("SELECT count(*) FROM game_sessions WHERE id=?", Integer.class, lobby.id())).isZero();
+        assertThat(db.queryForObject("SELECT count(*) FROM session_players WHERE session_id=?", Integer.class, lobby.id())).isZero();
+        assertThat(db.queryForObject("SELECT count(*) FROM game_rounds WHERE session_id=?", Integer.class, lobby.id())).isZero();
     }
 
     @Test
