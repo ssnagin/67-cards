@@ -241,8 +241,8 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
       <div class="flex justify-center"><BrandLogo to="/join" /></div>
 
       <template v-if="session">
-        <div class="mt-6 flex flex-wrap items-end justify-between gap-3">
-          <div>
+        <div class="mt-6 flex flex-col items-center gap-2 text-center sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:gap-3 sm:text-left">
+          <div class="min-w-0">
             <p class="eyebrow">67 Cards · игра</p>
             <h1 class="heading-display mt-1 text-3xl sm:text-4xl">Лобби игрока</h1>
           </div>
@@ -269,7 +269,6 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
         <div class="mt-6 text-center">
           <p class="eyebrow">Вход по коду</p>
           <h1 class="heading-display mt-1 text-4xl sm:text-5xl">Вход в игру</h1>
-          <p class="mx-auto mt-3 max-w-sm text-[15px] leading-6 text-muted">Введите шестизначный код с экрана ведущего — или откройте ссылку из QR-кода.</p>
         </div>
 
         <form class="retro-panel mt-6 space-y-5 !shadow-retro-lg" @submit.prevent="join">
@@ -285,9 +284,7 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
               placeholder="000000"
               :disabled="pending || !!attempt"
               class="retro-field mt-1.5 text-center font-display text-[32px] tracking-[0.28em] placeholder:text-muted/50 sm:text-[38px]"
-              aria-describedby="join-code-hint"
             >
-            <span id="join-code-hint" class="mt-1.5 block text-xs text-muted">Шесть цифр, например 482 913</span>
           </label>
 
           <div v-if="signedIn" class="flex items-center gap-3 rounded-control border-2 border-sage-300 bg-sage-50 px-4 py-3 text-sm font-semibold text-sage-800">
@@ -298,12 +295,10 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
           <label v-else class="block">
             <span class="text-sm font-bold">Ваше имя</span>
             <input v-model="name" autocomplete="nickname" maxlength="80" placeholder="Как вас объявить" :disabled="pending || !!attempt" class="retro-field mt-1.5">
-            <span class="mt-1.5 block text-xs text-muted">Имя увидят ведущий и остальные игроки. Можно войти под своим именем или гостем.</span>
           </label>
 
           <div v-if="signedIn || identityReady" class="block">
             <span class="text-sm font-bold">Ваш аватар</span>
-            <p class="mt-1 text-xs leading-5 text-muted">Выберите смешного персонажа — он будет виден в лобби, в рейтинге и на общем экране.</p>
             <div class="mt-2 grid grid-cols-5 gap-2" role="group" aria-label="Выбор аватара">
               <button
                 v-for="(avatar, index) in AVATARS"

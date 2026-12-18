@@ -102,7 +102,7 @@ function onKey(event: KeyboardEvent) {
         <label for="new-deck-title" class="mb-1.5 mt-5 block text-sm font-semibold">Название</label>
         <input id="new-deck-title" ref="titleInput" v-model="newTitle" type="text" maxlength="200" class="retro-field" placeholder="Например, История Санкт-Петербурга" :disabled="saving">
 
-        <label for="new-deck-description" class="mb-1.5 mt-4 block text-sm font-semibold">Описание <span class="font-normal text-muted">— необязательно</span></label>
+        <label for="new-deck-description" class="mb-1.5 mt-4 block text-sm font-semibold">Описание</label>
         <textarea id="new-deck-description" v-model="newDescription" rows="2" maxlength="2000" class="retro-field resize-y" placeholder="Для чего эта коллекция" :disabled="saving" />
 
         <fieldset class="mt-5">

@@ -701,8 +701,6 @@ const saveStatus = computed(() => {
               </button>
             </div>
           </div>
-          <p class="mt-4 text-sm leading-6 text-muted">Соберите сценарий из этапов сверху вниз. Настройки сохраняются автоматически. Когда всё готово, нажмите «Играть» — откроется лобби с кодом для игроков.</p>
-
           <div v-if="localMode" class="mt-4 rounded-control border-2 border-orange-300 bg-orange-50 p-4">
             <p class="text-sm font-semibold text-orange-800">Локальный черновик доступен только в этом браузере.</p>
             <p class="mt-1 text-sm leading-5 text-orange-800">После переноса на сервер запись удалится из браузера. Недоступные коллекции сохранятся как ссылки — их можно заменить после переноса.</p>
@@ -789,7 +787,6 @@ const saveStatus = computed(() => {
           <div>
             <h2 class="heading-display mt-1 text-2xl">Этапы игры</h2>
           </div>
-          <p class="text-sm text-muted">Перетаскивайте карточки или используйте стрелки, чтобы изменить порядок.</p>
         </div>
 
         <fieldset :disabled="pending || localMode" class="mt-4 min-w-0">
@@ -1134,7 +1131,6 @@ const saveStatus = computed(() => {
         <!-- Добавление этапа -->
         <section v-if="!localMode" class="retro-panel mt-6" aria-labelledby="add-stage-heading">
           <h2 id="add-stage-heading" class="heading-display text-xl">Добавить этап</h2>
-          <p class="mt-1 text-sm leading-6 text-muted">Новый этап встанет в конец сценария. После добавления откройте его настройки, чтобы задать правила.</p>
 
           <div class="mt-4 rounded-control border-2 border-dashed border-divider bg-canvas p-4">
             <button

@@ -26,7 +26,15 @@ const confirmation = ref<number | null>(null)
 const confirmPreset = ref(false)
 const confirmSkipVideo = ref(false)
 const selectedAnswers = ref<number[]>([])
+const pendingAnswer = ref<number | null>(null)
 function toggleAnswer(position: number, checked: boolean) { selectedAnswers.value = checked ? [...selectedAnswers.value, position] : selectedAnswers.value.filter(value => value !== position) }
+const singleChoiceQuiz = computed(() => !props.host && props.game.type === 'QUIZ' && props.game.answerRule !== 'ALL' && (props.game.phase === 'OPEN' || props.game.phase === 'PREPARING'))
+const singleChoiceDisabled = computed(() => busy.value || !!props.disconnected || !accepting.value || props.game.chosenOption !== null)
+async function answerSingle(position: number) {
+  if (singleChoiceDisabled.value) return
+  pendingAnswer.value = position
+  try { await action('answer', position) } finally { pendingAnswer.value = null }
+}
 const confirmRoundEnd = ref(false)
 const adjustments = ref<ScoreAdjustment[]>([])
 const adjustmentError = ref('')
@@ -98,7 +106,7 @@ function marketMaxBet(position: number) {
 }
 watch(() => props.game.serverNow, value => { clockOffset.value = Date.parse(value) - Date.now() }, { immediate: true })
 const blocks = computed(() => Array.isArray(props.game.question) ? props.game.question as ContentBlock[] : [])
-watch(() => props.game.roundId, () => { selectedAnswers.value = []; generation++; error.value = ''; confirmation.value = null; confirmPreset.value = false; confirmSkipVideo.value = false; confirmRoundEnd.value = false; rouletteRevealed.value = false; caseRevealed.value = false; betA.value = props.game.betA; betB.value = props.game.betB }, { immediate: true })
+watch(() => props.game.roundId, () => { selectedAnswers.value = []; pendingAnswer.value = null; generation++; error.value = ''; confirmation.value = null; confirmPreset.value = false; confirmSkipVideo.value = false; confirmRoundEnd.value = false; rouletteRevealed.value = false; caseRevealed.value = false; betA.value = props.game.betA; betB.value = props.game.betB }, { immediate: true })
 async function fetchAtStart() {
   if (fetchingOpen || disposed || props.game.phase !== 'PREPARING' || countdown.value > 0 || props.disconnected) return
   const roundId = props.game.roundId
@@ -158,7 +166,7 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'r
 </script>
 
 <template>
-  <section class="my-6 space-y-4" aria-label="Игровая сессия">
+  <section class="my-6 w-full space-y-4 max-sm:text-center" aria-label="Игровая сессия">
     <div v-if="disconnected" class="rounded-control border-2 border-orange-300 bg-orange-50 px-4 py-3 text-sm font-semibold text-orange-800" role="status">
       <span aria-hidden="true">! </span>Связь потеряна. Данные могут устареть; действия временно недоступны.
     </div>
@@ -192,7 +200,6 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'r
           </template>
         </div>
         <p v-if="game.scores.length" class="mt-2 break-words text-lg font-bold text-sage-800">Победители: {{ game.scores.filter(item => item.balance === game.scores[0]?.balance).map(item => item.name).join(', ') }}</p>
-        <p class="mt-1 text-sm text-muted">Итоговый рейтинг — ниже.</p>
       </div>
     </template>
 
@@ -200,7 +207,7 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'r
 
     <template v-else-if="game.type !== 'JEOPARDY' && game.type !== 'AUCTION' && game.type !== 'ROULETTE' && game.type !== 'CASE' && game.roundId && game.phase === 'RESULT'">
       <section class="retro-panel" aria-label="Результат раунда" role="status">
-        <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 max-sm:justify-center">
           <p class="eyebrow">{{ game.stageTitle }} · Результат</p>
           <StatusBadge tone="sage">Раунд завершён</StatusBadge>
         </div>
@@ -215,19 +222,17 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'r
 
     <template v-else-if="game.type !== 'JEOPARDY' && game.type !== 'AUCTION' && game.type !== 'ROULETTE' && game.type !== 'CASE' && game.roundId">
       <div class="retro-panel">
-        <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 max-sm:justify-center">
           <p class="eyebrow">{{ game.stageTitle }} · {{ game.type === 'QUIZ' ? 'Викторина' : 'Рынок прогнозов' }}</p>
           <StatusBadge :tone="game.phase === 'PREPARING' ? 'navy' : game.phase === 'OPEN' ? 'teal' : 'orange'">{{ game.phase === 'PREPARING' ? 'Отсчёт' : game.phase === 'OPEN' ? 'Идёт раунд' : game.phase === 'AWAIT_RESULT' ? 'Ожидание ведущего' : 'Результат' }}</StatusBadge>
         </div>
-        <p v-if="game.phase === 'PREPARING'" class="mt-3 text-muted">Вопрос появится после отсчёта.</p>
-        <BlocksView v-else-if="game.type === 'QUIZ'" :blocks="blocks" emphasis class="mt-3" />
-        <h2 v-else class="mt-3 break-words text-xl font-bold">{{ game.question }}</h2>
+        <BlocksView v-if="game.phase !== 'PREPARING' && game.type === 'QUIZ'" :blocks="blocks" emphasis class="mt-3" />
+        <h2 v-else-if="game.phase !== 'PREPARING'" class="mt-3 break-words text-xl font-bold">{{ game.question }}</h2>
         <MediaImage v-if="game.image && game.phase !== 'PREPARING'" class="mt-3" :path="host ? `/api/sessions/${sessionId}/game/images/${game.image.id}` : `/api/lobby/${sessionId}/game/images/${game.image.id}`" :player-token="host ? undefined : token" :alt="game.type === 'QUIZ' ? 'Изображение ответа' : 'Изображение события'" />
 
         <p v-if="game.phase === 'PREPARING' && countdown > 0" class="mt-3 inline-flex rounded-full border-2 border-navy-600 bg-navy-600 px-4 py-1.5 text-sm font-bold text-peach-100" role="status">Приготовьтесь: начало через {{ countdown }} сек.</p>
         <p v-else-if="accepting" class="mt-3 inline-flex rounded-full border-2 border-terracotta-600 bg-brand-primary px-4 py-1.5 text-sm font-bold text-white" role="timer">До закрытия: примерно {{ seconds }} сек.</p>
         <p v-else-if="game.phase === 'AWAIT_RESULT'" class="mt-3 text-sm font-semibold text-orange-800" role="status">{{ game.marketVideoStarted ? 'Ставки закрыты. Видео показывается на экране презентации.' : 'Ставки закрыты. Ожидаем решение ведущего.' }}</p>
-        <p v-else class="mt-3 text-sm font-semibold text-muted" role="status">Раунд завершён.</p>
 
         <div v-if="game.type === 'MARKET'" class="mt-3 flex flex-wrap gap-2 text-sm">
           <span v-if="!host && game.availableBalance !== null" class="badge badge-sage">Доступно: {{ game.availableBalance }} баллов</span>
@@ -235,25 +240,35 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'r
         <MarketScale v-if="game.type === 'MARKET' && game.marketStats" class="mt-3" :stats="game.marketStats" :options="game.options" />
 
         <ul class="mt-4 space-y-2">
-          <li v-for="option in game.options" :key="option.position" class="rounded-control border-2 p-3" :class="game.type === 'QUIZ' && game.phase === 'RESULT' && (game.correctOptions?.includes(option.position) || game.correctOption === option.position) ? 'border-sage-400 bg-sage-50' : 'border-divider bg-raised'">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="min-w-0 break-words font-semibold">
-                {{ option.text }}
-                <span v-if="game.phase === 'RESULT' && (game.correctOptions?.includes(option.position) || game.correctOption === option.position)" class="ml-1 font-bold text-sage-700">✓ Верный исход</span>
-                <span v-else-if="game.phase === 'RESULT' && game.chosenOption === option.position" class="ml-1 font-bold text-danger">✕ Ваш ответ</span>
-              </span>
-              <UCheckbox v-if="!host && game.type === 'QUIZ' && game.answerRule === 'ALL' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" :model-value="selectedAnswers.includes(option.position)" :disabled="busy || disconnected || !accepting || game.chosenOption !== null" :aria-label="`Выбрать ${option.text}`" @update:model-value="toggleAnswer(option.position, $event)" />
-              <button v-if="!host && game.type === 'QUIZ' && game.answerRule !== 'ALL' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" type="button" class="btn-primary !px-4" :disabled="busy || disconnected || !accepting || game.chosenOption !== null" @click="action('answer', option.position)">{{ game.chosenOption === option.position ? 'Ответ принят ✓' : 'Ответить' }}</button>
-              <button v-if="host && game.type === 'MARKET' && game.phase === 'AWAIT_RESULT' && !game.presetOutcomeEnabled" type="button" class="btn-secondary !min-h-10 !px-3 !py-1.5" :disabled="busy || disconnected" @click="confirmation = option.position">Выбрать исход</button>
-            </div>
-            <form v-if="!host && game.type === 'MARKET' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" class="mt-3 flex flex-wrap items-end gap-2" @submit.prevent="action('bet', option.position, option.position === 0 ? betA : betB)">
-              <label class="flex items-center gap-2 text-sm font-semibold">Ставка
-                <NumberInput v-if="option.position === 0" v-model.number="betA" class="!w-28" :min="0" :max="marketMaxBet(0)" required :disabled="busy || disconnected || (!game.allowChange && game.betA > 0)" />
-                <NumberInput v-else v-model.number="betB" class="!w-28" :min="0" :max="marketMaxBet(1)" required :disabled="busy || disconnected || (!game.allowChange && game.betB > 0)" />
-              </label>
-              <button type="submit" :disabled="busy || disconnected || !accepting || (!game.allowChange && (option.position === 0 ? game.betA > 0 : game.betB > 0))" class="btn-primary !min-h-10 !px-3 !py-1.5">Поставить</button>
-              <span class="text-xs text-muted">Принято: {{ option.position === 0 ? game.betA : game.betB }} · минимум {{ game.minBet }} · максимум {{ marketMaxBet(option.position) }}</span>
-            </form>
+          <li v-for="option in game.options" :key="option.position" class="overflow-hidden rounded-control border-2" :class="game.type === 'QUIZ' && game.phase === 'RESULT' && (game.correctOptions?.includes(option.position) || game.correctOption === option.position) ? 'border-sage-400 bg-sage-50' : 'border-divider bg-raised'">
+            <component
+              :is="singleChoiceQuiz ? 'button' : 'div'"
+              :type="singleChoiceQuiz ? 'button' : undefined"
+              :disabled="singleChoiceQuiz ? singleChoiceDisabled : undefined"
+              class="block w-full p-3 text-left"
+              :class="singleChoiceQuiz ? 'transition-colors hover:bg-peach-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent' : ''"
+              @click="singleChoiceQuiz && answerSingle(option.position)"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="min-w-0 break-words font-semibold">
+                  {{ option.text }}
+                  <span v-if="game.phase === 'RESULT' && (game.correctOptions?.includes(option.position) || game.correctOption === option.position)" class="ml-1 font-bold text-sage-700">✓ Верный исход</span>
+                  <span v-else-if="game.phase === 'RESULT' && game.chosenOption === option.position" class="ml-1 font-bold text-danger">✕ Ваш ответ</span>
+                </span>
+                <span v-if="pendingAnswer === option.position" class="badge badge-navy" role="status">Отправляем…</span>
+                <span v-else-if="game.chosenOption === option.position && game.type === 'QUIZ' && !host" class="badge badge-sage">Ответ принят ✓</span>
+                <UCheckbox v-if="!host && game.type === 'QUIZ' && game.answerRule === 'ALL' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" :model-value="selectedAnswers.includes(option.position)" :disabled="busy || disconnected || !accepting || game.chosenOption !== null" :aria-label="`Выбрать ${option.text}`" @update:model-value="toggleAnswer(option.position, $event)" />
+                <button v-if="host && game.type === 'MARKET' && game.phase === 'AWAIT_RESULT' && !game.presetOutcomeEnabled" type="button" class="btn-secondary !min-h-10 !px-3 !py-1.5" :disabled="busy || disconnected" @click="confirmation = option.position">Выбрать исход</button>
+              </div>
+              <form v-if="!host && game.type === 'MARKET' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" class="mt-3 flex flex-wrap items-end gap-2" @submit.prevent="action('bet', option.position, option.position === 0 ? betA : betB)">
+                <label class="flex items-center gap-2 text-sm font-semibold">Ставка
+                  <NumberInput v-if="option.position === 0" v-model.number="betA" class="!w-28" :min="0" :max="marketMaxBet(0)" required :disabled="busy || disconnected || (!game.allowChange && game.betA > 0)" />
+                  <NumberInput v-else v-model.number="betB" class="!w-28" :min="0" :max="marketMaxBet(1)" required :disabled="busy || disconnected || (!game.allowChange && game.betB > 0)" />
+                </label>
+                <button type="submit" :disabled="busy || disconnected || !accepting || (!game.allowChange && (option.position === 0 ? game.betA > 0 : game.betB > 0))" class="btn-primary !min-h-10 !px-3 !py-1.5">Поставить</button>
+                <span class="text-xs text-muted">Принято: {{ option.position === 0 ? game.betA : game.betB }} · минимум {{ game.minBet }} · максимум {{ marketMaxBet(option.position) }}</span>
+              </form>
+            </component>
           </li>
         </ul>
         <div v-if="host && game.type === 'MARKET' && game.phase === 'AWAIT_RESULT' && game.presetOutcomeEnabled && !game.marketVideoAvailable" class="mt-4">
@@ -266,7 +281,6 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'r
         <div v-if="host && game.type === 'MARKET' && game.phase === 'AWAIT_RESULT' && game.marketVideoAvailable" class="mt-4 space-y-3">
           <button v-if="!game.marketVideoStarted" type="button" class="btn-primary" :disabled="busy || disconnected" @click="action('start-video')">Показать видео на презентации</button>
           <p v-else class="text-sm font-semibold" role="status">Видео запущено. После его окончания исход раскроется автоматически.</p>
-          <p class="text-sm text-muted">Откройте экран презентации. Если браузер не запустит воспроизведение, нажмите кнопку воспроизведения на нём.</p>
           <button v-if="!confirmSkipVideo" type="button" class="btn-ghost" :disabled="busy || disconnected" @click="confirmSkipVideo = true">Раскрыть исход без видео</button>
           <div v-else class="rounded-control border-2 border-divider bg-surface p-4" role="group" aria-label="Подтвердить раскрытие без видео">
             <p class="text-sm font-semibold">Пропустить видео и раскрыть исход? Баллы будут начислены, отменить это нельзя.</p>
@@ -284,7 +298,7 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'r
           </div>
         </div>
 
-        <div v-if="host" class="mt-4 flex flex-wrap gap-2">
+        <div v-if="host" class="mt-4 flex flex-wrap gap-2 max-sm:justify-center">
           <button v-if="game.phase === 'OPEN' && !confirmRoundEnd" type="button" class="btn-danger" :disabled="busy || disconnected" @click="confirmRoundEnd = true">{{ game.type === 'MARKET' ? 'Закрыть приём ставок' : 'Завершить вопрос' }}</button>
           <button v-if="game.phase === 'RESULT'" type="button" class="btn-primary" :disabled="busy || disconnected" @click="action('next')">Далее</button>
         </div>
@@ -303,7 +317,6 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'r
       <details>
         <summary class="flex min-h-11 cursor-pointer flex-wrap items-center justify-between gap-2 text-lg font-bold">
           <span class="heading-display text-lg">Корректировка баллов</span>
-          <span class="text-xs font-normal text-muted">вручную · с записью в журнал</span>
         </summary>
         <p v-if="adjustmentError" role="alert" class="mt-2 rounded-control border-2 border-danger/40 bg-red-50 px-3 py-2 text-sm font-semibold text-danger">{{ adjustmentError }}</p>
         <p v-if="adjustmentNotice" role="status" class="mt-2 rounded-control border-2 border-sage-400 bg-sage-50 px-3 py-2 text-sm font-semibold text-sage-800">{{ adjustmentNotice }}</p>

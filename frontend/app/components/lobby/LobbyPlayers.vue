@@ -30,9 +30,9 @@ watch(() => props.players, (list) => {
 </script>
 
 <template>
-  <section class="retro-panel" aria-labelledby="players-title">
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <div class="flex min-w-0 items-center gap-3">
+  <section class="retro-panel max-sm:text-center" aria-labelledby="players-title">
+    <div class="flex flex-wrap items-center justify-between gap-3 max-sm:justify-center">
+      <div class="flex min-w-0 items-center gap-3 max-sm:justify-center">
         <span
           class="grid h-11 w-11 shrink-0 place-items-center rounded-control border-2 border-divider bg-raised text-navy-700 shadow-retro-sm"
           aria-hidden="true"
@@ -73,7 +73,7 @@ watch(() => props.players, (list) => {
         <li
           v-for="(player, index) in players"
           :key="player.id"
-          class="flex min-h-[56px] items-center gap-3 rounded-control border-2 border-divider bg-canvas px-3 py-2 transition-colors duration-150 hover:border-navy-300 hover:bg-peach-100"
+          class="flex min-h-[56px] items-center gap-3 rounded-control border-2 border-divider bg-canvas px-3 py-2 transition-colors duration-150 hover:border-navy-300 hover:bg-peach-100 max-sm:flex-col max-sm:justify-center max-sm:gap-2 max-sm:py-3 max-sm:text-center"
         >
           <span class="relative shrink-0">
             <PlayerAvatar :avatar="player.avatar" :name="player.name" size="md" />
@@ -82,7 +82,7 @@ watch(() => props.players, (list) => {
               aria-hidden="true"
             >{{ index + 1 }}</span>
           </span>
-          <span class="min-w-0 flex-1 break-words text-[15px] font-semibold leading-5 text-content">{{ player.name }}</span>
+          <span class="min-w-0 break-words text-[15px] font-semibold leading-5 text-content sm:flex-1">{{ player.name }}</span>
           <button
             v-if="canRemove"
             type="button"

@@ -59,17 +59,6 @@ const statusMeta = computed<{ label: string; tone: StatusTone; icon: IconName }>
     default: return { label: 'Лобби ведущего', tone: 'neutral', icon: 'users' }
   }
 })
-const pageSubtitle = computed(() => {
-  if (loading.value && !session.value) return 'Загружаем данные лобби…'
-  switch (session.value?.status) {
-    case 'LOBBY': return 'Пригласите игроков: отправьте ссылку или продиктуйте код комнаты. Игру можно начать, когда в лобби войдёт хотя бы один игрок.'
-    case 'RUNNING': return 'Игра идёт. Следите за текущим этапом и управляйте переходом между раундами.'
-    case 'FINISHED': return 'Игра завершена. Итоговый рейтинг и результаты — ниже.'
-    case 'CLOSED': return 'Сессия закрыта. Игроки больше не могут присоединиться, а приглашение не действует.'
-    case 'EXPIRED': return 'Срок действия лобби истёк. Создайте новое лобби из игры, чтобы пригласить игроков снова.'
-    default: return error.value ? 'Не удалось получить данные лобби. Проверьте соединение и повторите попытку.' : 'Подготовка лобби…'
-  }
-})
 const closeActionLabel = computed(() => session.value?.status === 'RUNNING' ? 'Завершить сессию досрочно' : 'Закрыть лобби')
 
 function pollInterval() {
@@ -164,7 +153,7 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
         Мои игры
       </NuxtLink>
 
-      <PageHeader class="mt-2" eyebrow="Лобби ведущего" title="Лобби ведущего" :subtitle="pageSubtitle">
+      <PageHeader class="mt-2" eyebrow="Лобби ведущего" title="Лобби ведущего">
         <template #actions>
           <NuxtLink
             v-if="session"
@@ -254,7 +243,6 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
                     <p v-if="copyStatus" class="mt-2 text-sm text-muted" role="status">{{ copyStatus }}</p>
                   </div>
                 </div>
-                <p class="mt-3 text-sm leading-6 text-muted">Игроки могут отсканировать QR-код, открыть ссылку или ввести код игры.</p>
               </div>
             </section>
 
@@ -346,10 +334,6 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
                   <span class="inline-flex items-center gap-1.5">
                     <AppIcon name="users" :size="15" />
                     Игроков: <strong class="text-content">{{ session.players.length }}/30</strong>
-                  </span>
-                  <span class="inline-flex items-center gap-1.5">
-                    <AppIcon name="clock" :size="15" />
-                    Обновление: каждую секунду
                   </span>
                 </p>
               </div>

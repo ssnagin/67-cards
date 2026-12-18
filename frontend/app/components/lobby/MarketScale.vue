@@ -21,7 +21,6 @@ const second = computed(() => props.options.find(option => option.position === 1
         <span class="bg-brand-primary" :style="{ width: `${percentA}%` }" />
         <span class="bg-teal-600" :style="{ width: `${100 - percentA}%` }" />
       </div>
-      <p class="mt-2 text-muted" :class="display ? 'text-base' : 'text-xs'">Если игрок поставил на оба исхода, он учтён в каждом из них.</p>
     </template>
     <p class="mt-3 font-semibold" :class="display ? 'text-xl' : 'text-sm'">Общий объём ставок: {{ (stats.amountA + stats.amountB).toLocaleString('ru-RU') }} баллов</p>
   </section>

@@ -108,7 +108,6 @@ defineExpose({ flush, isDirty: () => dirty.value })
     </div>
     <fieldset v-if="quiz && !jeopardy" class="mt-4 border-t-2 border-divider pt-4">
       <legend class="eyebrow">Варианты ответа</legend>
-      <p class="mb-3 mt-1 text-sm text-muted">Отметьте все правильные варианты.</p>
       <div v-for="(option, index) in draft.quizOptions ?? ['', '']" :key="index" class="mb-2 flex items-center gap-2">
         <UCheckbox :id="`correct-${card.id}-${index}`" :model-value="(draft.correctOptions ?? (draft.correctOption == null ? [] : [draft.correctOption])).includes(index)" :aria-label="`Правильный вариант ${index + 1}`" @update:model-value="toggleCorrect(index, $event)" />
         <UInput :model-value="option" :aria-label="`Вариант ответа ${index + 1}`" class="w-full" :input-class="retroFieldClass" size="lg" @update:model-value="updateOption(index, $event)" />

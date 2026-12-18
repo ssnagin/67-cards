@@ -47,8 +47,8 @@ onBeforeUnmount(() => { generation++; abort?.abort(); if (source.value) URL.revo
 
 <template>
   <section class="retro-panel text-center" aria-label="Видео раскрытия исхода">
-    <h2 class="heading-display text-3xl">Смотрим результат</h2>
-    <video v-if="source" ref="player" :src="source" controls playsinline class="mx-auto mt-4 max-h-[60vh] w-full max-w-5xl rounded-control bg-black" @ended="finish" />
+    <h2 class="heading-display text-2xl">Смотрим результат</h2>
+    <video v-if="source" ref="player" :src="source" controls playsinline class="mx-auto mt-3 max-h-[540px] w-full max-w-4xl rounded-control bg-black" @ended="finish" />
     <p v-else-if="!error" class="mt-4 text-xl text-muted" role="status">Загружаем видео…</p>
     <p v-if="error" class="mt-4 text-lg text-danger" role="alert">{{ error }}</p>
     <button v-if="error && !source" type="button" class="btn-secondary mt-3" @click="load">Повторить загрузку</button>

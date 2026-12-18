@@ -531,7 +531,6 @@ onBeforeUnmount(() => {
           <h2 class="heading-display text-xl">Категории</h2>
           <span class="badge badge-terracotta">{{ categories.length }}</span>
         </div>
-        <p class="mt-1.5 text-sm leading-5 text-muted">Создайте категории и выберите категорию у каждой карточки.</p>
         <form v-if="canEdit" class="mt-3 flex flex-wrap gap-2" @submit.prevent="createCategory"><UInput v-model="categoryTitle" class="min-w-0 flex-1" maxlength="200" placeholder="Название категории" aria-label="Название новой категории" :input-class="retroFieldClass" /><UButton type="submit" :disabled="categoryBusy || !categoryTitle.trim()">Добавить</UButton></form>
         <UInput v-if="categories.length > 10" v-model="categorySearch" class="mt-3" placeholder="Поиск категории" aria-label="Поиск категории" :input-class="retroFieldClass" />
         <ul class="mt-3 max-h-80 space-y-2 overflow-auto pr-1">

@@ -67,9 +67,6 @@ async function submit() {
         <h1 id="auth-title" class="heading-display mt-1 text-3xl leading-tight sm:text-[34px]">
           {{ isRegistration ? 'Регистрация' : 'Вход' }}
         </h1>
-        <p class="mt-2 text-sm leading-6 text-muted">
-          {{ isRegistration ? 'Создайте аккаунт, чтобы собирать коллекции карточек и проводить игры.' : 'Войдите, чтобы открыть свои коллекции карточек и игры.' }}
-        </p>
 
         <div v-if="sessionExpired && !error && !notice" class="mt-5 flex items-start gap-2.5 rounded-control border-2 border-orange-300 bg-orange-50 px-3.5 py-3 text-sm font-medium leading-5 text-orange-800" role="status">
           <span class="grid h-5 w-5 shrink-0 place-items-center rounded-full border border-current text-[11px] font-bold" aria-hidden="true">!</span>
@@ -97,7 +94,7 @@ async function submit() {
                   </button>
                 </template>
               </BaseInput>
-              <p v-if="isRegistration" id="password-hint" class="mt-2 text-sm text-muted">От 8 до 72 символов</p>
+
             </div>
 
             <div v-if="error" class="mb-5 flex items-start gap-2.5 rounded-control border-2 border-danger bg-red-50 px-3.5 py-3 text-sm font-medium leading-5 text-danger" role="alert">
