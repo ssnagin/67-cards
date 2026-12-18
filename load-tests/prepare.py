@@ -25,13 +25,16 @@ def call(method, path, body=None, token=None):
     base = os.environ.get('BASE_URL', '').rstrip('/')
     if not base.startswith('https://'):
         raise SystemExit('BASE_URL должен начинаться с https://')
-    headers = {'Content-Type': 'application/json'}
+    headers = {'Content-Type': 'application/json', 'User-Agent': '67cards-load-test/1.0'}
     if token:
         headers['Authorization'] = 'Bearer ' + token
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(base + path, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=30) as response:
+            # The batch operation returns a large body that is not needed here.
+            if path.endswith('/cards/batch'):
+                return None
             raw = response.read()
             return json.loads(raw) if raw else None
     except urllib.error.HTTPError as error:
@@ -50,7 +53,7 @@ def init():
         return {'email': f'load-{tag}-{label}@example.invalid', 'password': secrets.token_urlsafe(24)}
     data = {'editor': user('editor'), 'rooms': [user(f'host{i}') for i in range(1, 5)]}
     persist(data)
-    save(ENV, 'BASE_URL=https://backend-ssnagin.ssngn.ru\nGRAFANA_PASSWORD=' + secrets.token_urlsafe(24) + '\n')
+    save(ENV, 'BASE_URL=https://backend-ssnagin.ssngn.ru/67-cards\nGRAFANA_PASSWORD=' + secrets.token_urlsafe(24) + '\n')
     print('Созданы fixture.json и local.env с правами 600. Никаких запросов не отправлено.')
 
 def provision():

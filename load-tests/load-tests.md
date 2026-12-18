@@ -25,7 +25,7 @@
 от сервера компьютере. Задайте публичный HTTPS-адрес API без конечного `/api`:
 
 ```bash
-export BASE_URL=https://backend-ssnagin.ssngn.ru
+export BASE_URL=https://backend-ssnagin.ssngn.ru/67-cards
 ```
 
 Адрес взят из конфигурации проекта; перед запуском уточните, что он указывает
@@ -74,9 +74,9 @@ docker compose up -d influxdb grafana
 `game`, один пользователь и 2 минуты. Сначала всегда проверяйте один пользователь:
 
 ```bash
-USERS=1 PROFILE=game DURATION=2m docker compose --profile test run --rm k6 run --out influxdb=http://127.0.0.1:18086/k6 /work/test.js
-USERS=30 PROFILE=game DURATION=5m docker compose --profile test run --rm k6 run --out influxdb=http://127.0.0.1:18086/k6 /work/test.js
-USERS=100 PROFILE=game DURATION=5m docker compose --profile test run --rm k6 run --out influxdb=http://127.0.0.1:18086/k6 /work/test.js
+USERS=1 PROFILE=game DURATION=2m docker compose --profile test run --rm --user "$(id -u):$(id -g)" k6 run --out influxdb=http://127.0.0.1:18086/k6 /work/test.js
+USERS=30 PROFILE=game DURATION=5m docker compose --profile test run --rm --user "$(id -u):$(id -g)" k6 run --out influxdb=http://127.0.0.1:18086/k6 /work/test.js
+USERS=100 PROFILE=game DURATION=5m docker compose --profile test run --rm --user "$(id -u):$(id -g)" k6 run --out influxdb=http://127.0.0.1:18086/k6 /work/test.js
 ```
 
 Аналогично подставьте `PROFILE=edit` для чтения и редактирования карточек или
