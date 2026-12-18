@@ -1,0 +1,17 @@
+# Import inside the HTTPS site block for ssnagin.ssngn.ru.
+redir /67-cards /67-cards/ 308
+
+handle_path /67-cards/* {
+    root * /var/www/67-cards/current
+    encode zstd gzip
+
+    handle /_nuxt/* {
+        file_server
+    }
+
+    handle {
+        header Cache-Control "no-cache"
+        try_files {path} {path}/index.html /200.html
+        file_server
+    }
+}
