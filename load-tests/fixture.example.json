@@ -1,0 +1,6 @@
+{
+  "editor": {"email": "editor@example.invalid", "password": "replace-me"},
+  "rooms": [
+    {"email": "host1@example.invalid", "password": "replace-me", "sessionId": "replace-with-session-id"}
+  ]
+}

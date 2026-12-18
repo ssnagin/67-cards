@@ -1,0 +1,123 @@
+name: Deploy static Nuxt frontend
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-production
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://ssnagin.ssngn.ru/67-cards/
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Check frontend code
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Generate static frontend
+        working-directory: frontend
+        env:
+          NUXT_APP_BASE_URL: /67-cards/
+          NUXT_PUBLIC_API_BASE: https://backend-ssnagin.ssngn.ru/67-cards
+        run: npm run generate
+
+      - name: Package static files
+        env:
+          SSH_HOST_FINGERPRINT: ${{ vars.SSH_HOST_FINGERPRINT }}
+        run: |
+          if [[ "$SSH_HOST_FINGERPRINT" != SHA256:* ]]; then
+            echo 'Set production variable SSH_HOST_FINGERPRINT to the server SSH host key fingerprint.' >&2
+            exit 1
+          fi
+          tar -czf "frontend-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.tar.gz" -C frontend/.output/public .
+
+      - name: Upload static files
+        uses: appleboy/scp-action@v1.0.0
+        with:
+          host: ${{ secrets.HOST }}
+          username: ${{ secrets.USERNAME }}
+          key: ${{ secrets.SSH_KEY }}
+          port: ${{ secrets.PORT }}
+          passphrase: ${{ secrets.SSH_PASSPHRASE }}
+          fingerprint: ${{ vars.SSH_HOST_FINGERPRINT }}
+          source: frontend-${{ github.run_id }}-${{ github.run_attempt }}.tar.gz
+          target: "~/67-cards"
+
+      - name: Publish static files
+        uses: appleboy/ssh-action@v1.2.5
+        with:
+          host: ${{ secrets.HOST }}
+          username: ${{ secrets.USERNAME }}
+          key: ${{ secrets.SSH_KEY }}
+          port: ${{ secrets.PORT }}
+          passphrase: ${{ secrets.SSH_PASSPHRASE }}
+          fingerprint: ${{ vars.SSH_HOST_FINGERPRINT }}
+          script: |
+            set -eu
+            web_root=/var/www/67-cards
+            archive="$HOME/67-cards/frontend-${{ github.run_id }}-${{ github.run_attempt }}.tar.gz"
+            link="$web_root/.current-${{ github.run_id }}-${{ github.run_attempt }}"
+            release=$(mktemp -d "$web_root/releases/release.XXXXXXXX")
+            cleanup() {
+              rm -f -- "$archive" "$link"
+              if [ "$(readlink "$web_root/current" || true)" != "$release" ]; then
+                rm -rf -- "$release"
+              fi
+            }
+            trap cleanup EXIT
+
+            tar --no-same-owner -xzf "$archive" -C "$release"
+            test -s "$release/index.html"
+            test -s "$release/200.html"
+            test -d "$release/_nuxt"
+            chmod -R a+rX "$release"
+
+            # Caddy opens either the old release or the complete new release.
+            previous=$(readlink -e "$web_root/current" || true)
+            ln -s "$release" "$link"
+            mv -Tf -- "$link" "$web_root/current"
+
+            find "$web_root/releases" -mindepth 1 -maxdepth 1 -type d \
+              -name 'release.????????' -mtime +7 -not -path "$release" \
+              -not -path "$previous" -exec rm -rf -- {} +
+
+      - name: Check public frontend
+        run: |
+          cd frontend/.output/public
+          base_url=https://ssnagin.ssngn.ru/67-cards/
+          response="$RUNNER_TEMP/67-cards-response"
+
+          curl --fail --silent --show-error --max-time 15 "$base_url" -o "$response"
+          cmp index.html "$response"
+          curl --fail --silent --show-error --max-time 15 "${base_url}decks/deploy-check" -o "$response"
+          cmp 200.html "$response"
+          bundle=$(find _nuxt -maxdepth 1 -type f -name '*.js' -print -quit)
+          test -n "$bundle"
+          curl --fail --silent --show-error --max-time 15 "$base_url$bundle" -o "$response"
+          cmp "$bundle" "$response"
