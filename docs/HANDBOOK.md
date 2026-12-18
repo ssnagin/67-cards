@@ -568,8 +568,8 @@ com.cards
   `bcrypt_sha256` v2. HMAC-SHA256 с солью BCrypt обрабатывает весь пароль перед
   хешированием BCrypt. Вход поддерживает прежние хеши BCrypt.
   [Формат Passlib bcrypt_sha256](https://passlib.readthedocs.io/en/stable/lib/passlib.hash.bcrypt_sha256.html)
-- Разрешённые источники CORS — `app.cors.allowed-origins` (список через запятую),
-  по умолчанию `http://localhost:3000,https://backend-ssnagin.ssngn.ru`.
+- `SecurityConfig` всегда разрешает CORS для `https://ssnagin.ssngn.ru` и `https://ssnagin.github.io`.
+  Свойство `app.cors.allowed-origins` добавляет источники через запятую.
 
 ### 10.2. Почему `uid`, а не только `sub`
 
@@ -932,7 +932,7 @@ no access, stale data, «действие принято и заблокиров
 | `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | `credentials.env` → Compose, backend | доступ к БД | обязательны |
 | `POSTGRES_PORT` | `credentials.env` | опубликованный порт Postgres | `5432` (в локальном файле `5433`) |
 | `JWT_SECRET` | `credentials.env` | Base64, ≥ 32 байта | обязателен |
-| `CORS_ALLOWED_ORIGINS` | backend | список origin через запятую | `http://localhost:3000,http://127.0.0.1:3000,https://backend-ssnagin.ssngn.ru` |
+| `CORS_ALLOWED_ORIGINS` | backend | дополнительные origin через запятую | `http://localhost:3000,http://127.0.0.1:3000,https://backend-ssnagin.ssngn.ru` |
 | `SERVER_PORT` | backend | порт приложения | `8080` |
 | `SPRING_MONGODB_URI` | backend | Mongo URI | `mongodb://localhost:27017/cards` |
 | `NUXT_PUBLIC_API_BASE` | frontend | адрес бэкенда **без** `/api` | `http://127.0.0.1:16768` |
@@ -987,7 +987,7 @@ Spring **не читает** `backend/.env` — переменные надо п
 Следствия, которые важно помнить:
 
 - Оба workflow запускаются при пуше в `main` или вручную из этой ветки.
-- Caddy обслуживает статику на `https://ssnagin.ssngn.ru/67-cards/`. Workflow бэкенда добавляет origin этого сайта в свой список CORS. [Настройка публикации](DOCKER.md#публикация-статического-фронтенда).
+- Caddy обслуживает статику на `https://ssnagin.ssngn.ru/67-cards/`. [Настройка публикации](DOCKER.md#публикация-статического-фронтенда).
 - Backend публикуется только на `127.0.0.1:16768`; внешний доступ — через reverse proxy на хосте
   (HTTPS/WSS, NF.2.5).
 
@@ -1099,8 +1099,8 @@ Gradle и CI не формируют отчёт о покрытии.
 2. ✅ **Решено:** `AuthService` компилируется — сломанный метод `getCurrentUser` удалён,
    сборка `./gradlew build` зелёная, тесты проходят.
 3. ✅ **Решено:** `/me` больше не парсит email как `Long` — пользователь достаётся по claim `uid`.
-4. **CORS для production.** Workflow бэкенда добавляет `https://ssnagin.ssngn.ru` к `CORS_ALLOWED_ORIGINS`.
-   После первого выкладывания проверьте ответ на preflight с нового origin.
+4. **CORS для production.** Spring Security разрешает оба origin фронтенда, `https://ssnagin.ssngn.ru` и `https://ssnagin.github.io`.
+   После выкладывания проверьте preflight с обоих адресов.
 5. **Префикс API для production.** Сборка использует `https://backend-ssnagin.ssngn.ru/67-cards`.
    Caddy снимает `/67-cards` через `handle_path` и передаёт запрос Spring на `127.0.0.1:16768`.
 6. **Выход не отзывает токен.** В NuxtAuth `signOut: false` — «Выйти» только чистит клиентскую

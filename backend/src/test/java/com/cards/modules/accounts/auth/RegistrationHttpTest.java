@@ -7,8 +7,10 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.web.FilterChainProxy;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig;
 import org.springframework.test.json.JsonCompareMode;
@@ -26,13 +28,16 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup;
 
 @SpringJUnitWebConfig(RegistrationWebConfiguration.class)
+@TestPropertySource(properties = "app.cors.allowed-origins=http://localhost:3000")
 class RegistrationHttpTest {
     private static final RegisterRequest VALID =
         new RegisterRequest("maria@example.com", "Мария", "Abcdef12");
@@ -49,6 +54,26 @@ class RegistrationHttpTest {
     @BeforeEach
     void createMockMvc() {
         mvc = webAppContextSetup(context).addFilters(securityFilters).build();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://ssnagin.ssngn.ru", "https://ssnagin.github.io", "http://localhost:3000"})
+    void allowsAuthPreflightFromPublishedAndConfiguredOrigins(String origin) throws Exception {
+        mvc.perform(options("/api/auth/refresh")
+                .header(HttpHeaders.ORIGIN, origin)
+                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "content-type"))
+            .andExpect(status().isOk())
+            .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, origin));
+    }
+
+    @Test
+    void rejectsAuthPreflightFromOtherOrigins() throws Exception {
+        mvc.perform(options("/api/auth/refresh")
+                .header(HttpHeaders.ORIGIN, "https://other.example")
+                .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST"))
+            .andExpect(status().isForbidden())
+            .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
     }
 
     @Test
