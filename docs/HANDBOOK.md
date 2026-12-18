@@ -353,7 +353,7 @@ flowchart LR
 | MongoDB | 8 | наборы и карточки (документная структура контента) |
 | Redis | 8 | клиент Redisson подключён; кэш активных сессий запланирован |
 | Совместный редактор | Tiptap + Yjs + Hocuspocus (план) | одновременное редактирование карточек |
-| Reverse proxy | (на хосте) | HTTPS/WSS, публикация 16768 и 3000 |
+| Caddy | (на хосте) | HTTPS, раздача статики фронтенда и проксирование API на 16768 |
 
 ### 7.3. Ключевые архитектурные решения (и их причины)
 
@@ -363,8 +363,9 @@ flowchart LR
    параллельных игровых сессий. При заполнении всех комнат по 30 игроков стресс-сценарий даёт 3000
    подключений. На целевом железе нужно измерить время от приёма сервером команды «Готов» до регистрации
    её порядка в комнате при одновременных нажатиях, рассылке результатов и переподключениях.
-2. **SPA без SSR.** `ssr: false`, статическая генерация на GitHub Pages, базовый путь `/67-cards/`.
-   Backend живёт отдельно на своём домене. Это снимает необходимость в Node-сервере на Pages.
+2. **SPA без SSR.** `ssr: false`, статическая генерация в GitHub Actions, базовый путь `/67-cards/`.
+   Caddy на сервере бэкенда раздаёт статику на `ssnagin.ssngn.ru` и проксирует API на
+   `backend-ssnagin.ssngn.ru`.
 3. **Два хранилища, а не одно.** Контент карточек — дерево блоков (Mongo удобен), пользователи и игровые
    расчёты — реляционные с транзакциями (Postgres). Репозитории разведены явно в `RepositoryConfig`.
 4. **Сервер — единственный источник истины по времени, порядку, случайности и балансам.** Клиент присылает
@@ -721,8 +722,8 @@ CRUD через HTTP с PostgreSQL и MongoDB, сохранение обеих �
 `nuxt.config.ts`:
 
 - `ssr: false` — SPA; SSR не нужен (комментарий в требованиях: SSR усложняет и требует Node-сервера).
-- `app.baseURL: '/67-cards/'` — под GitHub Pages; в Docker переопределяется `NUXT_APP_BASE_URL=/`.
-- `runtimeConfig.public.apiBase` (адрес бэкенда; по умолчанию `http://127.0.0.1:16768`, позже — env).
+- `app.baseURL: '/67-cards/'` — базовый путь сайта. В локальном Compose задаётся `NUXT_APP_BASE_URL=/`.
+- `runtimeConfig.public.apiBase` — адрес бэкенда. По умолчанию `http://127.0.0.1:16768`, переопределяется через `NUXT_PUBLIC_API_BASE`.
 - Модули: `@nuxtjs/tailwindcss`, `@nuxt/eslint`, `@nuxt/icon`, `@nuxt/image`, `@nuxt/scripts`,
   **`@sidebase/nuxt-auth`**, `nuxt-security` (CSRF выключен).
 - Блок `auth`: провайдер `local`, `pages.login: /auth/login`, эндпоинты `signIn → POST /api/auth/login`,
@@ -736,8 +737,7 @@ CRUD через HTTP с PostgreSQL и MongoDB, сохранение обеих �
 
 Фронт всегда ходит на настоящий Spring-бэкенд: отдельного «мок»-режима нет (заглушки
 `server/routes/**` удалены). Адрес задаётся в `runtimeConfig.public.apiBase` (`nuxt.config.ts`),
-по умолчанию `http://127.0.0.1:16768`; позже будет вынесен в переменную окружения
-`NUXT_PUBLIC_API_BASE`.
+по умолчанию `http://127.0.0.1:16768`. Workflow задаёт `NUXT_PUBLIC_API_BASE` при генерации статики.
 
 - `useApi` (`$fetch.create`) подставляет `baseURL = apiBase` и сам добавляет заголовок
   `Authorization` из токена NuxtAuth на все запросы, кроме `/api/auth/*`.
@@ -936,7 +936,7 @@ no access, stale data, «действие принято и заблокиров
 | `SERVER_PORT` | backend | порт приложения | `8080` |
 | `SPRING_MONGODB_URI` | backend | Mongo URI | `mongodb://localhost:27017/cards` |
 | `NUXT_PUBLIC_API_BASE` | frontend | адрес бэкенда **без** `/api` | `http://127.0.0.1:16768` |
-| `NUXT_APP_BASE_URL` | frontend | базовый путь (Pages `/67-cards/`, Docker `/`) | `/67-cards/` |
+| `NUXT_APP_BASE_URL` | frontend | базовый путь (production `/67-cards/`, локальный Compose `/`) | `/67-cards/` |
 | `REDIS_HOST` / `REDIS_PORT` | backend на хосте | адрес Redisson; `REDIS_PORT` также задаёт опубликованный порт Compose | `localhost:6379` |
 | `APP_REDIS_HOST` / `APP_REDIS_PORT` | backend в Compose | внутренний адрес Redisson | `redis-db:6379` |
 
@@ -982,12 +982,12 @@ Spring **не читает** `backend/.env` — переменные надо п
 | Файл | Что делает |
 |---|---|
 | `.github/workflows/backend.yml` | запуск при пуше в `main` (и вручную через `workflow_dispatch`) в окружении `production`. Проверяет секреты и Compose, собирает Gradle без тестов (`-x test`), передаёт исходники и конфигурацию, собирает образ до обновления контейнеров |
-| `.github/workflows/github_pages.yml` | Node 24, `npm ci`, `npm run lint`, `npm run generate` с `apiBase=https://backend-se-itmo-labs.ssngn.ru/67-cards`, выкладка `frontend/.output/public` на GitHub Pages |
+| `.github/workflows/frontend.yml` | Node 24, `npm ci`, `npm run lint`, `npm run generate` с `apiBase=https://backend-ssnagin.ssngn.ru/67-cards`, публикация `frontend/.output/public` через SSH |
 
 Следствия, которые важно помнить:
 
-- И бэкенд, и GitHub Pages обновляются при пуше в `main`; ручной запуск бэкенда через `workflow_dispatch` сохранён.
-- Frontend на Pages — статика; фронт всегда ходит на живой бэкенд по `apiBase`.
+- Оба workflow запускаются при пуше в `main` или вручную из этой ветки.
+- Caddy обслуживает статику на `https://ssnagin.ssngn.ru/67-cards/`. Workflow бэкенда добавляет origin этого сайта в свой список CORS. [Настройка публикации](DOCKER.md#публикация-статического-фронтенда).
 - Backend публикуется только на `127.0.0.1:16768`; внешний доступ — через reverse proxy на хосте
   (HTTPS/WSS, NF.2.5).
 
@@ -1099,16 +1099,10 @@ Gradle и CI не формируют отчёт о покрытии.
 2. ✅ **Решено:** `AuthService` компилируется — сломанный метод `getCurrentUser` удалён,
    сборка `./gradlew build` зелёная, тесты проходят.
 3. ✅ **Решено:** `/me` больше не парсит email как `Long` — пользователь достаётся по claim `uid`.
-4. **CORS не покрывает прод-фронтенд.** `app.cors.allowed-origins` содержит `localhost:3000`,
-   `127.0.0.1:3000` и `https://backend-ssnagin.ssngn.ru`, а фронт на Pages живёт на
-   `https://ssnagin.github.io`. Любой запрос с Pages к API будет отклонён браузером, пока origin
-   не добавлен в `CORS_ALLOWED_ORIGINS` на сервере. *Предложение:* сделать значение обязательной
-   переменной окружения на хосте и внести туда Pages-origin; локальный дефолт оставить только для dev.
-5. **`apiBase` для Pages содержит путь `/67-cards`.** Workflow выкладывает фронт с
-   `NUXT_PUBLIC_API_BASE=https://backend-se-itmo-labs.ssngn.ru/67-cards`, но в backend нет
-   `server.servlet.context-path`, а Compose публикует его на `127.0.0.1:16768` без префикса.
-   Работает это только если reverse proxy на хосте `backend-se-itmo-labs.ssngn.ru` отдаёт
-   `/67-cards` этому приложению. Проверить на хосте и либо явно описать прокси, либо убрать суффикс.
+4. **CORS для production.** Workflow бэкенда добавляет `https://ssnagin.ssngn.ru` к `CORS_ALLOWED_ORIGINS`.
+   После первого выкладывания проверьте ответ на preflight с нового origin.
+5. **Префикс API для production.** Сборка использует `https://backend-ssnagin.ssngn.ru/67-cards`.
+   Caddy снимает `/67-cards` через `handle_path` и передаёт запрос Spring на `127.0.0.1:16768`.
 6. **Выход не отзывает токен.** В NuxtAuth `signOut: false` — «Выйти» только чистит клиентскую
    cookie; JWT живёт ещё до 15 минут и остаётся валидным, если его перехватили. Для F.1.3 и NF.2.2
    нужен серверный отзыв (`auth_sessions` в ER2). Пока это осознанное упрощение, но перед продом
