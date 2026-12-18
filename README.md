@@ -177,4 +177,4 @@ docker compose --env-file credentials.env -f docker-compose.yml -f docker-compos
 
 ## Production
 
-Бэкенд выкладывается при пуше в `main` (и вручную через `workflow_dispatch`) через [workflow бэкенда](.github/workflows/backend.yml). Фронтенд публикуется на GitHub Pages при пуше в `main` через [отдельный workflow](.github/workflows/github_pages.yml). Секреты production хранятся в GitHub. Действия на production-сервере требуют подтверждения владельца.
+Бэкенд и статический фронтенд публикуются на одном сервере отдельными workflow при пуше в `main` или вручную из этой ветки. Публичный адрес фронтенда — [ssnagin.ssngn.ru/67-cards/](https://ssnagin.ssngn.ru/67-cards/). Настройка Caddy, SSH и переход с GitHub Pages описаны в [инструкции по развёртыванию](docs/DOCKER.md#публикация-статического-фронтенда).

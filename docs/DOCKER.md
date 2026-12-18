@@ -224,7 +224,7 @@ docker compose --env-file credentials.env -f docker-compose.yml -f docker-compos
 Откройте фронтенд на `http://127.0.0.1:3001`. Порт можно изменить через `LOCAL_FRONTEND_PORT`. Его API доступен на
 `http://127.0.0.1:16768`. Для запуска Nuxt отдельно укажите
 `NUXT_PUBLIC_API_BASE` в `frontend/.env` с адресом запущенного бэкенда.
-Базовый путь GitHub Pages — `/67-cards/`.
+Базовый путь статической сборки — `/67-cards/`.
 
 ## Игра с разных устройств
 
@@ -274,3 +274,46 @@ Workflow `Deploy Spring Boot backend` запускается автоматич�
 Пакет содержит `garage.toml`; проверка Compose и сборка образа выполняются до
 обновления контейнеров. Запуск workflow изменяет production и требует предварительного
 подтверждения владельца.
+
+## Публикация статического фронтенда
+
+[Workflow фронтенда](../.github/workflows/frontend.yml) запускается при пуше в `main` и вручную из этой ветки. GitHub-hosted runner выполняет `npm ci`, `npm run lint` и `npm run generate` на Node 24. На сервер передаётся только архив `frontend/.output/public`. Caddy читает статику из `/var/www/67-cards/current`.
+
+Фронтенд открывается на [ssnagin.ssngn.ru/67-cards/](https://ssnagin.ssngn.ru/67-cards/) и вызывает API по адресу `https://backend-ssnagin.ssngn.ru/67-cards`. Workflow бэкенда добавляет `https://ssnagin.ssngn.ru` к действующему списку `CORS_ALLOWED_ORIGINS` при следующем выкладывании.
+
+### Настройка перед первым запуском
+
+1. После подтверждения владельца проверьте, что DNS `ssnagin.ssngn.ru` указывает на сервер и его HTTPS-сертификат покрывает этот домен. В окружении GitHub `production` используйте SSH-секреты бэкенда (`HOST`, `USERNAME`, `SSH_KEY`, `PORT`, при необходимости `SSH_PASSPHRASE`). Добавьте переменную `SSH_HOST_FINGERPRINT` с отпечатком публичного ключа **сервера** (`SHA256:…`), полученным по доверенному каналу, например командой `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` из консоли сервера.
+2. Создайте каталоги публикации. Подставьте имя SSH-пользователя из `USERNAME` вместо `deploy_user`.
+
+   ```bash
+   sudo install -d -m 0755 -o deploy_user /var/www/67-cards /var/www/67-cards/releases
+   sudo install -m 0644 deploy/67-cards.caddy /etc/caddy/67-cards.caddy
+   ```
+
+3. В существующем блоке Caddy для `ssnagin.ssngn.ru` добавьте `import /etc/caddy/67-cards.caddy`. Если блока ещё нет, заведите его для этого домена с рабочей настройкой TLS. Импорт перенаправляет `/67-cards` на `/67-cards/` и отдаёт `200.html` при прямом открытии вложенной страницы SPA.
+
+   ```bash
+   sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+   sudo systemctl reload caddy
+   ```
+
+4. Опубликуйте изменения в `main`. Первый запуск обоих workflow подготовит фронтенд и применит новый источник CORS. Фронтенд проверяет по HTTPS главную страницу, прямой вход на вложенный маршрут и JS-файл. После запуска бэкенда проверьте, что preflight ниже возвращает заголовок `Access-Control-Allow-Origin: https://ssnagin.ssngn.ru`.
+
+   ```bash
+   curl -fsSi --max-time 15 -X OPTIONS \
+     -H 'Origin: https://ssnagin.ssngn.ru' \
+     -H 'Access-Control-Request-Method: POST' \
+     -H 'Access-Control-Request-Headers: content-type' \
+     https://backend-ssnagin.ssngn.ru/67-cards/api/auth/login
+   ```
+
+5. После проверки адреса снимите старый сайт с публикации в GitHub Pages, если он ещё доступен. Workflow `github_pages.yml` удалён из репозитория.
+
+Каждая публикация распаковывает сборку в отдельный каталог и атомарно переключает ссылку `current` после проверки файлов. Предыдущий каталог сохраняется для отката. Каталоги старше недели, кроме текущего и предыдущего, удаляются при очередной публикации. Для отката приостановите запуск workflow и переключите ссылку `current` на нужный каталог тем же способом.
+
+```bash
+cd /var/www/67-cards
+ln -s releases/release.XXXXXXXX .rollback
+mv -Tf .rollback current
+```
