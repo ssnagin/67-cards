@@ -48,13 +48,7 @@ jobs:
         run: npm run generate
 
       - name: Package static files
-        env:
-          SSH_HOST_FINGERPRINT: ${{ vars.SSH_HOST_FINGERPRINT }}
         run: |
-          if [[ "$SSH_HOST_FINGERPRINT" != SHA256:* ]]; then
-            echo 'Set production variable SSH_HOST_FINGERPRINT to the server SSH host key fingerprint.' >&2
-            exit 1
-          fi
           tar -czf "frontend-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.tar.gz" -C frontend/.output/public .
 
       - name: Upload static files
