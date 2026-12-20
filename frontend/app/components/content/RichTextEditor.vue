@@ -158,17 +158,19 @@ onBeforeUnmount(() => document.removeEventListener('click', onPlusDocClick))
     >
       <button
         type="button"
-        class="grid h-6 w-6 place-items-center rounded-full border border-divider bg-raised text-muted transition-colors hover:text-content hover:bg-surface"
+        class="group grid h-11 w-11 place-items-center rounded-full text-muted hover:text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus"
         :aria-expanded="plusOpen"
         aria-label="Добавить блок"
         title="Добавить блок"
         @mousedown.prevent
         @click="plusOpen = !plusOpen"
       >
-        <AppIcon :name="plusOpen ? 'xmark' : 'plus'" :size="14" />
+        <span class="pointer-events-none grid h-6 w-6 place-items-center rounded-full border border-divider bg-raised transition-colors group-hover:bg-surface">
+          <AppIcon :name="plusOpen ? 'xmark' : 'plus'" :size="14" />
+        </span>
       </button>
 
-      <div v-if="plusOpen" class="absolute left-0 top-7 w-56 overflow-hidden rounded-control border border-divider bg-raised py-1 shadow-lg">
+      <div v-if="plusOpen" class="absolute left-0 top-full w-56 overflow-hidden rounded-control border border-divider bg-raised py-1 shadow-lg">
         <button
           v-for="block in BLOCK_COMMANDS"
           :key="block.title"
@@ -211,9 +213,9 @@ onBeforeUnmount(() => document.removeEventListener('click', onPlusDocClick))
 /* Кнопка «+» в левом gutter — позиционируется по top из скрипта, левее текста. */
 .plus-anchor {
   position: absolute;
-  left: -28px;
+  right: 100%;
   z-index: 40;
-  transform: translateY(-3px);
+  transform: translateY(-10px);
 }
 
 :deep(.tiptap) {
