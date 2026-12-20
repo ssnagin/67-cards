@@ -209,7 +209,7 @@ onMounted(() => { void refreshLobbies() })
 
         <ul v-else class="mt-4 grid gap-4 lg:grid-cols-2">
           <li v-for="game in visibleGames" :key="game.id" class="min-w-0 animate-fade-up">
-            <article class="retro-card-hover group flex h-full flex-col p-5">
+            <article class="retro-card-hover workspace-tile group flex h-full flex-col p-5">
               <div class="flex items-start justify-between gap-3">
                 <div class="min-w-0">
                   <NuxtLink :to="`/games/${game.id}`" class="inline-flex min-h-11 items-center gap-2.5 break-words text-[19px] font-bold leading-6 text-content transition-colors hover:text-brand-primary">

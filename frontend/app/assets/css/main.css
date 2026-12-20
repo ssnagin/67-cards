@@ -159,6 +159,21 @@
     @apply rounded-card border border-divider bg-surface shadow-retro transition-all duration-200 hover:-translate-y-1 hover:border-brand-primary hover:shadow-retro-hover;
   }
 
+  /* Карточки рабочего пространства слегка приподнимаются, не перекрывая соседей. */
+  .workspace-tile {
+    transition: transform 180ms ease-out, box-shadow 180ms ease-out, border-color 180ms ease-out;
+  }
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .workspace-tile:hover {
+      transform: translateY(-5px) rotate(-0.4deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .workspace-tile:hover {
+      transform: none;
+    }
+  }
+
   .retro-panel {
     @apply rounded-card border-2 border-divider bg-surface p-5 shadow-retro sm:p-6;
   }

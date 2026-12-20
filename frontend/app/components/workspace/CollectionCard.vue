@@ -73,7 +73,13 @@ async function remove() {
 </script>
 
 <template>
-  <article class="retro-card-hover group flex min-w-0 flex-col p-5" @keydown.esc="close">
+  <article class="retro-card-hover workspace-tile group relative flex min-w-0 flex-col p-5" @keydown.esc="close">
+    <!-- Отдельная ссылка покрывает карточку, не вкладывая интерактивные элементы друг в друга. -->
+    <NuxtLink
+      :to="{ path: `/decks/${deck.id}`, query: { title: deck.title } }"
+      class="absolute inset-0 z-0 rounded-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+      :aria-label="`Открыть коллекцию «${deck.title}»`"
+    />
     <div class="flex items-start justify-between gap-3">
       <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl border-2 border-teal-200 bg-teal-50 text-teal-700 transition-transform duration-200 group-hover:-rotate-6" aria-hidden="true">
         <AppIcon name="cards" :size="20" />
@@ -81,12 +87,15 @@ async function remove() {
       <StatusBadge :tone="typeInfo.tone">{{ typeInfo.label }}</StatusBadge>
     </div>
 
-    <NuxtLink
-      :to="{ path: `/decks/${deck.id}`, query: { title: deck.title } }"
-      class="mt-4 block min-h-11 break-words text-[19px] font-bold leading-6 text-content transition-colors hover:text-brand-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+    <button
+      type="button"
+      class="relative z-10 mt-4 min-h-11 self-start break-words text-left text-[19px] font-bold leading-6 text-content transition-colors hover:text-brand-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+      :aria-label="`Переименовать коллекцию «${deck.title}»`"
+      :disabled="busy"
+      @click="openRename"
     >
       {{ deck.title }}
-    </NuxtLink>
+    </button>
     <p v-if="deck.description" class="mt-1 line-clamp-2 text-sm leading-5 text-muted">{{ deck.description }}</p>
     <p v-else class="mt-1 text-sm italic text-muted/80">Без описания</p>
 
@@ -94,14 +103,8 @@ async function remove() {
       <span class="inline-flex items-center gap-1.5"><AppIcon name="clock" :size="14" /> {{ formatEditedAt(deck.updatedAt) }}</span>
     </div>
 
-    <div class="mt-5 flex flex-wrap items-center gap-2 border-t-2 border-dashed border-divider pt-4">
-      <NuxtLink :to="{ path: `/decks/${deck.id}`, query: { title: deck.title } }" class="btn-primary !px-3" :aria-label="`Открыть коллекцию «${deck.title}»`" :title="`Открыть коллекцию «${deck.title}»`">
-        <AppIcon name="pen" :size="15" />
-      </NuxtLink>
-      <button type="button" class="icon-btn" :aria-label="`Переименовать коллекцию «${deck.title}»`" :disabled="busy" @click="openRename">
-        <AppIcon name="pen" :size="16" />
-      </button>
-      <button type="button" class="icon-btn hover:!border-danger/40 hover:!text-danger" :aria-label="`Удалить коллекцию «${deck.title}»`" :disabled="busy" @click="mode = 'delete'; error = ''">
+    <div class="relative z-10 mt-auto flex items-center self-start pt-4">
+      <button type="button" class="icon-btn hover:!border-danger/40 hover:!text-danger" :aria-label="`Удалить коллекцию «${deck.title}»`" :title="`Удалить коллекцию «${deck.title}»`" :disabled="busy" @click="mode = 'delete'; error = ''">
         <AppIcon name="trash" :size="16" />
       </button>
     </div>
