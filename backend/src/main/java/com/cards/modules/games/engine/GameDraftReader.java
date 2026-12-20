@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 final class GameDraftReader {
+    private record DraftStageKey(UUID event, UUID stage) {}
     private static final String DRAFT_ROWS = """
         SELECT e.id, e.title, e.updated_at, e.revision, e.published_version_id, e.published_revision, coalesce(gs.initial_balance, 0) AS initial_balance,
                coalesce(gs.auto_advance_enabled, false) AS auto_advance_enabled, coalesce(gs.auto_advance_delay, 10) AS auto_advance_delay,
@@ -48,6 +49,14 @@ final class GameDraftReader {
     Optional<GameModels.Draft> find(UUID id, Long owner) {
         return db.query(DRAFT_ROWS + " AND e.id = ? ORDER BY s.position", this::readDrafts, owner, id).stream()
             .findFirst();
+    }
+
+    /** Batch only events already selected for the requesting owner. */
+    private void forEventBatches(List<GameModels.Draft> drafts, String type, java.util.function.Consumer<List<UUID>> action) {
+        var events = drafts.stream().filter(d -> d.stages().stream().anyMatch(s -> s.type().equals(type)))
+            .map(GameModels.Draft::id).distinct().toList();
+        for (int start = 0; start < events.size(); start += 500)
+            action.accept(events.subList(start, Math.min(start + 500, events.size())));
     }
 
     private List<GameModels.Draft> readDrafts(ResultSet rows) throws SQLException {
@@ -88,29 +97,25 @@ final class GameDraftReader {
                 draft.stages().set(i, new GameModels.Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), stage.quiz(), stage.market(), new GameModels.JeopardySettings(categories, config.seconds(), config.penalty(), config.answerMode(), config.bonus(), config.selectionMode(), config.voteCloseMode())));
             }
         }
-        record AuctionKey(UUID event, UUID stage) {}
         record AuctionConfig(int seconds, int step, int extension, String close, String stepType, String dispute, String noBid) {}
-        var auctionEvents = drafts.stream().filter(d -> d.stages().stream().anyMatch(s -> s.type().equals("AUCTION")))
-            .map(GameModels.Draft::id).distinct().toList();
-        var auctionLots = new java.util.HashMap<AuctionKey, List<GameModels.AuctionLot>>();
-        var auctionSettings = new java.util.HashMap<AuctionKey, AuctionConfig>();
-        for (int start = 0; start < auctionEvents.size(); start += 500) {
-            var events = auctionEvents.subList(start, Math.min(start + 500, auctionEvents.size()));
+        var auctionLots = new java.util.HashMap<DraftStageKey, List<GameModels.AuctionLot>>();
+        var auctionSettings = new java.util.HashMap<DraftStageKey, AuctionConfig>();
+        forEventBatches(drafts, "AUCTION", events -> {
             var placeholders = String.join(",", java.util.Collections.nCopies(events.size(), "?"));
             // Events came from the owner-filtered draft query; the composite key isolates reused stage IDs.
             db.query("SELECT event_id,stage_id,id,title,description,reward,start_price,image_id FROM event_draft_auction_lots WHERE event_id IN (" + placeholders + ") ORDER BY event_id,stage_id,position",
-                rs -> { var key = new AuctionKey(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class));
+                rs -> { var key = new DraftStageKey(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class));
                     auctionLots.computeIfAbsent(key, ignored -> new ArrayList<>()).add(new GameModels.AuctionLot(rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5), rs.getString(6), rs.getLong(7), rs.getObject(8, UUID.class))); },
                 events.toArray());
             db.query("SELECT event_id,stage_id,seconds,minimum_step,extension_seconds,close_mode,step_type,dispute_method,no_bid_action FROM event_draft_auction_settings WHERE event_id IN (" + placeholders + ")",
-                rs -> { var key = new AuctionKey(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class));
+                rs -> { var key = new DraftStageKey(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class));
                     auctionSettings.put(key, new AuctionConfig(rs.getInt(3), rs.getInt(4), rs.getInt(5), rs.getString(6), rs.getString(7), rs.getString(8), rs.getString(9))); },
                 events.toArray());
-        }
+        });
         for (GameModels.Draft draft : drafts) for (int i = 0; i < draft.stages().size(); i++) {
             GameModels.Stage stage = draft.stages().get(i);
             if (!stage.type().equals("AUCTION")) continue;
-            var key = new AuctionKey(draft.id(), stage.id());
+            var key = new DraftStageKey(draft.id(), stage.id());
             var config = auctionSettings.get(key);
             if (config == null) throw new org.springframework.dao.EmptyResultDataAccessException(1);
             var settings = new GameModels.AuctionSettings(config.seconds(), config.step(), config.extension(), config.close(), config.stepType(), config.dispute(), config.noBid(), auctionLots.getOrDefault(key, List.of()));
@@ -124,12 +129,25 @@ final class GameDraftReader {
             var config = db.queryForObject("SELECT seconds,min_bet,max_bet FROM event_draft_roulette_settings WHERE event_id=? AND stage_id=?", (rs, row) -> new GameModels.RouletteSettings(rs.getInt(1), rs.getLong(2), rs.getLong(3), weights, multipliers), draft.id(), stage.id());
             draft.stages().set(i, new GameModels.Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), null, null, null, null, config));
         }
+        var caseSectors = new java.util.HashMap<DraftStageKey, List<GameModels.CaseSector>>();
+        var caseSettings = new java.util.HashMap<DraftStageKey, String>();
+        forEventBatches(drafts, "CASE", events -> {
+            var placeholders = String.join(",", java.util.Collections.nCopies(events.size(), "?"));
+            db.query("SELECT event_id,stage_id,id,title,weight,kind,amount,min_percent,max_percent FROM event_draft_case_sectors WHERE event_id IN (" + placeholders + ") ORDER BY event_id,stage_id,position",
+                rs -> { var key = new DraftStageKey(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class));
+                    caseSectors.computeIfAbsent(key, ignored -> new ArrayList<>()).add(new GameModels.CaseSector(rs.getObject(3, UUID.class), rs.getString(4), rs.getInt(5), rs.getString(6), rs.getObject(7, Long.class), rs.getObject(8, Integer.class), rs.getObject(9, Integer.class))); },
+                events.toArray());
+            db.query("SELECT event_id,stage_id,launch_mode FROM event_draft_case_settings WHERE event_id IN (" + placeholders + ")",
+                rs -> { caseSettings.put(new DraftStageKey(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)), rs.getString(3)); },
+                events.toArray());
+        });
         for (GameModels.Draft draft : drafts) for (int i = 0; i < draft.stages().size(); i++) {
             GameModels.Stage stage = draft.stages().get(i);
             if (!stage.type().equals("CASE")) continue;
-            String launchMode = db.queryForObject("SELECT launch_mode FROM event_draft_case_settings WHERE event_id=? AND stage_id=?", String.class, draft.id(), stage.id());
-            var sectors = db.query("SELECT id,title,weight,kind,amount,min_percent,max_percent FROM event_draft_case_sectors WHERE event_id=? AND stage_id=? ORDER BY position",
-                (rs, row) -> new GameModels.CaseSector(rs.getObject(1, UUID.class), rs.getString(2), rs.getInt(3), rs.getString(4), rs.getObject(5, Long.class), rs.getObject(6, Integer.class), rs.getObject(7, Integer.class)), draft.id(), stage.id());
+            var key = new DraftStageKey(draft.id(), stage.id());
+            String launchMode = caseSettings.get(key);
+            if (launchMode == null) throw new org.springframework.dao.EmptyResultDataAccessException(1);
+            var sectors = caseSectors.getOrDefault(key, List.of());
             draft.stages().set(i, new GameModels.Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), null, null, null, null, null, new GameModels.CaseSettings(launchMode, sectors)));
         }
         return drafts;
