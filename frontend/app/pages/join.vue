@@ -267,8 +267,7 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
 
       <template v-else>
         <div class="mt-6 text-center">
-          <p class="eyebrow">Вход по коду</p>
-          <h1 class="heading-display mt-1 text-4xl sm:text-5xl">Вход в игру</h1>
+          <h1 class="heading-display text-4xl sm:text-5xl">Вход в игру</h1>
         </div>
 
         <form class="retro-panel mt-6 space-y-5 !shadow-retro-lg" @submit.prevent="join">

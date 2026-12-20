@@ -40,7 +40,6 @@ watch(() => props.players, (list) => {
           <AppIcon name="users" :size="20" />
         </span>
         <div class="min-w-0">
-          <p class="eyebrow">Участники</p>
           <h2 id="players-title" class="heading-display text-xl leading-tight">Игроки</h2>
         </div>
       </div>

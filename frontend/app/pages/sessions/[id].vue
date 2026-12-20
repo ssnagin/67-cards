@@ -153,7 +153,7 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
         Мои игры
       </NuxtLink>
 
-      <PageHeader class="mt-2" eyebrow="Лобби ведущего" title="Лобби ведущего">
+      <PageHeader class="mt-2" title="Лобби ведущего">
         <template #actions>
           <NuxtLink
             v-if="session"

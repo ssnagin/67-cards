@@ -65,8 +65,7 @@ onMounted(load)
       <NuxtLink to="/cards" class="link inline-flex min-h-11 items-center text-sm">← Мои карточки</NuxtLink>
 
       <header class="mt-2">
-        <p class="eyebrow">Профиль</p>
-        <h1 class="heading-display mt-1 text-3xl leading-tight sm:text-[40px] sm:leading-[1.1]">Настройки профиля</h1>
+        <h1 class="heading-display text-3xl leading-tight sm:text-[40px] sm:leading-[1.1]">Настройки профиля</h1>
       </header>
 
       <div v-if="loading" class="retro-panel mt-8 space-y-4 !shadow-retro" role="status" aria-label="Загружаем профиль">

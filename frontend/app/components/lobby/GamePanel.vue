@@ -20,6 +20,14 @@ const emit = defineEmits<{ updated: [game: GameView] }>()
 const api = useApi()
 const busy = ref(false)
 const error = ref('')
+const stageCaption = computed(() => {
+  const label = props.game.type === 'QUIZ' ? 'Викторина' : 'Рынок прогнозов'
+  const title = props.game.stageTitle?.trim()
+  if (!title || label.toLowerCase() === title.toLowerCase()) {
+    return label
+  }
+  return `${title} · ${label}`
+})
 const betA = ref(0)
 const betB = ref(0)
 const confirmation = ref<number | null>(null)
@@ -223,7 +231,7 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'r
     <template v-else-if="game.type !== 'JEOPARDY' && game.type !== 'AUCTION' && game.type !== 'ROULETTE' && game.type !== 'CASE' && game.roundId">
       <div class="retro-panel">
         <div class="flex flex-wrap items-center justify-between gap-2 max-sm:justify-center">
-          <p class="eyebrow">{{ game.stageTitle }} · {{ game.type === 'QUIZ' ? 'Викторина' : 'Рынок прогнозов' }}</p>
+          <p class="eyebrow">{{ stageCaption }}</p>
           <StatusBadge :tone="game.phase === 'PREPARING' ? 'navy' : game.phase === 'OPEN' ? 'teal' : 'orange'">{{ game.phase === 'PREPARING' ? 'Отсчёт' : game.phase === 'OPEN' ? 'Идёт раунд' : game.phase === 'AWAIT_RESULT' ? 'Ожидание ведущего' : 'Результат' }}</StatusBadge>
         </div>
         <BlocksView v-if="game.phase !== 'PREPARING' && game.type === 'QUIZ'" :blocks="blocks" emphasis class="mt-3" />

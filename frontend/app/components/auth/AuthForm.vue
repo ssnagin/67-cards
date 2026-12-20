@@ -63,8 +63,7 @@ async function submit() {
   <main class="grid min-h-[calc(100dvh-72px)] place-items-center px-4 py-8 sm:px-6 sm:py-12">
     <section class="w-full max-w-[460px] animate-fade-up" aria-labelledby="auth-title">
       <div class="retro-panel !p-6 !shadow-retro-lg sm:!p-8">
-        <p class="eyebrow">{{ isRegistration ? 'Новый аккаунт' : 'Личный кабинет' }}</p>
-        <h1 id="auth-title" class="heading-display mt-1 text-3xl leading-tight sm:text-[34px]">
+        <h1 id="auth-title" class="heading-display text-3xl leading-tight sm:text-[34px]">
           {{ isRegistration ? 'Регистрация' : 'Вход' }}
         </h1>
 

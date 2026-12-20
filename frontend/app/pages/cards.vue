@@ -87,7 +87,7 @@ onMounted(() => { void refresh() })
         </div>
       </div>
 
-      <InlineAlert v-else-if="error" tone="error" class="mt-6" title="Не удалось загрузить коллекции">
+      <InlineAlert v-else-if="error" tone="error" class="mt-6">
         {{ error }}
         <template #actions><button type="button" class="btn-secondary !min-h-9 !px-3 !py-1.5" @click="refresh">Повторить</button></template>
       </InlineAlert>

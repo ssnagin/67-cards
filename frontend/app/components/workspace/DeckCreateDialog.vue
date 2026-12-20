@@ -91,8 +91,7 @@ function onKey(event: KeyboardEvent) {
       <form role="dialog" aria-modal="true" aria-labelledby="create-deck-heading" class="retro-panel w-full max-w-2xl !shadow-retro-lg animate-pop-in" @submit.prevent="submit">
         <div class="flex items-start justify-between gap-3">
           <div>
-            <p class="eyebrow">Новая коллекция</p>
-            <h2 id="create-deck-heading" class="heading-display mt-1 text-2xl">Создать коллекцию</h2>
+            <h2 id="create-deck-heading" class="heading-display text-2xl">Создать коллекцию</h2>
           </div>
           <button type="button" class="icon-btn" aria-label="Закрыть" :disabled="saving" @click="emit('close')">
             <AppIcon name="xmark" :size="16" />

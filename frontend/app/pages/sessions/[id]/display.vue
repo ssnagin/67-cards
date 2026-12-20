@@ -171,8 +171,7 @@ onBeforeUnmount(() => {
               <!-- Финал -->
               <section v-if="game?.status === 'FINISHED'" class="flex flex-col items-center justify-center text-center">
                 <div class="flex justify-center"><BrandLogo /></div>
-                <p class="eyebrow mt-6 !text-lg">Мероприятие завершено</p>
-                <h1 class="heading-display mt-2 text-6xl">Игра завершена</h1>
+                <h1 class="heading-display mt-6 text-6xl">Игра завершена</h1>
               </section>
 
               <!-- Кейс -->

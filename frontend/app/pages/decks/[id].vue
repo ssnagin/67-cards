@@ -467,8 +467,7 @@ onBeforeUnmount(() => {
     <Teleport to="body">
       <div v-if="settingsOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/55 p-4 backdrop-blur-sm" @click.self="saveSettings()" @keydown.esc="saveSettings()">
         <form role="dialog" aria-modal="true" aria-labelledby="deck-settings-title" class="retro-panel w-full max-w-md !shadow-retro-lg animate-pop-in" @submit.prevent="saveSettings()">
-          <p class="eyebrow">Коллекция</p>
-          <h2 id="deck-settings-title" class="heading-display mt-1 text-xl">Настройки коллекции</h2>
+          <h2 id="deck-settings-title" class="heading-display text-xl">Настройки коллекции</h2>
           <label for="settings-title" class="mb-1.5 mt-5 block text-sm font-semibold">Название коллекции</label>
           <UInput id="settings-title" v-model="settingsTitle" maxlength="200" :disabled="settingsBusy" class="w-full" :input-class="retroFieldClass" />
           <template v-if="deck?.type === 'QUIZ' || deck?.type === 'JEOPARDY'">
