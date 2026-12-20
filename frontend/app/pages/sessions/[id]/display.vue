@@ -14,6 +14,7 @@ import { useInviteUrl } from '~/composables/lobby/useInviteUrl'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type HostLobbySession, type GameView, type JeopardyView, type AuctionView, type RouletteView, type CaseView } from '~/utils/apiEndpoints'
 import { boardRows, boardQuestion } from '~/utils/content/jeopardy-board.mjs'
+import { readDisplaySession } from '~/utils/content/display-session.mjs'
 import type { ContentBlock } from '~/types/content/card'
 import auth from '~/middleware/auth/auth'
 
@@ -92,8 +93,11 @@ const leaderDie = computed(() => ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'][(gam
 async function refresh() {
   try {
     const id = String(route.params.id)
-    const nextSession = await api.request(apiEndpoints.sessions.get(id))
-    const nextGame = ['RUNNING', 'FINISHED'].includes(nextSession.status) ? await api.request(apiEndpoints.sessions.game(id)) : undefined
+    const { session: nextSession, game: nextGame } = await readDisplaySession(
+      session.value,
+      () => api.request(apiEndpoints.sessions.get(id)),
+      () => api.request(apiEndpoints.sessions.game(id)),
+    )
     const nextBoard = nextGame?.type === 'JEOPARDY' && nextGame.roundId ? await api.request(apiEndpoints.sessions.displayJeopardy(id)) : undefined
     const nextAuction = nextGame?.type === 'AUCTION' && nextGame.roundId ? await api.request(apiEndpoints.sessions.auction(id)) : undefined
     const nextRoulette = nextGame?.type === 'ROULETTE' && nextGame.roundId ? await api.request(apiEndpoints.sessions.roulette(id)) : undefined
