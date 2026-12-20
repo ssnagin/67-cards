@@ -13,6 +13,7 @@ const props = defineProps<{
   dragging: boolean
   dropTarget: boolean
   removing: boolean
+  editing: boolean
   collectionsById: ReadonlyMap<string, StageCollectionInfo>
   deckStatuses: StageDeckStatuses
 }>()

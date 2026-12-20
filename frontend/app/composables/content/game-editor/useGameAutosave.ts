@@ -1,5 +1,5 @@
 import { computed, reactive, ref } from 'vue'
-import type { GameDraft } from '../../../../types/content/game'
+import type { GameDraft } from '../../../types/content/game'
 import type { GameSavePayload, SaveOutcome } from './useGameDocument.ts'
 
 export type AutosaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error' | 'conflict'
