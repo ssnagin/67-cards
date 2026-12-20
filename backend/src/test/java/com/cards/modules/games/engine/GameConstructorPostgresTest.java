@@ -122,6 +122,20 @@ class GameConstructorPostgresTest {
     }
 
     @Test
+    void publishedQuestionsPreserveAnswerRulesAndOrder() throws Exception {
+        var first = quizCard();
+        var second = quizCard();
+        second.setAnswerRule("ALL");
+        provideCards("astronomy", List.of(first, second));
+        UUID event = UUID.randomUUID();
+        assertThat(save(event, new GameModels.SaveRequest("Тест", 0L, List.of(stage("Космос", "astronomy"))))
+            .getResponse().getStatus()).isEqualTo(200);
+        publishedVersion(event, 1);
+        assertThat(db.queryForList("SELECT answer_rule FROM event_version_questions ORDER BY position", String.class))
+            .containsExactly("ANY", "ALL");
+    }
+
+    @Test
     void preservesOrderAndOwnerScopeAcrossRetryAndUpdate() throws Exception {
         UUID id = UUID.randomUUID();
         var first = stage("История", "history-quiz");

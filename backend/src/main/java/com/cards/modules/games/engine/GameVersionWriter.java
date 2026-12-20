@@ -119,11 +119,11 @@ final class GameVersionWriter {
         QuizQuestion snapshot = jeopardy ? QuizQuestion.fromJeopardy(card, json, context) : QuizQuestion.from(card, json, context);
         UUID questionId = UUID.randomUUID();
         db.update("""
-            INSERT INTO event_version_questions (id, stage_id, position, question, answer, image_id, source_deck_id)
-            VALUES (?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?)
+            INSERT INTO event_version_questions (id, stage_id, position, question, answer, image_id, source_deck_id, answer_rule)
+            VALUES (?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?, ?)
             """, questionId, stage, position, json.writeValueAsString(snapshot.question()),
-            json.writeValueAsString(snapshot.answer()), card.getImageId() == null ? null : UUID.fromString(card.getImageId()), card.getDeckId());
-        db.update("UPDATE event_version_questions SET answer_rule=? WHERE id=?", "ALL".equals(card.getAnswerRule()) ? "ALL" : "ANY", questionId);
+            json.writeValueAsString(snapshot.answer()), card.getImageId() == null ? null : UUID.fromString(card.getImageId()), card.getDeckId(),
+            "ALL".equals(card.getAnswerRule()) ? "ALL" : "ANY");
         for (int index = 0; index < snapshot.options().size(); index++) {
             var option = snapshot.options().get(index);
             db.update("INSERT INTO event_version_options (question_id, position, text, correct) VALUES (?, ?, ?, ?)",
