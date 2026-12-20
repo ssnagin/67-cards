@@ -85,7 +85,7 @@ const quizCollectionOptions = computed(() => props.collections
       <div class="flex flex-wrap items-center gap-3">
         <button type="submit" class="btn-primary" :disabled="pending">Сохранить настройки</button>
         <button v-if="stageDirty" type="button" class="btn-ghost" @click="emit('reset', stage)">Отменить изменения</button>
-        <p class="text-sm font-semibold" :class="error && stageDirty ? 'text-danger' : 'text-muted'" :role="error && stageDirty ? 'alert' : 'status'">{{ error && stageDirty ? error : stageDirty ? 'Ожидаем сохранения изменений…' : 'Настройки сохранены.' }}</p>
+        <p class="text-sm font-semibold" :class="error && stageDirty ? 'text-danger' : 'text-muted'" role="status">{{ error && stageDirty ? 'Изменения не сохранены.' : stageDirty ? 'Ожидаем сохранения изменений…' : 'Настройки сохранены.' }}</p>
       </div>
     </form>
 

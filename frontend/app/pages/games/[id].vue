@@ -10,6 +10,7 @@ import GameStageEditor from '~/components/workspace/game-editor/GameStageEditor.
 import JeopardyCategoryEditor from '~/components/workspace/game-editor/stages/JeopardyCategoryEditor.vue'
 import EmptyState from '~/components/ui/EmptyState.vue'
 import InlineAlert from '~/components/ui/InlineAlert.vue'
+import ErrorToast from '~/components/ui/ErrorToast.vue'
 import auth from '~/middleware/auth/auth'
 import { useGameEditor } from '~/composables/content/game-editor/useGameEditor'
 
@@ -37,13 +38,14 @@ const {
 <template>
   <div class="min-h-dvh">
     <AppHeader />
+    <ErrorToast :message="validationError" />
 
     <main class="mx-auto w-full max-w-5xl px-4 pb-20 pt-6 sm:px-8">
       <NuxtLink to="/games" class="icon-btn" aria-label="Вернуться к моим играм" title="Мои игры">
         <AppIcon name="arrow-left" :size="16" />
       </NuxtLink>
 
-      <div v-if="error || listError" class="mt-4">
+      <div v-if="(error && error !== validationError) || listError" class="mt-4">
         <InlineAlert tone="error" :title="localMode ? 'Ошибка локального черновика' : 'Не удалось сохранить или загрузить игру'">
           <div class="flex flex-wrap items-center gap-2">
             <span>{{ error || listError }}</span>

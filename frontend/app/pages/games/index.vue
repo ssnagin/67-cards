@@ -4,6 +4,7 @@ import AppIcon from '~/components/base/AppIcon.vue'
 import PageHeader from '~/components/ui/PageHeader.vue'
 import EmptyState from '~/components/ui/EmptyState.vue'
 import InlineAlert from '~/components/ui/InlineAlert.vue'
+import ErrorToast from '~/components/ui/ErrorToast.vue'
 import StatusBadge from '~/components/ui/StatusBadge.vue'
 import ConfirmInline from '~/components/ui/ConfirmInline.vue'
 import useAppAuth from '~/composables/auth/useAppAuth'
@@ -26,6 +27,7 @@ const gamesLimit = ref(10)
 const query = ref('')
 const activeLobbies = ref<ActiveLobby[]>([])
 const lobbyError = ref('')
+let retryLobbyError: (() => Promise<void>) | undefined
 const lobbyLoading = ref(true)
 const openingGame = ref('')
 const deletingGame = ref('')
@@ -62,11 +64,13 @@ onBeforeUnmount(() => clearTimeout(noticeTimer))
 
 async function refreshLobbies() {
   lobbyLoading.value = true
+  lobbyError.value = ''
   try {
     activeLobbies.value = await api.request(apiEndpoints.sessions.active)
     lobbyError.value = ''
   } catch {
     lobbyError.value = 'Не удалось проверить активные лобби. Проверьте соединение и повторите.'
+    retryLobbyError = refreshLobbies
   } finally {
     lobbyLoading.value = false
   }
@@ -90,6 +94,7 @@ async function playGame(id: string) {
     if (lobby) await navigateTo(`/sessions/${lobby.id}`)
   } catch (failure) {
     lobbyError.value = (failure as { data?: { message?: string } }).data?.message || 'Не удалось открыть лобби. Повторите попытку.'
+    retryLobbyError = () => playGame(id)
     await refreshLobbiesAfterFailure()
   } finally {
     openingGame.value = ''
@@ -100,6 +105,7 @@ async function deleteGame() {
   if (!confirmDeleteGame.value || deletingGame.value) return
   const game = confirmDeleteGame.value
   deletingGame.value = game.id
+  lobbyError.value = ''
   try {
     await api.request(apiEndpoints.events.delete(game.id))
     confirmDeleteGame.value = null
@@ -107,6 +113,7 @@ async function deleteGame() {
     showNotice(`Игра «${game.title}» удалена.`)
   } catch (failure) {
     lobbyError.value = (failure as { data?: { message?: string } }).data?.message || 'Не удалось удалить игру.'
+    retryLobbyError = deleteGame
   } finally {
     deletingGame.value = ''
   }
@@ -118,6 +125,7 @@ onMounted(() => { void refreshLobbies() })
 <template>
   <div class="min-h-dvh">
     <AppHeader />
+    <ErrorToast :message="lobbyError" :retryable="!!retryLobbyError" :busy="!!openingGame || !!deletingGame || lobbyLoading" @retry="retryLobbyError?.()" />
 
     <main class="mx-auto w-full max-w-[1312px] px-4 pb-20 pt-8 sm:px-8 lg:px-16">
       <PageHeader
@@ -151,10 +159,6 @@ onMounted(() => { void refreshLobbies() })
             </NuxtLink>
           </div>
         </div>
-        <InlineAlert v-if="lobbyError" :tone="lobbyError ? 'error' : 'info'" class="mt-3">
-          {{ lobbyError }}
-          <template #actions><button type="button" class="btn-secondary !min-h-9 !px-3 !py-1.5" @click="refreshLobbies">Повторить</button></template>
-        </InlineAlert>
       </section>
 
       <div v-if="notice" class="mt-4 rounded-control border-2 border-sage-400 bg-sage-50 px-4 py-3 text-sm font-semibold text-sage-800" role="status">{{ notice }}</div>
