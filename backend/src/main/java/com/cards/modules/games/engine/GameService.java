@@ -99,10 +99,13 @@ public class GameService {
             VALUES (?,?,?,?,?) ON CONFLICT(event_id) DO UPDATE SET enabled=excluded.enabled,
             reduction_enabled=excluded.reduction_enabled, lead_threshold_percent=excluded.lead_threshold_percent, reduction_faces=excluded.reduction_faces
             """, event, settings.enabled(), settings.reductionEnabled(), settings.leadThresholdPercent(), settings.reductionFaces());
-        for (int i = 0; i < 3; i++) db.update("""
-            INSERT INTO event_rank_modifiers(event_id,position,leader_penalty,trailing_bonus) VALUES (?,?,?,?)
+        db.update("""
+            INSERT INTO event_rank_modifiers(event_id,position,leader_penalty,trailing_bonus)
+            VALUES (?,1,?,?), (?,2,?,?), (?,3,?,?)
             ON CONFLICT(event_id,position) DO UPDATE SET leader_penalty=excluded.leader_penalty,trailing_bonus=excluded.trailing_bonus
-            """, event, i + 1, settings.leaderPenalties().get(i), settings.trailingBonuses().get(i));
+            """, event, settings.leaderPenalties().get(0), settings.trailingBonuses().get(0),
+            event, settings.leaderPenalties().get(1), settings.trailingBonuses().get(1),
+            event, settings.leaderPenalties().get(2), settings.trailingBonuses().get(2));
     }
 
     private List<Stage> normalizeStages(List<Stage> stages) {
