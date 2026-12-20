@@ -35,15 +35,15 @@ class CaseScoreBatchPostgresTest extends LobbyPostgresFixture {
         tx.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
         var service = transactional(new PlayService(counted, new JsonMapper(), transactionManager, em), PlayService.class, tx);
         clearInvocations(counted);
-        service.spinCase(room.id(), owner, round.roundId());
+        var result = service.spinCase(room.id(), owner, round.roundId());
         long balanceQueries = mockingDetails(counted).getInvocations().stream()
             .filter(call -> call.getMethod().getName().equals("queryForObject")
                 && java.util.Arrays.equals(call.getMethod().getParameterTypes(), new Class<?>[] {String.class, Class.class, Object[].class}))
             .filter(call -> call.getArgument(0) instanceof String sql && sql.startsWith("SELECT coalesce(sum(amount),0) FROM game_score_entries"))
             .count();
         System.out.printf("Balance query calls: %d%n", balanceQueries);
-        // Remaining per-player reads come from the host's result view.
-        assertThat(balanceQueries).isEqualTo(10);
+        // The result view also reads balances with its result rows.
+        assertThat(balanceQueries).isZero();
         long groupedBalances = mockingDetails(counted).getInvocations().stream()
             .filter(call -> call.getMethod().getName().equals("query"))
             .filter(call -> {
@@ -56,6 +56,12 @@ class CaseScoreBatchPostgresTest extends LobbyPostgresFixture {
         assertThat(groupedBalances).isEqualTo(1);
         assertThat(db.queryForList("SELECT amount FROM game_score_entries WHERE round_id=? AND kind='CASE' ORDER BY amount", Long.class, round.roundId()))
             .containsExactly(100L, 100L, 100L, 100L, 100L, 100L, 100L, 100L, 100L, 110L);
+        assertThat(result.results()).hasSize(10);
+        assertThat(result.results()).filteredOn(row -> row.playerId().equals(players.getFirst().playerId()))
+            .singleElement().satisfies(row -> assertThat(row.balance()).isEqualTo(1_210L));
+        var guest = play.caseGuest(room.id(), players.getFirst().token());
+        assertThat(guest.results()).isEmpty();
+        assertThat(guest.myResult().balance()).isEqualTo(1_210L);
     }
 
     @Test

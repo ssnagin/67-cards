@@ -131,16 +131,20 @@ public final class CaseMode {
         CaseResult myResult = null;
         if (round.phase().equals("RESULT")) {
             String sql = """
-                SELECT r.player_id, p.name, r.sector_id, s.title, s.kind, s.amount, s.min_percent, s.max_percent, r.percent, r.base_amount, r.amount
+                SELECT r.player_id, p.name, r.sector_id, s.title, s.kind, s.amount, s.min_percent, s.max_percent, r.percent, r.base_amount, r.amount, balance.total
                 FROM game_case_results r
                 JOIN session_players p ON p.id=r.player_id
                 JOIN event_version_case_sectors s ON s.id=r.sector_id
+                LEFT JOIN LATERAL (
+                    SELECT coalesce(sum(e.amount),0) AS total
+                    FROM game_score_entries e WHERE e.session_id=? AND e.player_id=p.id
+                ) balance ON true
                 WHERE r.round_id=?
                 """ + (viewer == null ? "" : " AND r.player_id=?") + " ORDER BY p.seat";
-            Object[] args = viewer == null ? new Object[]{round.id()} : new Object[]{round.id(), viewer};
+            Object[] args = viewer == null ? new Object[]{session, round.id()} : new Object[]{session, round.id(), viewer};
             var rows = db.query(sql, (rs, row) -> {
                 UUID playerId = rs.getObject(1, UUID.class);
-                return new CaseResult(playerId, rs.getString(2), AvatarRegistry.get(playerId), rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5), rs.getObject(6, Long.class), rs.getObject(7, Integer.class), rs.getObject(8, Integer.class), rs.getObject(9, Integer.class), rs.getLong(10), rs.getLong(11), repository.balance(session, playerId));
+                return new CaseResult(playerId, rs.getString(2), AvatarRegistry.get(playerId), rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5), rs.getObject(6, Long.class), rs.getObject(7, Integer.class), rs.getObject(8, Integer.class), rs.getObject(9, Integer.class), rs.getLong(10), rs.getLong(11), rs.getLong(12));
             }, args);
             if (viewer == null) results = rows;
             else myResult = rows.stream().findFirst().orElse(null);
