@@ -41,56 +41,21 @@ final class GameVersionWriter {
 
     private void publishStage(UUID version, int position, Stage stage, Long owner) {
         if (stage.type().equals("CASE")) {
-            var c = stage.caseSettings();
-            GameService.checkCase(c);
-            UUID stageId = UUID.randomUUID();
-            // The stage table requires positive seconds; CASE uses the shared six-second countdown instead.
-            db.update("INSERT INTO event_version_stages(id,version_id,position,title,type,seconds,points) VALUES (?,?,?,?, 'CASE', 60, 0)", stageId, version, position, stage.title());
-            db.update("INSERT INTO event_version_case_settings(stage_id,launch_mode) VALUES (?,?)", stageId, c.launchMode());
-            for (int i = 0; i < c.sectors().size(); i++) {
-                var s = c.sectors().get(i);
-                db.update("INSERT INTO event_version_case_sectors(id,stage_id,position,title,weight,kind,amount,min_percent,max_percent) VALUES (?,?,?,?,?,?,?,?,?)",
-                    UUID.randomUUID(), stageId, i, s.title(), s.weight(), s.kind(), s.amount(), s.minPercent(), s.maxPercent());
-            }
+            publishCase(version, position, stage);
             return;
         }
         if (stage.type().equals("ROULETTE")) {
-            var r = stage.roulette();
-            UUID stageId = UUID.randomUUID();
-            db.update("INSERT INTO event_version_stages(id,version_id,position,title,type,seconds,points) VALUES (?,?,?,?, 'ROULETTE',?,0)", stageId, version, position, stage.title(), r.seconds());
-            db.update("INSERT INTO event_version_roulette_settings VALUES (?,?,?)", stageId, r.minBet(), r.maxBet());
-            for (int i = 0; i < 37; i++) db.update("INSERT INTO event_version_roulette_sectors VALUES (?,?,?)", stageId, i, r.weights().get(i));
-            var kinds = List.of("NUMBER", "RED", "BLACK", "EVEN", "ODD");
-            for (int i = 0; i < kinds.size(); i++) db.update("INSERT INTO event_version_roulette_multipliers VALUES (?,?,?)", stageId, kinds.get(i), r.multipliers().get(i));
+            publishRoulette(version, position, stage);
             return;
         }
         if (stage.type().equals("AUCTION")) {
-            var a = stage.auction();
-            if (a.lots().isEmpty()) throw new IllegalArgumentException("Добавьте хотя бы один лот");
-            for (int i = 0; i < a.lots().size(); i++) {
-                var lot = a.lots().get(i);
-                if (lot.title().isBlank()) throw new IllegalArgumentException("Лот " + (i + 1) + ". Укажите название");
-                if (lot.reward().isBlank()) throw new IllegalArgumentException("Лот " + (i + 1) + ". Укажите награду или эффект");
-            }
-            UUID stageId = UUID.randomUUID();
-            db.update("INSERT INTO event_version_stages(id,version_id,position,title,type,seconds,points) VALUES (?,?,?,?, 'AUCTION',?,0)", stageId, version, position, stage.title(), a.seconds());
-            db.update("INSERT INTO event_version_auction_settings (stage_id,minimum_step,extension_seconds,close_mode,step_type,dispute_method,no_bid_action) VALUES (?,?,?,?,?,?,?)",
-                stageId, a.minimumStep(), a.extensionSeconds(), a.closeMode(), a.stepType(), a.disputeMethod(), a.noBidAction());
-            for (int i = 0; i < a.lots().size(); i++) {
-                var lot = a.lots().get(i);
-                db.update("INSERT INTO event_version_auction_lots (id,stage_id,position,title,description,reward,start_price,image_id) VALUES (?,?,?,?,?,?,?,?)",
-                    UUID.randomUUID(), stageId, i, lot.title(), lot.description(), lot.reward(), lot.startPrice(), lot.imageId());
-            }
+            publishAuction(version, position, stage);
             return;
         }
         String context = "Этап «" + stage.title() + "»";
         if (stage.type().equals("JEOPARDY")) { publishJeopardy(version, position, stage, owner); return; }
         if (stage.type().equals("MARKET")) {
-            var m = stage.market();
-            if (m.question().isBlank() || m.outcomeA().isBlank() || m.outcomeB().isBlank() || m.outcomeA().strip().equalsIgnoreCase(m.outcomeB().strip())) throw new IllegalArgumentException(context + ". Заполните событие и два разных исхода");
-            UUID stageId = UUID.randomUUID();
-            db.update("INSERT INTO event_version_stages (id, version_id, position, title, type, seconds, points) VALUES (?, ?, ?, ?, 'MARKET', ?, 0)", stageId, version, position, stage.title(), m.seconds());
-            db.update("INSERT INTO event_version_market_settings (stage_id,question,outcome_a,outcome_b,min_bet,max_bet,allow_change,show_pool,no_winners,no_winners_amount,no_bets,no_bets_amount,image_id,preset_outcome,video_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", stageId, m.question(), m.outcomeA(), m.outcomeB(), m.minBet(), m.maxBet(), m.allowChange(), m.showPool(), m.noWinners(), m.noWinnersAmount(), m.noBets(), m.noBetsAmount(), m.imageId(), m.presetOutcome(), m.videoId());
+            publishMarket(version, position, stage, context);
             return;
         }
         if (stage.deckId() == null || stage.deckId().isBlank()) {
@@ -121,6 +86,30 @@ final class GameVersionWriter {
         }
     }
 
+    private void publishCase(UUID version, int position, Stage stage) {
+        var c = stage.caseSettings();
+        GameService.checkCase(c);
+        UUID stageId = UUID.randomUUID();
+        // The stage table requires positive seconds; CASE uses the shared six-second countdown instead.
+        db.update("INSERT INTO event_version_stages(id,version_id,position,title,type,seconds,points) VALUES (?,?,?,?, 'CASE', 60, 0)", stageId, version, position, stage.title());
+        db.update("INSERT INTO event_version_case_settings(stage_id,launch_mode) VALUES (?,?)", stageId, c.launchMode());
+        for (int i = 0; i < c.sectors().size(); i++) {
+            var s = c.sectors().get(i);
+            db.update("INSERT INTO event_version_case_sectors(id,stage_id,position,title,weight,kind,amount,min_percent,max_percent) VALUES (?,?,?,?,?,?,?,?,?)",
+                UUID.randomUUID(), stageId, i, s.title(), s.weight(), s.kind(), s.amount(), s.minPercent(), s.maxPercent());
+        }
+    }
+
+    private void publishRoulette(UUID version, int position, Stage stage) {
+        var r = stage.roulette();
+        UUID stageId = UUID.randomUUID();
+        db.update("INSERT INTO event_version_stages(id,version_id,position,title,type,seconds,points) VALUES (?,?,?,?, 'ROULETTE',?,0)", stageId, version, position, stage.title(), r.seconds());
+        db.update("INSERT INTO event_version_roulette_settings VALUES (?,?,?)", stageId, r.minBet(), r.maxBet());
+        for (int i = 0; i < 37; i++) db.update("INSERT INTO event_version_roulette_sectors VALUES (?,?,?)", stageId, i, r.weights().get(i));
+        var kinds = List.of("NUMBER", "RED", "BLACK", "EVEN", "ODD");
+        for (int i = 0; i < kinds.size(); i++) db.update("INSERT INTO event_version_roulette_multipliers VALUES (?,?,?)", stageId, kinds.get(i), r.multipliers().get(i));
+    }
+
     private UUID publishQuestion(UUID stage, int position, Card card, String deck) {
         return publishQuestion(stage, position, card, deck, false);
     }
@@ -141,6 +130,33 @@ final class GameVersionWriter {
                 questionId, index, option.text(), option.correct());
         }
         return questionId;
+    }
+
+    private void publishAuction(UUID version, int position, Stage stage) {
+        var a = stage.auction();
+        if (a.lots().isEmpty()) throw new IllegalArgumentException("Добавьте хотя бы один лот");
+        for (int i = 0; i < a.lots().size(); i++) {
+            var lot = a.lots().get(i);
+            if (lot.title().isBlank()) throw new IllegalArgumentException("Лот " + (i + 1) + ". Укажите название");
+            if (lot.reward().isBlank()) throw new IllegalArgumentException("Лот " + (i + 1) + ". Укажите награду или эффект");
+        }
+        UUID stageId = UUID.randomUUID();
+        db.update("INSERT INTO event_version_stages(id,version_id,position,title,type,seconds,points) VALUES (?,?,?,?, 'AUCTION',?,0)", stageId, version, position, stage.title(), a.seconds());
+        db.update("INSERT INTO event_version_auction_settings (stage_id,minimum_step,extension_seconds,close_mode,step_type,dispute_method,no_bid_action) VALUES (?,?,?,?,?,?,?)",
+            stageId, a.minimumStep(), a.extensionSeconds(), a.closeMode(), a.stepType(), a.disputeMethod(), a.noBidAction());
+        for (int i = 0; i < a.lots().size(); i++) {
+            var lot = a.lots().get(i);
+            db.update("INSERT INTO event_version_auction_lots (id,stage_id,position,title,description,reward,start_price,image_id) VALUES (?,?,?,?,?,?,?,?)",
+                UUID.randomUUID(), stageId, i, lot.title(), lot.description(), lot.reward(), lot.startPrice(), lot.imageId());
+        }
+    }
+
+    private void publishMarket(UUID version, int position, Stage stage, String context) {
+        var m = stage.market();
+        if (m.question().isBlank() || m.outcomeA().isBlank() || m.outcomeB().isBlank() || m.outcomeA().strip().equalsIgnoreCase(m.outcomeB().strip())) throw new IllegalArgumentException(context + ". Заполните событие и два разных исхода");
+        UUID stageId = UUID.randomUUID();
+        db.update("INSERT INTO event_version_stages (id, version_id, position, title, type, seconds, points) VALUES (?, ?, ?, ?, 'MARKET', ?, 0)", stageId, version, position, stage.title(), m.seconds());
+        db.update("INSERT INTO event_version_market_settings (stage_id,question,outcome_a,outcome_b,min_bet,max_bet,allow_change,show_pool,no_winners,no_winners_amount,no_bets,no_bets_amount,image_id,preset_outcome,video_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", stageId, m.question(), m.outcomeA(), m.outcomeB(), m.minBet(), m.maxBet(), m.allowChange(), m.showPool(), m.noWinners(), m.noWinnersAmount(), m.noBets(), m.noBetsAmount(), m.imageId(), m.presetOutcome(), m.videoId());
     }
 
     private void publishJeopardy(UUID version, int position, Stage stage, Long owner) {
