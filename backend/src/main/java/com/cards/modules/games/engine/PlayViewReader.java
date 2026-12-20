@@ -67,7 +67,11 @@ public final class PlayViewReader {
             List<Option> options = question.options();
             // Oral questions do not disclose the source card’s quiz options to players.
             if (stage.type().equals("JEOPARDY")) options = List.of();
-            Integer correct = round.phase().equals("RESULT") ? db.query("SELECT position FROM event_version_options WHERE question_id=? AND correct", (rs, row) -> rs.getInt(1), round.questionId()).stream().findFirst().orElse(null) : null;
+            // Preserve the legacy first option and the separately sorted list from one read.
+            List<Integer> correctPositions = round.phase().equals("RESULT")
+                ? db.query("SELECT position FROM event_version_options WHERE question_id=? AND correct", (rs, row) -> rs.getInt(1), round.questionId())
+                : List.of();
+            Integer correct = correctPositions.stream().findFirst().orElse(null);
             // Both representations belong to the same player's answer in this snapshot.
             SelectedAnswer selected = player == null ? null : db.query(
                 "SELECT option_position, coalesce(option_positions, ARRAY[option_position]) FROM game_quiz_answers WHERE round_id=? AND player_id=?",
@@ -76,7 +80,7 @@ public final class PlayViewReader {
             // An answer image must never be disclosed before the result is revealed.
             ImageRef image = round.phase().equals("RESULT") ? db.query("SELECT image_id, source_deck_id FROM event_version_questions WHERE id=? AND image_id IS NOT NULL AND source_deck_id IS NOT NULL", (rs, row) -> new ImageRef("decks/" + rs.getString(2), rs.getObject(1, UUID.class)), round.questionId()).stream().findFirst().orElse(null) : null;
             return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), blocks, options, round.opened(), round.deadline(), correct, selected == null ? null : selected.option(), 0, 0, 0, 0, null, false, 0, 0, scores, repository.dbNow(), player == null ? null : repository.balance(sessionId, player), image, leaderDraw, question.answerRule(),
-                round.phase().equals("RESULT") ? db.query("SELECT position FROM event_version_options WHERE question_id=? AND correct ORDER BY position", (rs, row) -> rs.getInt(1), round.questionId()) : List.of(),
+                correctPositions.stream().sorted().toList(),
                 selected == null ? List.of() : selected.options(), null, false, false, false, null);
         }
         if (stage.type().equals("ROULETTE")) return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), round.opened(), round.deadline(), null, null, 0, 0, 0, 0, null, false, 0, 0, scores, repository.dbNow(), player == null ? null : repository.balance(sessionId, player), null, leaderDraw, null, List.of(), List.of(), null, false, false, false, null);

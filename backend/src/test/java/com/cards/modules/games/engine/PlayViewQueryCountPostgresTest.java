@@ -22,7 +22,7 @@ class PlayViewQueryCountPostgresTest extends LobbyPostgresFixture {
     void countsGuestQuizViewQueries() {
         var lobby = openPublishedRoom();
         var first = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
-        lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Борис", null), UUID.randomUUID(), joinSecret());
+        var second = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Борис", null), UUID.randomUUID(), joinSecret());
         var round = play.start(lobby.id(), owner);
         makeRoundReady(lobby.id(), round.roundId());
 
@@ -77,6 +77,22 @@ class PlayViewQueryCountPostgresTest extends LobbyPostgresFixture {
         db.update("UPDATE game_quiz_answers SET option_positions=ARRAY[]::integer[] WHERE round_id=? AND player_id=?",
             round.roundId(), first.playerId());
         assertThat(reader.guestView(lobby.id(), first.token()).chosenOptions()).isEmpty();
+
+        play.answer(lobby.id(), second.token(), round.roundId(), 0);
+        clearInvocations(counted);
+        var result = reader.guestView(lobby.id(), first.token());
+        System.out.printf("Guest QUIZ RESULT view: %d JDBC queries%n", queryCount(counted));
+        assertThat(queryCount(counted)).isEqualTo(15);
+        assertThat(result.phase()).isEqualTo("RESULT");
+        assertThat(result.correctOption()).isEqualTo(1);
+        assertThat(result.correctOptions()).containsExactly(1);
+        db.update("""
+            UPDATE event_version_options SET correct=true
+            WHERE question_id=(SELECT question_id FROM game_rounds WHERE id=?) AND position=0
+            """, round.roundId());
+        var multipleCorrect = reader.guestView(lobby.id(), first.token());
+        assertThat(multipleCorrect.correctOptions()).containsExactly(0, 1);
+        assertThat(multipleCorrect.correctOption()).isIn(0, 1);
     }
 
     private long queryCount(JdbcTemplate counted) {
