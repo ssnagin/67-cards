@@ -87,18 +87,25 @@ public final class PlayRepository {
     public void score(UUID session, UUID player, UUID round, String kind, long amount) { db.update("INSERT INTO game_score_entries (session_id, player_id, round_id, kind, amount) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING", session, player, round, kind, amount); }
     /** Quiz settlement already owns the session lock; preserve idempotency in one insert. */
     public void quizScores(UUID session, UUID round, java.util.Map<UUID, Long> amounts) {
+        batchScores(session, round, amounts, "QUIZ");
+    }
+    /** Market settlement uses the same bounded, idempotent ledger writes. */
+    public void marketScores(UUID session, UUID round, java.util.Map<UUID, Long> amounts) {
+        batchScores(session, round, amounts, "MARKET");
+    }
+    private void batchScores(UUID session, UUID round, java.util.Map<UUID, Long> amounts, String kind) {
         if (amounts.isEmpty()) return;
         var args = new java.util.ArrayList<Object>();
         for (var entry : amounts.entrySet()) {
             args.add(session); args.add(entry.getKey()); args.add(round); args.add(entry.getValue());
-            if (args.size() == 2_000) { insertQuizScores(args); args.clear(); }
+            if (args.size() == 2_000) { insertScores(args, kind); args.clear(); }
         }
-        if (!args.isEmpty()) insertQuizScores(args);
+        if (!args.isEmpty()) insertScores(args, kind);
     }
-    private void insertQuizScores(java.util.List<Object> args) {
-        // Keep parameter counts bounded even for legacy or imported rounds.
+    private void insertScores(java.util.List<Object> args, String kind) {
+        // kind is an internal constant; keep parameter counts bounded for imported rounds.
         db.update("INSERT INTO game_score_entries (session_id, player_id, round_id, kind, amount) VALUES "
-            + String.join(",", java.util.Collections.nCopies(args.size() / 4, "(?,?,?,'QUIZ',?)"))
+            + String.join(",", java.util.Collections.nCopies(args.size() / 4, "(?,?,?,'" + kind + "',?)"))
             + " ON CONFLICT DO NOTHING", args.toArray());
     }
     public Instant dbNow() { return db.queryForObject("SELECT clock_timestamp()", Timestamp.class).toInstant(); }

@@ -11,6 +11,26 @@ import static org.mockito.Mockito.*;
 
 class QuizScoreBatchTest {
     @Test
+    void fullBatchesDoNotCreateEmptyTrailingInsert() {
+        var db = mock(JdbcTemplate.class);
+        var repository = new PlayRepository(db, null);
+        UUID session = UUID.randomUUID(), round = UUID.randomUUID();
+        var amounts = new LinkedHashMap<UUID, Long>();
+        for (long i = 0; i < 500; i++) amounts.put(UUID.randomUUID(), i);
+        repository.quizScores(session, round, amounts);
+        var first = mockingDetails(db).getInvocations().stream().filter(call -> call.getMethod().getName().equals("update")).toList();
+        assertThat(first).hasSize(1);
+        assertThat((Object[]) first.getFirst().getRawArguments()[1]).hasSize(2_000);
+
+        clearInvocations(db);
+        for (long i = 0; i < 500; i++) amounts.put(UUID.randomUUID(), i);
+        repository.quizScores(session, round, amounts);
+        var second = mockingDetails(db).getInvocations().stream().filter(call -> call.getMethod().getName().equals("update")).toList();
+        assertThat(second).hasSize(2);
+        second.forEach(call -> assertThat((Object[]) call.getRawArguments()[1]).hasSize(2_000));
+    }
+
+    @Test
     void boundsBatchSizeAndSkipsEmptyInput() {
         var db = mock(JdbcTemplate.class);
         var repository = new PlayRepository(db, null);
