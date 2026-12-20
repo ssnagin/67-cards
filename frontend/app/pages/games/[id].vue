@@ -6,6 +6,7 @@ import type { Card, ContentBlock } from '~/types/content/card'
 import MediaUpload from '~/components/content/MediaUpload.vue'
 import MarketVideoUpload from '~/components/content/MarketVideoUpload.vue'
 import AppHeader from '~/components/workspace/AppHeader.vue'
+import GameGeneralSettings from '~/components/workspace/GameGeneralSettings.vue'
 import ConfirmInline from '~/components/ui/ConfirmInline.vue'
 import EmptyState from '~/components/ui/EmptyState.vue'
 import InlineAlert from '~/components/ui/InlineAlert.vue'
@@ -715,68 +716,19 @@ const saveStatus = computed(() => {
         </div>
 
         <!-- Общие настройки -->
-        <form v-if="gameSettingsOpen" class="retro-panel mt-4 space-y-5" @submit.prevent="saveGameSettings()">
-          <div class="flex items-start justify-between gap-3">
-            <h2 class="heading-display text-xl">Общие настройки</h2>
-            <button type="button" class="icon-btn" aria-label="Закрыть общие настройки" @click="closeGameSettings">
-              <AppIcon name="xmark" :size="16" />
-            </button>
-          </div>
-
-          <fieldset class="rounded-control border-2 border-divider bg-surface p-4">
-            <legend class="px-1.5 text-sm font-bold text-content">Стартовый баланс</legend>
-            <label class="block text-sm font-semibold">Начальный баланс игрока
-              <NumberInput v-model.number="initialBalance" class="settings-input" min="0" max="1000000" :disabled="pending" required />
-            </label>
-            <p class="mt-1.5 text-sm text-muted">Сколько баллов получает каждый игрок при старте игры. Можно оставить 0.</p>
-          </fieldset>
-
-          <fieldset class="rounded-control border-2 border-divider bg-surface p-4">
-            <legend class="px-1.5 text-sm font-bold text-content">Переход между вопросами</legend>
-            <label class="flex min-h-11 items-center gap-2 text-sm font-semibold">
-              <UCheckbox v-model="transitionEnabled" :disabled="pending" /> Автоматически переходить после результата
-            </label>
-            <label class="mt-3 block max-w-xs text-sm font-semibold">Время показа результата, сек.
-              <NumberInput v-model.number="transitionDelay" class="settings-input" min="3" max="120" :disabled="pending" required />
-            </label>
-            <p class="mt-1.5 text-sm text-muted">Задержку можно менять в лобби и во время игры.</p>
-          </fieldset>
-
-          <fieldset class="space-y-3 rounded-control border-2 border-divider bg-surface p-4" :disabled="pending">
-            <legend class="px-1.5 text-sm font-bold text-content">Динамический баланс</legend>
-            <label class="flex min-h-11 items-center gap-2 text-sm font-semibold">
-              <UCheckbox v-model="dynamicBalance.enabled" /> Включить модификаторы награды по месту
-            </label>
-            <template v-if="dynamicBalance.enabled">
-              <p class="text-sm text-muted">Проценты применяются только к положительной награде. Места определяются до начала раунда.</p>
-              <div class="grid gap-3 sm:grid-cols-2">
-                <div class="space-y-2">
-                  <p class="text-xs font-bold uppercase tracking-wider text-terracotta-700">Штрафы лидерам</p>
-                  <label v-for="(_, index) in dynamicBalance.leaderPenalties" :key="`leader-${index}`" class="block text-sm font-semibold">{{ index + 1 }} место, %<NumberInput v-model.number="dynamicBalance.leaderPenalties[index]" min="0" max="100" required class="settings-input" /></label>
-                </div>
-                <div class="space-y-2">
-                  <p class="text-xs font-bold uppercase tracking-wider text-sage-700">Бонусы отстающим</p>
-                  <label v-for="(_, index) in dynamicBalance.trailingBonuses" :key="`trailing-${index}`" class="block text-sm font-semibold">{{ index + 1 }} с конца, %<NumberInput v-model.number="dynamicBalance.trailingBonuses[index]" min="0" max="100" required class="settings-input" /></label>
-                </div>
-              </div>
-            </template>
-            <label class="flex min-h-11 items-center gap-2 text-sm font-semibold">
-              <UCheckbox v-model="dynamicBalance.reductionEnabled" /> Бросать кубик лидеру при большом отрыве
-            </label>
-            <template v-if="dynamicBalance.reductionEnabled">
-              <div class="grid gap-3 sm:grid-cols-2">
-                <label class="block text-sm font-semibold">Порог отрыва от второго места, %<NumberInput :model-value="dynamicBalance.leadThresholdPercent ?? 0" min="0" max="1000000000" required class="settings-input" @update:model-value="dynamicBalance.leadThresholdPercent = $event === '' ? null : Number($event)" /></label>
-                <label class="block text-sm font-semibold">Граней из шести для уменьшения баланса вдвое<NumberInput v-model.number="dynamicBalance.reductionFaces" min="1" max="6" required class="settings-input" /></label>
-              </div>
-              <p class="text-sm text-muted">Отрыв считается от положительного баланса второго игрока. При ничьей или неположительном балансе второго места бросок не делается.</p>
-            </template>
-          </fieldset>
-
-          <div class="flex flex-wrap items-center gap-3">
-            <button v-if="gameSettingsDirty" type="button" class="btn-ghost" :disabled="pending" @click="resetGameSettings">Отменить изменения</button>
-            <p class="text-sm font-semibold text-muted" role="status">{{ gameSettingsDirty ? 'Ожидаем сохранения изменений…' : 'Настройки сохранены.' }}</p>
-          </div>
-        </form>
+        <GameGeneralSettings
+          v-if="gameSettingsOpen"
+          class="retro-panel mt-4"
+          v-model:initial-balance="initialBalance"
+          v-model:transition-enabled="transitionEnabled"
+          v-model:transition-delay="transitionDelay"
+          v-model:dynamic-balance="dynamicBalance"
+          :pending="pending"
+          :dirty="gameSettingsDirty"
+          @close="closeGameSettings"
+          @reset="resetGameSettings"
+          @save="saveGameSettings()"
+        />
 
         <details v-if="localMode" class="retro-panel mt-4">
           <summary class="min-h-11 cursor-pointer py-2 text-sm font-semibold">Показать исходные данные черновика</summary>
