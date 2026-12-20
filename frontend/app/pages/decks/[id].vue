@@ -6,6 +6,8 @@ import CardListItem from '~/components/content/CardListItem.vue'
 import AppIcon from '~/components/base/AppIcon.vue'
 import { useApi } from '~/composables/api/useApi'
 import { useCards } from '~/composables/content/useCards'
+import { useDeckCategories } from '~/composables/content/useDeckCategories'
+import { useDeckCardOrder } from '~/composables/content/useDeckCardOrder'
 import { apiEndpoints, type DeckCategory } from '~/utils/apiEndpoints'
 import { normalizeCard, isSupportedCard } from '~/utils/content/legacy'
 import { defaultCategoryTitle } from '~/utils/content/templates'
@@ -17,6 +19,18 @@ const route = useRoute()
 const deckId = route.params.id as string
 const api = useApi()
 const { cards, list, create, update, remove } = useCards(deckId)
+const {
+  categories, categoryTitle, categorySearch, categoryBusy, categoryDirtyIds, hasPendingCategoryTitles, visibleCategories,
+  list: listCategories, addCategory, createCategory, renameCategory, flushCategoryTitles,
+  moveCategory, removeCategory,
+} = useDeckCategories(deckId, showToast)
+const {
+  draggingId, dragOverId, reorderCard, onCardDragStart, onCardDragOver, onCardDrop, onCardDragEnd,
+} = useDeckCardOrder({
+  cards, update, list, showToast,
+  canDrag: id => canEdit.value && !isReadOnlyById(id),
+  flushActiveCard: async () => await activeHandle()?.flush() ?? true,
+})
 
 // @nuxt/ui v2: тема из app.config не переопределяет утилиты полей по умолчанию,
 // поэтому ретро-оформление UInput/USelect/UTextarea задаём явно (important-утилиты).
@@ -26,67 +40,11 @@ const retroSelectClass = retroFieldClass.replace('!pr-3.5', '!pr-10')
 const composerClass = '!min-h-8 !w-full !resize-none !border-0 !bg-transparent !px-1 !py-1 !text-[15px] !leading-6 !text-content !shadow-none !ring-0 placeholder:!text-muted focus:!outline-none'
 
 const deck = ref<Deck | null>(null)
-const categories = ref<DeckCategory[]>([])
-const categoryTitle = ref('')
-const categorySearch = ref('')
-const categoryBusy = ref(false)
-const categoryTimers = new Map<string, ReturnType<typeof setTimeout>>()
-const categoryRequests = new Map<string, Promise<unknown>>()
-const categoryDirtyIds = ref<Set<string>>(new Set())
-const visibleCategories = computed(() => categories.value.filter(category => category.title.toLocaleLowerCase('ru').includes(categorySearch.value.trim().toLocaleLowerCase('ru'))))
-async function createCategory() {
-  const title = categoryTitle.value.trim()
-  if (!title || categoryBusy.value) return
-  categoryBusy.value = true
-  try { const category = await api.request(apiEndpoints.categories(deckId).create, { body: { title } }); categories.value = [...categories.value, category]; categoryTitle.value = '' }
-  catch { showToast('Не удалось создать категорию.') }
-  finally { categoryBusy.value = false }
-}
-function renameCategory(category: DeckCategory, title: string) {
-  categories.value = categories.value.map(item => item.id === category.id ? { ...item, title } : item)
-  categoryDirtyIds.value = new Set([...categoryDirtyIds.value, category.id])
-  clearTimeout(categoryTimers.get(category.id))
-  const timer = setTimeout(async () => {
-    if (!title.trim()) { showToast('Название категории не может быть пустым.'); return }
-    const request = (categoryRequests.get(category.id) ?? Promise.resolve()).catch(() => undefined).then(() => api.request(apiEndpoints.categories(deckId).rename(category.id), { body: { title: title.trim() } }))
-    categoryRequests.set(category.id, request)
-    try { await request; if (categoryTimers.get(category.id) === timer) { categoryTimers.delete(category.id); categoryDirtyIds.value = new Set([...categoryDirtyIds.value].filter(value => value !== category.id)) } }
-    catch { showToast('Не удалось сохранить название категории.') }
-    finally { if (categoryRequests.get(category.id) === request) categoryRequests.delete(category.id) }
-  }, 800)
-  categoryTimers.set(category.id, timer)
-}
-async function flushCategoryTitles() {
-  for (const [id, timer] of categoryTimers) {
-    clearTimeout(timer)
-    const category = categories.value.find(item => item.id === id)
-    if (!category || !category.title.trim()) { showToast('Введите название категории.'); return false }
-    try {
-      await categoryRequests.get(id)?.catch(() => undefined)
-      await api.request(apiEndpoints.categories(deckId).rename(id), { body: { title: category.title.trim() } })
-      if (categoryTimers.get(id) === timer) { categoryTimers.delete(id); categoryDirtyIds.value = new Set([...categoryDirtyIds.value].filter(value => value !== id)) }
-    } catch { showToast('Не удалось сохранить название категории.'); return false }
-  }
-  return categoryTimers.size === 0
-}
-async function moveCategory(category: DeckCategory, offset: number) {
-  if (categoryBusy.value || !(await flushCategoryTitles())) return
-  const items = [...categories.value]; const from = items.findIndex(item => item.id === category.id); const to = from + offset
-  if (from < 0 || to < 0 || to >= items.length) return
-  const [item] = items.splice(from, 1); if (!item) return; items.splice(to, 0, item)
-  categoryBusy.value = true
-  try { categories.value = await api.request(apiEndpoints.categories(deckId).reorder, { body: { ids: items.map(value => value.id) } }) }
-  catch { showToast('Не удалось изменить порядок категорий.') }
-  finally { categoryBusy.value = false }
-}
 async function deleteCategory(category: DeckCategory) {
   if (categoryBusy.value || !window.confirm(`Удалить категорию «${category.title}»? Сначала переместите из неё карточки.`) || !(await flushCategoryTitles())) return
   const handle = activeHandle()
   if (handle && !(await handle.flush())) { showToast('Не удалось сохранить карточку.'); return }
-  categoryBusy.value = true
-  try { await api.request(apiEndpoints.categories(deckId).delete(category.id)); categories.value = categories.value.filter(item => item.id !== category.id) }
-  catch (failure) { showToast((failure as { data?: { message?: string } }).data?.message || 'Не удалось удалить категорию.') }
-  finally { categoryBusy.value = false }
+  await removeCategory(category)
 }
 const settingsOpen = ref(false)
 const settingsTitle = ref('')
@@ -168,8 +126,7 @@ async function ensureJeopardyDefaults() {
   if (!deck.value || deck.value.type !== 'JEOPARDY' || !canEdit.value) return
   try {
     if (!categories.value.length) {
-      const created = await api.request(apiEndpoints.categories(deckId).create, { body: { title: defaultCategoryTitle } })
-      categories.value = [created]
+      await addCategory(defaultCategoryTitle)
     }
     const fallback = categories.value[0]
     if (!fallback) return
@@ -287,80 +244,9 @@ async function removeCard(cardId: string) {
   }
 }
 
-// --- Перетаскивание карточек (реордер по position) ---
-const draggingId = ref<string | null>(null)
-const dragOverId = ref<string | null>(null)
-const reordering = ref(false)
-
-function onCardDragStart(cardId: string, event: DragEvent) {
-  if (reordering.value || !canEdit.value || isReadOnlyById(cardId)) { event.preventDefault(); return }
-  draggingId.value = cardId
-  event.dataTransfer?.setData('text/plain', cardId)
-  if (event.dataTransfer) {
-    event.dataTransfer.effectAllowed = 'move'
-    // В браузере за курсором следует вся карточка, а не только ручка.
-    const cardElement = (event.currentTarget as HTMLElement).closest('li')
-    if (cardElement) event.dataTransfer.setDragImage(cardElement, 24, 24)
-  }
-}
-
-function onCardDragOver(cardId: string, event: DragEvent) {
-  if (!draggingId.value || draggingId.value === cardId) return
-  event.preventDefault()
-  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
-  dragOverId.value = cardId
-}
-
-async function onCardDrop(targetId: string, event: DragEvent) {
-  const fromId = draggingId.value
-  if (!fromId) return
-  event.preventDefault()
-  draggingId.value = null
-  dragOverId.value = null
-  if (fromId === targetId) return
-  const from = cards.value.findIndex(c => c.id === fromId)
-  const to = cards.value.findIndex(c => c.id === targetId)
-  if (from < 0 || to < 0) return
-  await reorderCard(from, to)
-}
-
-function onCardDragEnd() {
-  draggingId.value = null
-  dragOverId.value = null
-}
-
 function isReadOnlyById(cardId: string): boolean {
   const card = cards.value.find(c => c.id === cardId)
   return !card || isReadOnly(card)
-}
-
-// Перемещает карточку и персистит новый порядок (position = индекс).
-async function reorderCard(from: number, to: number) {
-  if (reordering.value) return
-  reordering.value = true
-  const handle = activeHandle()
-  if (handle && !(await handle.flush())) {
-    reordering.value = false
-    showToast('Не удалось сохранить текущую карточку.')
-    return
-  }
-  const next = [...cards.value]
-  const [moved] = next.splice(from, 1)
-  if (!moved) { reordering.value = false; return }
-  next.splice(to, 0, moved)
-  cards.value = next.map((card, index) => ({ ...card, position: index }))
-  // Сохраняем позиции всех карточек, включая старые записи без позиции.
-  try {
-    for (const [index, card] of next.entries()) {
-      await update(card.id, { ...card, position: index })
-    }
-    await list()
-  } catch {
-    showToast('Не удалось сохранить порядок карточек.')
-    try { await list() } catch { showToast('Не удалось обновить список карточек.') }
-  } finally {
-    reordering.value = false
-  }
 }
 
 async function openTraining() {
@@ -378,7 +264,7 @@ function retry() {
 }
 
 function warnUnsaved(event: BeforeUnloadEvent) {
-  if (titleStatus.value !== 'saved' || activeHandle()?.isDirty() || settingsBusy.value || settingsDirty.value && settingsOpen.value || categoryTimers.size > 0) {
+  if (titleStatus.value !== 'saved' || activeHandle()?.isDirty() || settingsBusy.value || settingsDirty.value && settingsOpen.value || hasPendingCategoryTitles.value) {
     event.preventDefault()
     event.returnValue = ''
   }
@@ -407,7 +293,7 @@ onMounted(async () => {
       list(),
     ])
     deck.value = result
-    if (result.type === 'JEOPARDY') categories.value = await api.request(apiEndpoints.categories(deckId).list)
+    if (result.type === 'JEOPARDY') await listCategories()
     canEdit.value = result.ownerId === user.id
     await ensureJeopardyDefaults()
     // Ленивая нормализация legacy-карточек (стрелки `->` в front при пустом back).
@@ -431,7 +317,6 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   clearTimeout(toastTimer)
   clearTimeout(settingsSaveTimer)
-  for (const timer of categoryTimers.values()) clearTimeout(timer)
   window.removeEventListener('beforeunload', warnUnsaved)
   window.removeEventListener('keydown', onKeydown)
 })
