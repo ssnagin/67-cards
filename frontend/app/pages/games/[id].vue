@@ -23,6 +23,9 @@ import { stageDeckWarning as formatStageDeckWarning, stageDisplayTitle as format
 import { createAuctionLot, createAuctionStage, createCaseSector, createCaseStage, createJeopardyCategory, createJeopardyStage, createMarketStage, createQuizStage, createRouletteStage, defaultDynamicBalance } from '~/utils/game-editor/stageFactories'
 import { moveItem, moveItemBy } from '~/utils/game-editor/stageOrder'
 import { LEGACY_EXTRA_FIELDS, LEGACY_INVALID_FORMAT, LEGACY_UNSUPPORTED_STAGE, legacyTransferBlock, legacyTransferPayload, validStages } from '~/utils/game-editor/legacyGame'
+import { normalizeStageForSave } from '~/utils/game-editor/stageNormalization'
+import { validateStageSettings } from '~/utils/game-editor/validation/index'
+import { validateDynamicBalance, validateGeneralNumbers } from '~/utils/game-editor/gameValidation'
 
 definePageMeta({ middleware: auth })
 useHead({ title: '67 Cards — Редактор игры' })
@@ -163,9 +166,12 @@ function showGameSettings() {
   gameSettingsOpen.value = !gameSettingsOpen.value
 }
 async function saveGameSettings(close = true) {
-  if (!serverGame.value || pending.value || !Number.isInteger(initialBalance.value) || initialBalance.value < 0 || initialBalance.value > 1000000 || !Number.isInteger(transitionDelay.value) || transitionDelay.value < 3 || transitionDelay.value > 120) { if (close) error.value = 'Проверьте баланс и задержку от 3 до 120 секунд.'; return }
+  if (!serverGame.value || pending.value) return
+  const numbers = validateGeneralNumbers(initialBalance.value, transitionDelay.value)
+  if (!numbers.valid) { if (close) error.value = numbers.issues[0]!.message; return }
   const d = dynamicBalance.value
-  if ([...d.leaderPenalties, ...d.trailingBonuses].some(value => !Number.isInteger(value) || value < 0 || value > 100) || (d.reductionEnabled && (d.leadThresholdPercent === null || !Number.isInteger(d.leadThresholdPercent) || d.leadThresholdPercent < 0 || d.leadThresholdPercent > 1000000000)) || !Number.isInteger(d.reductionFaces) || d.reductionFaces < 1 || d.reductionFaces > 6) { if (close) error.value = 'Проверьте проценты, порог отрыва и число граней.'; return }
+  const balance = validateDynamicBalance(d)
+  if (!balance.valid) { if (close) error.value = balance.issues[0]!.message; return }
   if (await save({ ...serverGame.value, dynamicBalance: JSON.parse(JSON.stringify(d)), initialBalance: initialBalance.value, transition: { enabled: transitionEnabled.value, delay: transitionDelay.value } }) && close) gameSettingsOpen.value = false
 }
 const stageDirty = computed(() => {
@@ -489,17 +495,10 @@ function chooseCategoryDeck(deckId: string) {
 }
 async function saveStageSettings(close = true): Promise<boolean> {
   if (!game.value || !stageForm.value) return false
-  const form = stageForm.value
-  // maxBet скрыт из формы (ставка ограничена балансом игрока), но схема хранит его для совместимости.
-  if (form.market) form.market.maxBet = Math.max(form.market.maxBet ?? 0, form.market.minBet ?? 0)
-  if (form.roulette) form.roulette.maxBet = Math.max(form.roulette.maxBet ?? 0, form.roulette.minBet ?? 0)
-  const numeric = form.quiz ? [form.quiz.seconds, form.quiz.points, form.quiz.speedBonus, form.quiz.wrongPenalty] : form.market ? [form.market.seconds, form.market.minBet, form.market.maxBet, form.market.noWinnersAmount, form.market.noBetsAmount] : []
+  const form = normalizeStageForSave(stageForm.value)
+  const issues = validateStageSettings(form)
   // Ошибки валидации показываем и при автосохранении, иначе форма навсегда остаётся «грязной».
-  if (form.roulette && (!Number.isInteger(form.roulette.seconds) || form.roulette.seconds < 1 || form.roulette.seconds > 3600 || !Number.isInteger(form.roulette.minBet) || !Number.isInteger(form.roulette.maxBet) || form.roulette.minBet < 1 || form.roulette.maxBet > 1000000 || form.roulette.maxBet < form.roulette.minBet || form.roulette.weights.length !== 37 || form.roulette.weights.some(value => !Number.isInteger(value) || value < 0 || value > 1000000) || !form.roulette.weights.some(value => value > 0) || form.roulette.multipliers.length !== 5 || form.roulette.multipliers.some(value => !Number.isFinite(value) || value < 0 || value > 1000 || Math.abs(value * 100 - Math.round(value * 100)) > 1e-7))) { error.value = 'Проверьте время, ставки, веса и коэффициенты рулетки.'; return false }
-  if (form.caseSettings && (!['AUTO', 'HOST'].includes(form.caseSettings.launchMode) || !form.caseSettings.sectors.length || form.caseSettings.sectors.length > 50 || form.caseSettings.sectors.some(sector => typeof sector.title !== 'string' || !sector.title.trim() || sector.title.length > 200 || !Number.isInteger(sector.weight) || sector.weight < 0 || sector.weight > 1000000 || (sector.kind === 'POINTS' ? !Number.isInteger(sector.amount) || sector.amount! < -1000000000 || sector.amount! > 1000000000 : sector.kind === 'PERCENT' ? !Number.isInteger(sector.minPercent) || !Number.isInteger(sector.maxPercent) || sector.minPercent! < -100 || sector.maxPercent! > 1000 || sector.minPercent! > sector.maxPercent! : true)) || !form.caseSettings.sectors.some(sector => sector.weight > 0))) { error.value = 'Проверьте режим запуска, названия, веса и эффекты секторов кейса.'; return false }
-  if (form.auction && (!Number.isInteger(form.auction.seconds) || form.auction.seconds < 1 || form.auction.seconds > 3600 || !Number.isInteger(form.auction.minimumStep) || form.auction.minimumStep < 1 || form.auction.minimumStep > 1000000 || !Number.isInteger(form.auction.extensionSeconds) || form.auction.extensionSeconds < 0 || form.auction.extensionSeconds > 3600 || form.auction.lots.some(lot => !Number.isInteger(lot.startPrice) || lot.startPrice < 0 || lot.startPrice > 1000000000))) { error.value = 'Проверьте время торгов, шаг, продление и начальные цены лотов.'; return false }
-  if (form.jeopardy && (!Number.isInteger(form.jeopardy.seconds) || form.jeopardy.seconds < 1 || form.jeopardy.seconds > 3600 || (form.jeopardy.wrongPenalty !== null && (!Number.isInteger(form.jeopardy.wrongPenalty) || form.jeopardy.wrongPenalty < 0 || form.jeopardy.wrongPenalty > 1000000)) || !Number.isInteger(form.jeopardy.manualBonusPercent ?? 100) || (form.jeopardy.manualBonusPercent ?? 100) < 100 || (form.jeopardy.manualBonusPercent ?? 100) > 1000)) { error.value = 'Проверьте время, штраф и коэффициент ответа.'; return false }
-  if (numeric.some(value => !Number.isInteger(value) || value < 0 || value > 1000000) || (form.quiz && (form.quiz.seconds < 1 || form.quiz.seconds > 3600)) || (form.market && (form.market.seconds < 1 || form.market.seconds > 3600 || form.market.minBet > form.market.maxBet))) { error.value = 'Проверьте время и диапазон ставок или баллов.'; return false }
+  if (issues.length) { error.value = issues[0]!.message; return false }
   if (await save({ ...game.value, stages: game.value.stages.map(stage => stage.id === form.id ? form : stage) })) {
     const saved = serverGame.value?.stages.find(stage => stage.id === form.id)
     if (close) { stageForm.value = undefined; editingStage.value = undefined }
