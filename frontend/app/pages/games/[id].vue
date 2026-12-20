@@ -701,8 +701,10 @@ const saveStatus = computed(() => {
               <button type="button" class="icon-btn" :disabled="pending" :aria-expanded="gameSettingsOpen" aria-label="Общие настройки" title="Общие настройки" @click="showGameSettings">
                 <AppIcon name="settings" :size="16" />
               </button>
-              <button type="button" class="btn-primary !px-3" :disabled="pending" aria-label="Играть" title="Играть" @click="openLobby">
-                <AppIcon name="play" :size="16" />
+              <button type="button" class="btn-primary start-game-btn group !h-12 !w-12 !px-0" :disabled="pending" aria-label="Начать игру" title="Начать игру" @click="openLobby">
+                <span class="start-game-btn__icon grid h-8 w-8 place-items-center rounded-full bg-white/20" aria-hidden="true">
+                  <AppIcon name="play" :size="18" />
+                </span>
               </button>
             </div>
           </div>
@@ -1162,5 +1164,49 @@ const saveStatus = computed(() => {
 
 .settings-input :deep(select) {
   @apply !min-h-11 !w-full !rounded-control !border-2 !border-divider !bg-surface !pl-3.5 !pr-10 !py-2 !text-[15px] !leading-5 !text-content !shadow-none !ring-0 transition-colors hover:!border-navy-300 focus:!border-teal-500 focus:!ring-2 focus:!ring-teal-500/35 focus:!outline-none disabled:!cursor-not-allowed disabled:!opacity-60;
+}
+
+/* Главное действие редактора: тёплое кольцо и лёгкий импульс иконки привлекают внимание,
+   не перекрывая соседние кнопки. Анимация отключается при reduced motion. */
+.start-game-btn {
+  isolation: isolate;
+  overflow: visible;
+}
+
+.start-game-btn::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -3px;
+  border: 2px solid var(--color-primary);
+  border-radius: calc(var(--radius-control) + 3px);
+  opacity: 0;
+  pointer-events: none;
+  animation: start-game-ring 3.2s ease-out infinite;
+}
+
+.start-game-btn__icon {
+  transition: transform 180ms ease;
+}
+
+.start-game-btn:hover .start-game-btn__icon {
+  transform: translateX(2px) scale(1.06);
+}
+
+.start-game-btn:active .start-game-btn__icon {
+  transform: scale(0.95);
+}
+
+@keyframes start-game-ring {
+  0% { opacity: 0.45; transform: scale(0.94); }
+  65%, 100% { opacity: 0; transform: scale(1.18); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .start-game-btn::before { animation: none; }
+
+  .start-game-btn__icon { transition: none; }
+
+  .start-game-btn:hover .start-game-btn__icon { transform: none; }
 }
 </style>
