@@ -7,6 +7,7 @@ import MediaUpload from '~/components/content/MediaUpload.vue'
 import MarketVideoUpload from '~/components/content/MarketVideoUpload.vue'
 import AppHeader from '~/components/workspace/AppHeader.vue'
 import GameGeneralSettings from '~/components/workspace/GameGeneralSettings.vue'
+import QuizSettings from '~/components/workspace/game-editor/stages/QuizSettings.vue'
 import ConfirmInline from '~/components/ui/ConfirmInline.vue'
 import EmptyState from '~/components/ui/EmptyState.vue'
 import InlineAlert from '~/components/ui/InlineAlert.vue'
@@ -795,16 +796,7 @@ const saveStatus = computed(() => {
 
                 <form class="space-y-5" @submit.prevent="saveStageSettings()">
                   <!-- Викторина -->
-                  <fieldset v-if="stageForm.quiz" class="min-w-0 rounded-control bg-canvas p-4">
-                    <legend class="sr-only">Правила викторины</legend>
-                    <div class="grid gap-4 sm:grid-cols-2">
-                      <label class="block text-sm font-semibold">Время ответа, сек.<NumberInput v-model.number="stageForm.quiz.seconds" class="settings-input" min="1" max="3600" required /></label>
-                      <label class="block text-sm font-semibold">Баллы за верный ответ<NumberInput v-model.number="stageForm.quiz.points" class="settings-input" min="0" max="1000000" required /></label>
-                      <label class="block text-sm font-semibold">Максимальный бонус за скорость<NumberInput v-model.number="stageForm.quiz.speedBonus" class="settings-input" min="0" max="1000000" required /></label>
-                      <label class="block text-sm font-semibold">Штраф за неверный ответ<NumberInput v-model.number="stageForm.quiz.wrongPenalty" class="settings-input" min="0" max="1000000" required /></label>
-                    </div>
-                    <p class="mt-3 text-sm text-muted">Бонус за скорость линейно уменьшается от максимума до нуля за отведённое время. Время и начисления считает сервер.</p>
-                  </fieldset>
+                  <QuizSettings v-if="stageForm.quiz" v-model="stageForm.quiz" />
 
                   <!-- Своя игра -->
                   <fieldset v-if="stageForm.jeopardy" class="min-w-0 space-y-4 rounded-control bg-canvas p-4">
@@ -1102,24 +1094,6 @@ const saveStatus = computed(() => {
 </template>
 
 <style scoped>
-.settings-input {
-  @apply mt-1 w-full;
-}
-
-/* Поля Nuxt UI внутри обёртки: одна ретро-рамка, без вложенного белого input и лишних колец. */
-.settings-input:not(.number-input) :deep(input),
-.settings-input:not(.number-input) :deep(textarea) {
-  @apply !min-h-11 !w-full !rounded-control !border-2 !border-divider !bg-surface !px-3.5 !py-2 !text-[15px] !leading-5 !text-content !shadow-none !ring-0 placeholder:!text-muted transition-colors hover:!border-navy-300 focus:!border-teal-500 focus:!ring-2 focus:!ring-teal-500/35 focus:!outline-none disabled:!cursor-not-allowed disabled:!opacity-60;
-}
-
-.settings-input.number-input {
-  @apply mt-1;
-}
-
-.settings-input :deep(select) {
-  @apply !min-h-11 !w-full !rounded-control !border-2 !border-divider !bg-surface !pl-3.5 !pr-10 !py-2 !text-[15px] !leading-5 !text-content !shadow-none !ring-0 transition-colors hover:!border-navy-300 focus:!border-teal-500 focus:!ring-2 focus:!ring-teal-500/35 focus:!outline-none disabled:!cursor-not-allowed disabled:!opacity-60;
-}
-
 /* Анимации кнопки "Играть" */
 .play-cta {
   position: relative;
