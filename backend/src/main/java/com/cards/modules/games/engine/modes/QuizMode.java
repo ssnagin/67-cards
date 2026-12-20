@@ -77,7 +77,7 @@ public final class QuizMode {
             amounts.put(answer.player(), EconomyRules.quiz(answer.correct(), values[0], values[1], values[2], elapsed, duration));
         }
         var rewards = new DynamicBalance(db).rewards(session, round.id(), amounts);
-        for (Answer answer : answers) repository.score(session, answer.player(), round.id(), "QUIZ", rewards.get(answer.player()));
+        repository.quizScores(session, round.id(), rewards);
         new DynamicBalance(db).draw(session, round.id());
         db.update("UPDATE game_rounds SET phase='RESULT', result_at=clock_timestamp() WHERE id=?", round.id());
     }
