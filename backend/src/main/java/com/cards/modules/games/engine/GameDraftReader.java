@@ -121,12 +121,30 @@ final class GameDraftReader {
             var settings = new GameModels.AuctionSettings(config.seconds(), config.step(), config.extension(), config.close(), config.stepType(), config.dispute(), config.noBid(), auctionLots.getOrDefault(key, List.of()));
             draft.stages().set(i, new GameModels.Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), null, null, null, settings));
         }
+        var rouletteWeights = new java.util.HashMap<DraftStageKey, List<Integer>>();
+        var rouletteMultipliers = new java.util.HashMap<DraftStageKey, List<java.math.BigDecimal>>();
+        record RouletteConfig(int seconds, long minBet, long maxBet) {}
+        var rouletteSettings = new java.util.HashMap<DraftStageKey, RouletteConfig>();
+        forEventBatches(drafts, "ROULETTE", events -> {
+            var placeholders = String.join(",", java.util.Collections.nCopies(events.size(), "?"));
+            db.query("SELECT event_id,stage_id,weight FROM event_draft_roulette_sectors WHERE event_id IN (" + placeholders + ") ORDER BY event_id,stage_id,number",
+                rs -> { var key = new DraftStageKey(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class));
+                    rouletteWeights.computeIfAbsent(key, ignored -> new ArrayList<>()).add(rs.getInt(3)); }, events.toArray());
+            db.query("SELECT event_id,stage_id,multiplier FROM event_draft_roulette_multipliers WHERE event_id IN (" + placeholders + ") ORDER BY event_id,stage_id,array_position(ARRAY['NUMBER','RED','BLACK','EVEN','ODD'],kind)",
+                rs -> { var key = new DraftStageKey(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class));
+                    rouletteMultipliers.computeIfAbsent(key, ignored -> new ArrayList<>()).add(rs.getBigDecimal(3)); }, events.toArray());
+            db.query("SELECT event_id,stage_id,seconds,min_bet,max_bet FROM event_draft_roulette_settings WHERE event_id IN (" + placeholders + ")",
+                rs -> { var key = new DraftStageKey(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class));
+                    rouletteSettings.put(key, new RouletteConfig(rs.getInt(3), rs.getLong(4), rs.getLong(5))); }, events.toArray());
+        });
         for (GameModels.Draft draft : drafts) for (int i = 0; i < draft.stages().size(); i++) {
             GameModels.Stage stage = draft.stages().get(i);
             if (!stage.type().equals("ROULETTE")) continue;
-            var weights = db.queryForList("SELECT weight FROM event_draft_roulette_sectors WHERE event_id=? AND stage_id=? ORDER BY number", Integer.class, draft.id(), stage.id());
-            var multipliers = db.queryForList("SELECT multiplier FROM event_draft_roulette_multipliers WHERE event_id=? AND stage_id=? ORDER BY array_position(ARRAY['NUMBER','RED','BLACK','EVEN','ODD'],kind)", java.math.BigDecimal.class, draft.id(), stage.id());
-            var config = db.queryForObject("SELECT seconds,min_bet,max_bet FROM event_draft_roulette_settings WHERE event_id=? AND stage_id=?", (rs, row) -> new GameModels.RouletteSettings(rs.getInt(1), rs.getLong(2), rs.getLong(3), weights, multipliers), draft.id(), stage.id());
+            var key = new DraftStageKey(draft.id(), stage.id());
+            var settings = rouletteSettings.get(key);
+            if (settings == null) throw new org.springframework.dao.EmptyResultDataAccessException(1);
+            var config = new GameModels.RouletteSettings(settings.seconds(), settings.minBet(), settings.maxBet(),
+                rouletteWeights.getOrDefault(key, List.of()), rouletteMultipliers.getOrDefault(key, List.of()));
             draft.stages().set(i, new GameModels.Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), null, null, null, null, config));
         }
         var caseSectors = new java.util.HashMap<DraftStageKey, List<GameModels.CaseSector>>();
