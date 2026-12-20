@@ -599,6 +599,10 @@ function stageDisplayTitle(stage: GameStage) {
   if (stage.type === 'MARKET') return stage.market?.question?.trim() || stage.title || 'Рынок прогнозов'
   return collectionsById.value.get(stage.deckId ?? '')?.title ?? stage.title
 }
+function stageTypeCaption(stage: GameStage) {
+  const label = stageMeta(stage.type).label
+  return stageDisplayTitle(stage).trim().toLowerCase() === label.toLowerCase() ? '' : label
+}
 function stageSubtitle(stage: GameStage) {
   if (stage.type === 'QUIZ' || stage.type === 'JEOPARDY') {
     if (!stage.deckId) return 'Коллекция не выбрана'
@@ -818,8 +822,8 @@ const saveStatus = computed(() => {
                 </span>
                 <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-navy-600 font-display text-sm text-peach-100" aria-hidden="true">{{ index + 1 }}</span>
                 <div class="min-w-0 flex-1">
-                  <StatusBadge :tone="stageMeta(stage.type).tone">{{ stageMeta(stage.type).label }}</StatusBadge>
-                  <p class="mt-1.5 break-words font-bold leading-6 text-content">{{ stageDisplayTitle(stage) }}</p>
+                  <p v-if="stageTypeCaption(stage)" class="text-sm text-muted">{{ stageTypeCaption(stage) }}</p>
+                  <p class="break-words font-bold leading-6 text-content">{{ stageDisplayTitle(stage) }}</p>
                   <p class="text-sm text-muted">{{ stageSubtitle(stage) }}</p>
                   <p v-if="stageDeckWarning(stage)" class="mt-1 text-sm font-semibold text-danger" role="alert"><span aria-hidden="true">! </span>{{ stageDeckWarning(stage) }}</p>
                 </div>
