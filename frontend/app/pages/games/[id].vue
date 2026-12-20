@@ -633,8 +633,8 @@ const saveStatus = computed(() => {
     <AppHeader />
 
     <main class="mx-auto w-full max-w-5xl px-4 pb-20 pt-6 sm:px-8">
-      <NuxtLink to="/games" class="btn-ghost -ml-2">
-        <AppIcon name="arrow-left" :size="16" /> Мои игры
+      <NuxtLink to="/games" class="icon-btn" aria-label="Вернуться к моим играм" title="Мои игры">
+        <AppIcon name="arrow-left" :size="16" />
       </NuxtLink>
 
       <div v-if="error || listError" class="mt-4">
@@ -697,11 +697,11 @@ const saveStatus = computed(() => {
               </div>
             </div>
             <div v-if="!localMode" class="flex flex-wrap items-center gap-2">
-              <button type="button" class="btn-secondary" :disabled="pending" :aria-expanded="gameSettingsOpen" @click="showGameSettings">
-                <AppIcon name="settings" :size="16" /> Общие настройки
+              <button type="button" class="icon-btn" :disabled="pending" :aria-expanded="gameSettingsOpen" aria-label="Общие настройки" title="Общие настройки" @click="showGameSettings">
+                <AppIcon name="settings" :size="16" />
               </button>
-              <button type="button" class="btn-primary" :disabled="pending" @click="openLobby">
-                <AppIcon name="play" :size="16" /> Играть
+              <button type="button" class="btn-primary !px-3" :disabled="pending" aria-label="Играть" title="Играть" @click="openLobby">
+                <AppIcon name="play" :size="16" />
               </button>
             </div>
           </div>
@@ -1059,7 +1059,7 @@ const saveStatus = computed(() => {
                         <p class="text-sm text-muted sm:col-span-2">Игроку случайно выпадает процент из диапазона; итог — этот процент от его текущего баланса. Отрицательные значения списывают баллы.</p>
                       </div>
                     </div>
-                    <button type="button" class="btn-secondary" @click="addCaseSector"><AppIcon name="plus" :size="15" /> Добавить сектор</button>
+                    <button type="button" class="icon-btn" aria-label="Добавить сектор" title="Добавить сектор" @click="addCaseSector"><AppIcon name="plus" :size="15" /></button>
                   </fieldset>
 
                   <!-- Аукцион -->
@@ -1101,7 +1101,7 @@ const saveStatus = computed(() => {
                         <MediaUpload class="sm:col-span-2" :path="`/api/events/${route.params.id}/images`" :image-id="lot.imageId" @update:image-id="lot.imageId = $event" />
                       </div>
                     </div>
-                    <button type="button" class="btn-secondary" @click="addAuctionLot"><AppIcon name="plus" :size="15" /> Добавить лот</button>
+                    <button type="button" class="icon-btn" aria-label="Добавить лот" title="Добавить лот" @click="addAuctionLot"><AppIcon name="plus" :size="15" /></button>
                   </fieldset>
 
                   <div class="flex flex-wrap items-center gap-3">
@@ -1112,8 +1112,8 @@ const saveStatus = computed(() => {
                 </form>
 
                 <div class="flex flex-wrap items-center justify-between gap-2 border-t-2 border-dashed border-divider pt-4">
-                  <button type="button" class="btn-ghost !text-danger" :disabled="pending" @click="requestRemoveStage(stage)">
-                    <AppIcon name="trash" :size="15" /> Удалить этап
+                  <button type="button" class="icon-btn !text-danger" :disabled="pending" aria-label="Удалить этап" title="Удалить этап" @click="requestRemoveStage(stage)">
+                    <AppIcon name="trash" :size="15" />
                   </button>
                   <button type="button" class="icon-btn" aria-label="Свернуть настройки" title="Свернуть настройки" @click="closeStageSettings">
                     <AppIcon name="chevron-up" :size="16" />
