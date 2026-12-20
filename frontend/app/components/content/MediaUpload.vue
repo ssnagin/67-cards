@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import MediaImage from '~/components/content/MediaImage.vue'
 import { useAuthSession } from '~/composables/auth/useAuthSession'
+import AppIcon from '~/components/base/AppIcon.vue'
 const props = defineProps<{ path: string; imageId?: string | null }>()
 const emit = defineEmits<{ 'update:imageId': [id: string | null] }>()
 const config = useRuntimeConfig()
 const session = useAuthSession()
 const busy = ref(false)
 const error = ref('')
+const uploadLabel = computed(() => props.imageId ? 'Заменить изображение' : 'Добавить изображение')
 async function upload(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
@@ -37,12 +39,16 @@ async function upload(event: Event) {
 <template>
   <div class="my-3">
     <MediaImage v-if="imageId" :path="`${path}/${imageId}`" />
-    <label class="inline-flex min-h-11 cursor-pointer items-center text-link underline focus-within:outline focus-within:outline-2 focus-within:outline-focus">
-      {{ busy ? 'Загрузка…' : imageId ? 'Заменить изображение' : 'Добавить изображение' }}
-      <input type="file" accept="image/jpeg,image/png" class="sr-only" :disabled="busy" @change="upload">
-    </label>
-    <button v-if="imageId" type="button" class="ml-4 min-h-11 text-muted" :disabled="busy" @click="emit('update:imageId', null)">Удалить изображение</button>
-    <p class="text-sm text-muted">JPEG или PNG, до 10 МБ</p>
+    <div class="mt-2 flex flex-wrap items-center gap-2">
+      <label class="icon-btn cursor-pointer border-dashed bg-surface text-brand-primary focus-within:outline focus-within:outline-2 focus-within:outline-focus" :title="`${uploadLabel} (JPEG или PNG, до 10 МБ)`">
+        <AppIcon name="image" :size="18" />
+        <input type="file" accept="image/jpeg,image/png" class="sr-only" :aria-label="uploadLabel" :disabled="busy" @change="upload">
+      </label>
+      <button v-if="imageId" type="button" class="icon-btn text-danger" aria-label="Удалить изображение" title="Удалить изображение" :disabled="busy" @click="emit('update:imageId', null)">
+        <AppIcon name="trash" :size="18" />
+      </button>
+      <span v-if="busy" class="text-sm text-muted" role="status">Загрузка…</span>
+    </div>
     <p v-if="error" class="text-danger" role="alert">{{ error }}</p>
   </div>
 </template>
