@@ -832,12 +832,13 @@ const saveStatus = computed(() => {
                   </button>
                   <button
                     type="button"
-                    class="btn-secondary !px-3"
+                    class="icon-btn"
                     :aria-label="`Настройки этапа «${stage.title}»`"
                     :aria-expanded="editingStage === stage.id"
+                    title="Настройки этапа"
                     @click="editStage(stage)"
                   >
-                    <AppIcon name="settings" :size="15" /> <span class="hidden sm:inline">Настроить</span>
+                    <AppIcon name="settings" :size="16" />
                   </button>
                   <button type="button" class="icon-btn hover:!border-danger/40 hover:!text-danger" :disabled="pending" :aria-label="`Удалить этап «${stage.title}»`" title="Удалить этап" @click="requestRemoveStage(stage)">
                     <AppIcon name="trash" :size="16" />
