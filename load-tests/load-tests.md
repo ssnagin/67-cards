@@ -82,13 +82,14 @@ docker compose up -d influxdb grafana
 
 ```bash
 USERS=1 PROFILE=game DURATION=2m docker compose --profile test run --rm --user "$(id -u):$(id -g)" k6 run --out influxdb=http://127.0.0.1:18086/k6 /work/test.js
+USERS=10 PROFILE=game DURATION=5m docker compose --profile test run --rm --user "$(id -u):$(id -g)" k6 run --out influxdb=http://127.0.0.1:18086/k6 /work/test.js
 USERS=30 PROFILE=game DURATION=5m docker compose --profile test run --rm --user "$(id -u):$(id -g)" k6 run --out influxdb=http://127.0.0.1:18086/k6 /work/test.js
 USERS=100 PROFILE=game DURATION=5m docker compose --profile test run --rm --user "$(id -u):$(id -g)" k6 run --out influxdb=http://127.0.0.1:18086/k6 /work/test.js
 ```
 
 Аналогично подставьте `PROFILE=edit` для чтения и редактирования карточек или
 `PROFILE=mixed` для одновременной игры и редактирования. Допустимые значения
-`USERS`: 1, 30, 100. В смешанном профиле число людей общее, а не для каждой роли.
+`USERS`: 1, 10, 30, 100. В смешанном профиле число людей общее, а не для каждой роли.
 Пауза 1,2 секунды между входами нужна для лимита 60 попыток с одного адреса в
 минуту: подготовка 100 игроков занимает около двух минут и не входит в DURATION.
 Не запускайте прогоны одновременно с одного IP и дождитесь обновления окна
