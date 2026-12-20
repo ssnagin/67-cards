@@ -17,6 +17,48 @@ import static org.mockito.Mockito.*;
 
 class CaseScoreBatchPostgresTest extends LobbyPostgresFixture {
     @Test
+    void percentSectorReadsEachPlayersBalance() {
+        var sector = new GameModels.CaseSector(UUID.randomUUID(), "Процент", 1, "PERCENT", null, 10, 10);
+        var stage = new GameModels.Stage(UUID.randomUUID(), "CASE", "Кейс", null, null, null, null, null, null, new GameModels.CaseSettings("HOST", List.of(sector)));
+        UUID event = UUID.randomUUID();
+        games.save(event, owner, new GameModels.SaveRequest("Игра", 0L, List.of(stage), 1_000));
+        var room = lobbies.open(event, owner);
+        var players = new java.util.ArrayList<LobbyModels.JoinResult>();
+        for (int i = 0; i < 10; i++)
+            players.add(lobbies.join(new LobbyModels.JoinRequest(room.code(), "Игрок " + i, null), UUID.randomUUID(), joinSecret()));
+        var round = play.start(room.id(), owner);
+        play.adjust(room.id(), owner, UUID.randomUUID(), players.getFirst().playerId(), 100, "Проверка процента");
+        JdbcTemplate counted = spy(db);
+        var em = SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory.getObject());
+        var tx = new TransactionInterceptor();
+        tx.setTransactionManager(transactionManager);
+        tx.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
+        var service = transactional(new PlayService(counted, new JsonMapper(), transactionManager, em), PlayService.class, tx);
+        clearInvocations(counted);
+        service.spinCase(room.id(), owner, round.roundId());
+        long balanceQueries = mockingDetails(counted).getInvocations().stream()
+            .filter(call -> call.getMethod().getName().equals("queryForObject")
+                && java.util.Arrays.equals(call.getMethod().getParameterTypes(), new Class<?>[] {String.class, Class.class, Object[].class}))
+            .filter(call -> call.getArgument(0) instanceof String sql && sql.startsWith("SELECT coalesce(sum(amount),0) FROM game_score_entries"))
+            .count();
+        System.out.printf("Balance query calls: %d%n", balanceQueries);
+        // Remaining per-player reads come from the host's result view.
+        assertThat(balanceQueries).isEqualTo(10);
+        long groupedBalances = mockingDetails(counted).getInvocations().stream()
+            .filter(call -> call.getMethod().getName().equals("query"))
+            .filter(call -> {
+                var types = call.getMethod().getParameterTypes();
+                return types.length == 3 && types[0] == String.class
+                    && types[1] == org.springframework.jdbc.core.RowCallbackHandler.class;
+            })
+            .filter(call -> call.getArgument(0) instanceof String sql && sql.contains("SELECT p.id, coalesce(sum(e.amount),0)"))
+            .count();
+        assertThat(groupedBalances).isEqualTo(1);
+        assertThat(db.queryForList("SELECT amount FROM game_score_entries WHERE round_id=? AND kind='CASE' ORDER BY amount", Long.class, round.roundId()))
+            .containsExactly(100L, 100L, 100L, 100L, 100L, 100L, 100L, 100L, 100L, 110L);
+    }
+
+    @Test
     void existingResultDoesNotCreateAnotherScore() {
         var sector = new GameModels.CaseSector(UUID.randomUUID(), "Приз", 1, "POINTS", 500L, null, null);
         var stage = new GameModels.Stage(UUID.randomUUID(), "CASE", "Кейс", null, null, null, null, null, null, new GameModels.CaseSettings("HOST", List.of(sector)));

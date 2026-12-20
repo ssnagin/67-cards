@@ -84,6 +84,16 @@ public final class PlayRepository {
     }
     public List<UUID> playerIds(UUID session) { return db.query("SELECT id FROM session_players WHERE session_id=? AND kicked_at IS NULL ORDER BY seat", (rs, row) -> rs.getObject(1, UUID.class), session); }
     public List<UUID> activePlayerIds(UUID session) { return db.query("SELECT id FROM session_players WHERE session_id=? AND kicked_at IS NULL AND left_at IS NULL ORDER BY seat", (rs, row) -> rs.getObject(1, UUID.class), session); }
+    /** A locked case round can reuse this snapshot for all percentage rolls. */
+    public java.util.Map<UUID, Long> activeBalances(UUID session) {
+        var balances = new java.util.HashMap<UUID, Long>();
+        db.query("""
+            SELECT p.id, coalesce(sum(e.amount),0) FROM session_players p
+            LEFT JOIN game_score_entries e ON e.session_id=p.session_id AND e.player_id=p.id
+            WHERE p.session_id=? AND p.kicked_at IS NULL AND p.left_at IS NULL GROUP BY p.id
+            """, rs -> { balances.put(rs.getObject(1, UUID.class), rs.getLong(2)); }, session);
+        return balances;
+    }
     public long balance(UUID session, UUID player) { return db.queryForObject("SELECT coalesce(sum(amount),0) FROM game_score_entries WHERE session_id=? AND player_id=?", Long.class, session, player); }
     public void score(UUID session, UUID player, UUID round, String kind, long amount) { db.update("INSERT INTO game_score_entries (session_id, player_id, round_id, kind, amount) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING", session, player, round, kind, amount); }
     /** Quiz settlement already owns the session lock; preserve idempotency in one insert. */

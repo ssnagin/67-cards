@@ -52,13 +52,15 @@ public final class CaseMode {
         record Roll(UUID player, UUID sector, Integer percent, long base) {}
         var rolls = new java.util.ArrayList<Roll>();
         var amounts = new java.util.LinkedHashMap<UUID, Long>();
+        java.util.Map<UUID, Long> balances = null;
         for (UUID player : repository.activePlayerIds(session)) {
             Sector sector = sectors.get(CaseRules.pick(CASE_RANDOM.nextLong(total), weights));
             Integer percent = null;
             long base;
             if ("PERCENT".equals(sector.kind())) {
                 percent = CaseRules.percent(sector.minPercent(), sector.maxPercent(), CASE_RANDOM.nextInt(sector.maxPercent() - sector.minPercent() + 1));
-                base = CaseRules.percentDelta(repository.balance(session, player), percent);
+                if (balances == null) balances = repository.activeBalances(session);
+                base = CaseRules.percentDelta(balances.getOrDefault(player, 0L), percent);
             } else {
                 base = sector.amount();
             }
