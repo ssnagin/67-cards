@@ -237,8 +237,8 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
                   <div class="w-36 shrink-0 rounded-control border-2 border-divider bg-white p-1"><InviteQr :url="inviteUrl" /></div>
                   <div class="min-w-0 flex-1">
                     <a :href="inviteUrl" class="link block break-all text-sm leading-5">{{ inviteUrl }}</a>
-                    <button type="button" class="btn-secondary mt-3 min-h-11" :disabled="!inviteUrl" @click="copyInvite">
-                      <AppIcon name="link" :size="15" /> Скопировать ссылку
+                    <button type="button" class="btn-secondary !px-3" :disabled="!inviteUrl" aria-label="Скопировать ссылку" title="Скопировать ссылку" @click="copyInvite">
+                      <AppIcon name="link" :size="15" />
                     </button>
                     <p v-if="copyStatus" class="mt-2 text-sm text-muted" role="status">{{ copyStatus }}</p>
                   </div>

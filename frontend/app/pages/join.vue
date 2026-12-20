@@ -246,8 +246,8 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
             <p class="eyebrow">67 Cards · игра</p>
             <h1 class="heading-display mt-1 text-3xl sm:text-4xl">Лобби игрока</h1>
           </div>
-          <button type="button" class="btn-ghost" :disabled="pending" @click="returnToJoin">
-            <AppIcon name="arrow-left" :size="15" /> {{ pending ? 'Выходим…' : expired ? 'Вернуться ко входу' : 'Выйти из лобби' }}
+          <button type="button" class="icon-btn" :disabled="pending" :aria-label="pending ? 'Выходим…' : expired ? 'Вернуться ко входу' : 'Выйти из лобби'" :title="pending ? 'Выходим…' : expired ? 'Вернуться ко входу' : 'Выйти из лобби'" @click="returnToJoin">
+            <AppIcon name="arrow-left" :size="15" />
           </button>
         </div>
 
@@ -322,8 +322,8 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
 
           <div class="flex flex-col gap-2">
             <button v-if="!identityReady" type="button" class="link self-start text-sm" @click="initializeIdentity">Повторить проверку профиля</button>
-            <button type="submit" :disabled="pending || !identityReady" class="btn-primary w-full !min-h-12 !text-base">
-              <AppIcon name="play" :size="16" /> {{ pending ? 'Подключаем…' : attempt ? 'Повторить вход' : 'Войти в игру' }}
+            <button type="submit" :disabled="pending || !identityReady" class="btn-primary w-full !min-h-12 !text-base" :aria-label="pending ? 'Подключаем…' : attempt ? 'Повторить вход' : 'Войти в игру'" :title="pending ? 'Подключаем…' : attempt ? 'Повторить вход' : 'Войти в игру'">
+              <AppIcon name="play" :size="16" />
             </button>
             <button v-if="attempt" type="button" :disabled="pending" class="btn-ghost" @click="resetAttempt">Изменить данные</button>
           </div>
