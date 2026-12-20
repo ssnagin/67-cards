@@ -10,6 +10,8 @@ type Auction = NonNullable<GameStage['auction']>
 
 defineProps<{ eventId: string }>()
 const auction = defineModel<Auction>({ required: true })
+// Nuxt UI применяет оформление к самому select через select-class.
+const selectClass = '!min-h-11 !rounded-control !border-2 !border-divider !bg-surface !pl-3.5 !pr-10 !py-2.5 !text-[15px] !leading-5 !text-content !shadow-none !ring-0 hover:!border-navy-300 focus:!border-teal-500 focus:!ring-2 focus:!ring-teal-500/35 disabled:!cursor-not-allowed disabled:!opacity-60'
 
 function addLot() {
   auction.value.lots.push(createAuctionLot())
@@ -25,10 +27,10 @@ function moveLot(index: number, direction: number) {
     <legend class="sr-only">Аукцион</legend>
     <div class="grid gap-4 sm:grid-cols-2">
       <label class="block text-sm font-semibold">Завершение торгов
-        <USelect v-model="auction.closeMode" class="mt-1.5" :options="[{ label: 'По таймеру', value: 'TIMED' }, { label: 'Решением ведущего (без таймера)', value: 'HOST' }]" />
+        <USelect v-model="auction.closeMode" class="mt-1.5" :select-class="selectClass" :options="[{ label: 'По таймеру', value: 'TIMED' }, { label: 'Решением ведущего (без таймера)', value: 'HOST' }]" />
       </label>
       <label class="block text-sm font-semibold">Повышение шага
-        <USelect v-model="auction.stepType" class="mt-1.5" :options="[{ label: 'Линейное', value: 'LINEAR' }, { label: 'Экспоненциальное (шаг удваивается)', value: 'EXPONENTIAL' }]" />
+        <USelect v-model="auction.stepType" class="mt-1.5" :select-class="selectClass" :options="[{ label: 'Линейное', value: 'LINEAR' }, { label: 'Экспоненциальное (шаг удваивается)', value: 'EXPONENTIAL' }]" />
       </label>
       <label class="block text-sm font-semibold">Минимальный шаг<NumberInput v-model.number="auction.minimumStep" min="1" max="1000000" required class="settings-input" /></label>
       <template v-if="auction.closeMode === 'TIMED'">
