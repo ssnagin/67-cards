@@ -198,7 +198,7 @@ public class GameService {
             } else if (stage.type().equals("ROULETTE")) {
                 var r = stage.roulette();
                 db.update("INSERT INTO event_draft_roulette_settings VALUES (?,?,?,?,?)", id, stage.id(), r.seconds(), r.minBet(), r.maxBet());
-                for (int i = 0; i < 37; i++) db.update("INSERT INTO event_draft_roulette_sectors VALUES (?,?,?,?)", id, stage.id(), i, r.weights().get(i));
+                RouletteSectorWriter.draft(db, id, stage.id(), r.weights());
                 var kinds = List.of("NUMBER", "RED", "BLACK", "EVEN", "ODD");
                 for (int i = 0; i < kinds.size(); i++) db.update("INSERT INTO event_draft_roulette_multipliers VALUES (?,?,?,?)", id, stage.id(), kinds.get(i), r.multipliers().get(i));
             } else if (stage.type().equals("AUCTION")) {

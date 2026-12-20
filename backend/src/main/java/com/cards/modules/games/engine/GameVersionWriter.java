@@ -110,16 +110,7 @@ final class GameVersionWriter {
         UUID stageId = UUID.randomUUID();
         db.update("INSERT INTO event_version_stages(id,version_id,position,title,type,seconds,points) VALUES (?,?,?,?, 'ROULETTE',?,0)", stageId, version, position, stage.title(), r.seconds());
         db.update("INSERT INTO event_version_roulette_settings VALUES (?,?,?)", stageId, r.minBet(), r.maxBet());
-        // The 37 numbered sectors are one immutable publication snapshot.
-        var weights = new java.util.ArrayList<Object>();
-        weights.add(stageId);
-        weights.addAll(r.weights());
-        var weightParameters = String.join(",", java.util.Collections.nCopies(37, "?"));
-        db.update("""
-            INSERT INTO event_version_roulette_sectors (stage_id, number, weight)
-            SELECT ?, sector.ordinality::integer - 1, sector.weight
-            FROM unnest(ARRAY[%s]::integer[]) WITH ORDINALITY AS sector(weight, ordinality)
-            """.formatted(weightParameters), weights.toArray());
+        RouletteSectorWriter.published(db, stageId, r.weights());
         db.update("""
             INSERT INTO event_version_roulette_multipliers (stage_id,kind,multiplier)
             VALUES (?,'NUMBER',?), (?,'RED',?), (?,'BLACK',?), (?,'EVEN',?), (?,'ODD',?)
