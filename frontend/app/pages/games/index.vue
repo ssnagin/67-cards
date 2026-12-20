@@ -217,7 +217,7 @@ onMounted(() => { void refreshLobbies() })
                     <span class="min-w-0 break-words">{{ game.title }}</span>
                   </NuxtLink>
                 </div>
-                <StatusBadge :tone="game.publishedVersionId ? 'sage' : 'navy'">{{ game.publishedVersionId ? 'Опубликована' : 'Черновик' }}</StatusBadge>
+                <StatusBadge v-if="game.publishedVersionId" tone="sage">Опубликована</StatusBadge>
               </div>
 
               <div class="mt-3 flex flex-wrap gap-1.5" aria-label="Этапы игры">
