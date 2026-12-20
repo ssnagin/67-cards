@@ -67,11 +67,13 @@ public final class CaseMode {
         }
         // Each player has a separate balance; rank modifiers are immutable for this round.
         var rewards = dynamic.rewards(session, round.id(), amounts);
+        var insertedScores = new java.util.LinkedHashMap<UUID, Long>();
         for (var roll : rolls) {
             long change = rewards.get(roll.player());
             int inserted = db.update("INSERT INTO game_case_results(round_id,player_id,sector_id,percent,base_amount,amount) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING", round.id(), roll.player(), roll.sector(), roll.percent(), roll.base(), change);
-            if (inserted == 1) repository.score(session, roll.player(), round.id(), "CASE", change);
+            if (inserted == 1) insertedScores.put(roll.player(), change);
         }
+        repository.caseScores(session, round.id(), insertedScores);
         dynamic.draw(session, round.id());
         db.update("UPDATE game_rounds SET phase='RESULT', result_at=clock_timestamp() WHERE id=?", round.id());
     }

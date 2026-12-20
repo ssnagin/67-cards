@@ -64,6 +64,12 @@ class CaseScoreBatchPostgresTest extends LobbyPostgresFixture {
             .filter(call -> call.getArgument(0) instanceof String sql && sql.contains("FROM game_round_rank_snapshot r JOIN game_rounds"))
             .count();
         assertThat(modifierQueries).isEqualTo(1);
+        long scoreInserts = mockingDetails(counted).getInvocations().stream()
+            .filter(call -> call.getMethod().getName().equals("update")
+                && java.util.Arrays.equals(call.getMethod().getParameterTypes(), new Class<?>[] {String.class, Object[].class}))
+            .filter(call -> call.getArgument(0) instanceof String sql && sql.contains("INSERT INTO game_score_entries") && sql.contains("ON CONFLICT DO NOTHING"))
+            .count();
+        assertThat(scoreInserts).isEqualTo(1);
         assertThat(db.queryForList("SELECT amount FROM game_score_entries WHERE round_id=? AND kind='CASE'", Long.class, round.roundId()))
             .hasSize(10).allMatch(amount -> amount == 637L);
         service.spinCase(room.id(), owner, round.roundId());

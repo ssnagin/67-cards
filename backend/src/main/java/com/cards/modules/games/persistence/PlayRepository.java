@@ -13,7 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Database access shared by the live-game workflows; callers own the transaction. */
 public final class PlayRepository {
-    private enum BatchedScoreKind { QUIZ, MARKET, ROULETTE }
+    private enum BatchedScoreKind { QUIZ, MARKET, ROULETTE, CASE }
     private final JdbcTemplate db;
     private final EntityManager entityManager;
     public PlayRepository(JdbcTemplate db, EntityManager entityManager) { this.db = db; this.entityManager = entityManager; }
@@ -97,6 +97,10 @@ public final class PlayRepository {
     /** Roulette settlement uses the same bounded, idempotent ledger writes. */
     public void rouletteScores(UUID session, UUID round, java.util.Map<UUID, Long> amounts) {
         batchScores(session, round, amounts, BatchedScoreKind.ROULETTE);
+    }
+    /** Only newly inserted case results may be credited. */
+    public void caseScores(UUID session, UUID round, java.util.Map<UUID, Long> amounts) {
+        batchScores(session, round, amounts, BatchedScoreKind.CASE);
     }
     private void batchScores(UUID session, UUID round, java.util.Map<UUID, Long> amounts, BatchedScoreKind kind) {
         if (amounts.isEmpty()) return;
