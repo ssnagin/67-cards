@@ -42,7 +42,7 @@ class PlayViewQueryCountPostgresTest extends LobbyPostgresFixture {
         System.out.printf("Guest QUIZ OPEN view: %d JDBC queries%n", count);
         assertThat(view.phase()).isEqualTo("OPEN");
         assertThat(view.correctOption()).isNull();
-        // Guard the baseline so a future reduction or increase is explicitly reviewed.
-        assertThat(count).isEqualTo(14);
+        // Guard the measured count so changes are explicitly reviewed.
+        assertThat(count).isEqualTo(13);
     }
 }

@@ -361,6 +361,7 @@ stateDiagram-v2
 - Для `status == FINISHED` или `CLOSED`, либо при отсутствии раунда возвращается «финальный» `View`: только `status`, `scores`, `serverNow`, `availableBalance` (игроку), `leaderDraw` последнего `RESULT`-раунда (если он был в `RESULT`), без вопроса/опций/раунда.
 - Для `JEOPARDY` в фазе `BOARD` возвращается `View` с `type='JEOPARDY'`, `phase='BOARD'`, пустым вопросом; поле и ответ отдаёт `JeopardyViewReader`.
 - Вопросы кэшируются в `PublishedQuestionCache` по `questionId` (блоки, варианты, `answer_rule`), правильный ответ в кэш не входит и читается отдельным запросом только при `RESULT`.
+- При промахе кэша текст и правило вопроса загружаются одним SQL-запросом; варианты — отдельным запросом.
 - Изображения: `GameImageController` (`GET /api/sessions/{id}/game/images/{imageId}` для ведущего, `GET /api/lobby/{id}/game/images/{imageId}` для игрока с токеном) вызывает `PlayService.hostImage/guestImage` → `requireImage(id, imageId)` → `currentImage(sessionId)`:
   - `CLOSED/EXPIRED/FINISHED` → `null` → `404`;
   - `JEOPARDY`/`BOARD` и любая `PREPARING` → `null`;

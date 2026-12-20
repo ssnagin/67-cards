@@ -53,10 +53,14 @@ public final class PlayViewReader {
         // The shared countdown is public, but the question is withheld until the start time.
         if (round.phase().equals("PREPARING")) return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), round.opened(), round.deadline(), null, null, 0, 0, 0, 0, null, false, 0, 0, scores, repository.dbNow(), player == null ? null : repository.balance(sessionId, player), null, leaderDraw, null, List.of(), List.of(), null, false, false, false, null);
         if (round.questionId() != null) {
-            Supplier<PublishedQuestionCache.Question> loadQuestion = () -> new PublishedQuestionCache.Question(
-                db.queryForObject("SELECT question::text FROM event_version_questions WHERE id=?", String.class, round.questionId()),
-                db.query("SELECT position, text FROM event_version_options WHERE question_id=? ORDER BY position", (rs, row) -> new Option(rs.getInt(1), rs.getString(2)), round.questionId()),
-                db.queryForObject("SELECT answer_rule FROM event_version_questions WHERE id=?", String.class, round.questionId()));
+            Supplier<PublishedQuestionCache.Question> loadQuestion = () -> {
+                // Immutable question fields share a row and can be read together on a cache miss.
+                var question = db.queryForObject("SELECT question::text, answer_rule FROM event_version_questions WHERE id=?",
+                    (rs, row) -> new String[] {rs.getString(1), rs.getString(2)}, round.questionId());
+                var options = db.query("SELECT position, text FROM event_version_options WHERE question_id=? ORDER BY position",
+                    (rs, row) -> new Option(rs.getInt(1), rs.getString(2)), round.questionId());
+                return new PublishedQuestionCache.Question(question[0], options, question[1]);
+            };
             var question = questionCache == null ? loadQuestion.get() : questionCache.get(round.questionId(), loadQuestion);
             Object blocks = json.readValue(question.blocks(), Object.class);
             List<Option> options = question.options();
