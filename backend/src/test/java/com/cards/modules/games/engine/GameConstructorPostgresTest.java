@@ -316,6 +316,24 @@ class GameConstructorPostgresTest {
     }
 
     @Test
+    void publishesAllHundredAuctionLotsInOrder() throws Exception {
+        var lots = java.util.stream.IntStream.range(0, 100)
+            .mapToObj(i -> new GameModels.AuctionLot(UUID.randomUUID(), "Лот " + i, "Описание", "Награда", i))
+            .toList();
+        var auction = new GameModels.AuctionSettings(30, 1, 0, lots);
+        var stage = new GameModels.Stage(UUID.randomUUID(), "AUCTION", "Аукцион", null, null, null, null, auction);
+        UUID event = UUID.randomUUID();
+        assertThat(save(event, new GameModels.SaveRequest("Игра", 0L, List.of(stage))).getResponse().getStatus()).isEqualTo(200);
+        publishedVersion(event, 1);
+        var expected = java.util.stream.IntStream.range(0, 100).mapToObj(i -> "Лот " + i).toList();
+        assertThat(db.queryForList("SELECT title FROM event_draft_auction_lots ORDER BY position", String.class)).containsExactlyElementsOf(expected);
+        assertThat(db.queryForList("SELECT title FROM event_version_auction_lots ORDER BY position", String.class)).containsExactlyElementsOf(expected);
+        assertThat(db.queryForList("SELECT id FROM event_draft_auction_lots ORDER BY position", UUID.class))
+            .containsExactlyElementsOf(lots.stream().map(GameModels.AuctionLot::id).toList());
+        assertThat(db.queryForObject("SELECT count(*) FROM event_version_auction_lots v JOIN event_draft_auction_lots d ON d.id=v.id", Integer.class)).isZero();
+    }
+
+    @Test
     void publishesAllFiftyCaseSectorsInOrder() throws Exception {
         var sectors = java.util.stream.IntStream.range(0, 50)
             .mapToObj(i -> new GameModels.CaseSector(UUID.randomUUID(), "Сектор " + i, 1, "POINTS", (long) i, null, null))

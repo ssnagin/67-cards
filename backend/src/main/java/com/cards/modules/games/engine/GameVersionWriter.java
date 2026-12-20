@@ -157,11 +157,7 @@ final class GameVersionWriter {
         db.update("INSERT INTO event_version_stages(id,version_id,position,title,type,seconds,points) VALUES (?,?,?,?, 'AUCTION',?,0)", stageId, version, position, stage.title(), a.seconds());
         db.update("INSERT INTO event_version_auction_settings (stage_id,minimum_step,extension_seconds,close_mode,step_type,dispute_method,no_bid_action) VALUES (?,?,?,?,?,?,?)",
             stageId, a.minimumStep(), a.extensionSeconds(), a.closeMode(), a.stepType(), a.disputeMethod(), a.noBidAction());
-        for (int i = 0; i < a.lots().size(); i++) {
-            var lot = a.lots().get(i);
-            db.update("INSERT INTO event_version_auction_lots (id,stage_id,position,title,description,reward,start_price,image_id) VALUES (?,?,?,?,?,?,?,?)",
-                UUID.randomUUID(), stageId, i, lot.title(), lot.description(), lot.reward(), lot.startPrice(), lot.imageId());
-        }
+        AuctionLotWriter.published(db, stageId, a.lots());
     }
 
     private void publishMarket(UUID version, int position, Stage stage, String context) {

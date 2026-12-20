@@ -206,11 +206,7 @@ public class GameService {
                 var a = stage.auction();
                 db.update("INSERT INTO event_draft_auction_settings (event_id,stage_id,seconds,minimum_step,extension_seconds,close_mode,step_type,dispute_method,no_bid_action) VALUES (?,?,?,?,?,?,?,?,?)",
                     id, stage.id(), a.seconds(), a.minimumStep(), a.extensionSeconds(), a.closeMode(), a.stepType(), a.disputeMethod(), a.noBidAction());
-                for (int i = 0; i < a.lots().size(); i++) {
-                    var lot = a.lots().get(i);
-                    db.update("INSERT INTO event_draft_auction_lots (event_id,stage_id,id,position,title,description,reward,start_price,image_id) VALUES (?,?,?,?,?,?,?,?,?)",
-                        id, stage.id(), lot.id(), i, lot.title(), lot.description(), lot.reward(), lot.startPrice(), lot.imageId());
-                }
+                AuctionLotWriter.draft(db, id, stage.id(), a.lots());
             } else {
                 var m = stage.market();
                 if (m.videoId() != null && db.queryForObject("SELECT count(*) FROM market_video_assets WHERE event_id=? AND id=?", Integer.class, id, m.videoId()) == 0) throw new IllegalArgumentException("Видео не принадлежит этой игре");
