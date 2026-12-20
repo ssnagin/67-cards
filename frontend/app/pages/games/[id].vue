@@ -992,7 +992,7 @@ const saveStatus = computed(() => {
                         <label class="flex min-h-11 items-center gap-2 text-sm font-semibold"><UCheckbox v-model="stageForm.market.allowChange" /> Разрешить изменение ставки до закрытия</label>
                         <label class="flex min-h-11 items-center gap-2 text-sm font-semibold"><UCheckbox v-model="stageForm.market.showPool" /> Показывать банк ставок</label>
                       </div>
-                      <label class="block text-sm font-semibold">Если никто не угадал<USelect v-model="stageForm.market.noWinners" class="mt-1.5" :options="[{ label: 'Ничего не начислять', value: 'NONE' }, { label: 'Вернуть ставки', value: 'RETURN' }, { label: 'Начислить всем', value: 'REWARD' }, { label: 'Оштрафовать всех', value: 'PENALTY' }]" /></label>
+                      <label class="block text-sm font-semibold">Если никто не угадал<USelect v-model="stageForm.market.noWinners" class="settings-input" :options="[{ label: 'Ничего не начислять', value: 'NONE' }, { label: 'Вернуть ставки', value: 'RETURN' }, { label: 'Начислить всем', value: 'REWARD' }, { label: 'Оштрафовать всех', value: 'PENALTY' }]" /></label>
                       <label v-if="['REWARD', 'PENALTY'].includes(stageForm.market.noWinners)" class="block text-sm font-semibold">Сумма на игрока<NumberInput v-model.number="stageForm.market.noWinnersAmount" class="settings-input" min="0" max="1000000" required /></label>
                       <label class="block text-sm font-semibold">Если ставок нет<USelect v-model="stageForm.market.noBets" class="mt-1.5" :options="[{ label: 'Ничего не делать', value: 'NONE' }, { label: 'Начислить всем', value: 'REWARD' }, { label: 'Оштрафовать всех', value: 'PENALTY' }]" /></label>
                       <label v-if="stageForm.market.noBets !== 'NONE'" class="block text-sm font-semibold">Сумма на игрока<NumberInput v-model.number="stageForm.market.noBetsAmount" class="settings-input" min="0" max="1000000" required /></label>
@@ -1205,5 +1205,9 @@ const saveStatus = computed(() => {
 
 .settings-input.number-input {
   @apply mt-1;
+}
+
+.settings-input :deep(select) {
+  @apply !min-h-11 !w-full !rounded-control !border-2 !border-divider !bg-surface !pl-3.5 !pr-10 !py-2 !text-[15px] !leading-5 !text-content !shadow-none !ring-0 transition-colors hover:!border-navy-300 focus:!border-teal-500 focus:!ring-2 focus:!ring-teal-500/35 focus:!outline-none disabled:!cursor-not-allowed disabled:!opacity-60;
 }
 </style>
