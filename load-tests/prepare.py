@@ -6,6 +6,7 @@ import secrets
 import sys
 import urllib.error
 import urllib.request
+import urllib.parse
 import uuid
 from pathlib import Path
 
@@ -24,7 +25,15 @@ def persist(data):
 def call(method, path, body=None, token=None):
     base = os.environ.get('BASE_URL', '').rstrip('/')
     if not base.startswith('https://'):
-        raise SystemExit('BASE_URL должен начинаться с https://')
+        # Plain HTTP is permitted only for an explicitly local test backend.
+        try:
+            url = urllib.parse.urlsplit(base)
+            local = (url.scheme == 'http' and url.hostname in ('localhost', '127.0.0.1', '::1')
+                     and url.username is None and url.password is None and url.port is not None)
+        except ValueError:
+            local = False
+        if not local:
+            raise SystemExit('BASE_URL должен использовать https:// или локальный http:// с портом')
     headers = {'Content-Type': 'application/json', 'User-Agent': '67cards-load-test/1.0'}
     if token:
         headers['Authorization'] = 'Bearer ' + token
