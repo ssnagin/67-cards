@@ -6,16 +6,11 @@ import GameGeneralSettings from '~/components/workspace/GameGeneralSettings.vue'
 import GameEditorHeader from '~/components/workspace/game-editor/GameEditorHeader.vue'
 import GameLegacyNotice from '~/components/workspace/game-editor/GameLegacyNotice.vue'
 import GameStagePicker from '~/components/workspace/game-editor/GameStagePicker.vue'
-import QuizSettings from '~/components/workspace/game-editor/stages/QuizSettings.vue'
-import JeopardySettings from '~/components/workspace/game-editor/stages/JeopardySettings.vue'
+import GameStageCard from '~/components/workspace/game-editor/GameStageCard.vue'
+import GameStageEditor from '~/components/workspace/game-editor/GameStageEditor.vue'
 import JeopardyCategoryEditor from '~/components/workspace/game-editor/stages/JeopardyCategoryEditor.vue'
-import MarketSettings from '~/components/workspace/game-editor/stages/MarketSettings.vue'
-import CaseSettings from '~/components/workspace/game-editor/stages/CaseSettings.vue'
-import AuctionSettings from '~/components/workspace/game-editor/stages/AuctionSettings.vue'
-import ConfirmInline from '~/components/ui/ConfirmInline.vue'
 import EmptyState from '~/components/ui/EmptyState.vue'
 import InlineAlert from '~/components/ui/InlineAlert.vue'
-import NumberInput from '~/components/ui/NumberInput.vue'
 import { useApi } from '~/composables/api/useApi'
 import { useOpenLobby } from '~/composables/content/useOpenLobby'
 import { gameError, useGameDrafts } from '~/composables/content/useGameDrafts'
@@ -23,7 +18,6 @@ import { apiEndpoints } from '~/utils/apiEndpoints'
 import type { Deck } from '~/types/content/deck'
 import type { GameDraft, LegacyGame, GameStage } from '~/types/content/game'
 import auth from '~/middleware/auth/auth'
-import { stageDeckWarning as formatStageDeckWarning, stageDisplayTitle as formatStageTitle, stageSubtitle as formatStageSubtitle, stageTypeCaption as formatStageTypeCaption } from '~/utils/game-editor/stagePresentation'
 import { createAuctionStage, createCaseStage, createJeopardyCategory, createJeopardyStage, createMarketStage, createQuizStage, createRouletteStage, defaultDynamicBalance } from '~/utils/game-editor/stageFactories'
 import { moveItem, moveItemBy } from '~/utils/game-editor/stageOrder'
 import { LEGACY_EXTRA_FIELDS, LEGACY_INVALID_FORMAT, LEGACY_UNSUPPORTED_STAGE, legacyTransferBlock, legacyTransferPayload, validStages } from '~/utils/game-editor/legacyGame'
@@ -534,19 +528,6 @@ function drop(id: string, event: DragEvent) {
   endDrag()
 }
 
-// Обёртки над чистыми функциями представления: шаблон получает данные текущего редактора.
-function stageDisplayTitle(stage: GameStage) {
-  return formatStageTitle(stage, collectionsById.value)
-}
-function stageTypeCaption(stage: GameStage) {
-  return formatStageTypeCaption(stage, collectionsById.value)
-}
-function stageSubtitle(stage: GameStage) {
-  return formatStageSubtitle(stage, collectionsById.value)
-}
-function stageDeckWarning(stage: GameStage) {
-  return formatStageDeckWarning(stage, collectionsById.value, deckStatuses.value)
-}
 const saveStatus = computed(() => {
   if (localMode.value) return { text: 'Локальный черновик — доступен только в этом браузере', tone: 'warning' as const }
   if (pending.value) return { text: 'Сохраняем изменения…', tone: 'info' as const }
@@ -645,170 +626,74 @@ const saveStatus = computed(() => {
               <span class="text-xs font-normal" />
             </li>
 
-            <li
+            <GameStageCard
               v-for="(stage, index) in stages"
               :key="stage.id"
-              class="retro-card overflow-hidden transition-all"
-              :class="{ 'ring-2 ring-teal-500 ring-offset-2 ring-offset-canvas': dropTarget === stage.id, 'opacity-50': dragging === stage.id }"
-              @dragover="dragOver(stage.id, $event)"
+              :stage="stage"
+              :index="index"
+              :total="stages.length"
+              :pending="pending"
+              :stage-dirty="stageDirty"
+              :dragging="dragging === stage.id"
+              :drop-target="dropTarget === stage.id"
+              :removing="stageToRemove?.id === stage.id"
+              :collections-by-id="collectionsById"
+              :deck-statuses="deckStatuses"
+              @move-up="moveStage(stage.id, stages[index - 1]?.id)"
+              @move-down="moveStage(stage.id, stages[index + 1]?.id)"
+              @start-drag="startDrag(stage.id, $event)"
+              @drag-end="endDrag"
+              @drag-over="dragOver(stage.id, $event)"
               @drop="drop(stage.id, $event)"
+              @edit="editStage(stage)"
+              @request-remove="requestRemoveStage(stage)"
+              @cancel-remove="cancelRemoveStage"
+              @confirm-remove="removeStage(stage.id)"
             >
-              <div class="flex flex-wrap items-start gap-3 p-4 sm:flex-nowrap sm:items-center">
-                <span
-                  class="hidden h-11 w-10 shrink-0 cursor-grab place-items-center rounded-control text-muted transition-colors hover:bg-raised hover:text-content active:cursor-grabbing sm:grid"
-                  draggable="true"
-                  title="Перетащить этап"
-                  aria-hidden="true"
-                  @dragstart="startDrag(stage.id, $event)"
-                  @dragend="endDrag"
-                >
-                  <AppIcon name="grip" :size="16" />
-                </span>
-                <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-navy-600 font-display text-sm text-peach-100" aria-hidden="true">{{ index + 1 }}</span>
-                <div class="min-w-0 flex-1">
-                  <p v-if="stageTypeCaption(stage)" class="text-sm text-muted">{{ stageTypeCaption(stage) }}</p>
-                  <p class="break-words font-bold leading-6 text-content">{{ stageDisplayTitle(stage) }}</p>
-                  <p class="text-sm text-muted">{{ stageSubtitle(stage) }}</p>
-                  <p v-if="stageDeckWarning(stage)" class="mt-1 text-sm font-semibold text-danger" role="alert"><span aria-hidden="true">! </span>{{ stageDeckWarning(stage) }}</p>
-                </div>
-                <div class="flex w-full flex-wrap items-center gap-1 sm:w-auto sm:shrink-0">
-                  <button type="button" class="icon-btn" :disabled="index === 0 || stageDirty || pending" :aria-label="`Переместить выше: ${stage.title}`" title="Выше" @click="moveStage(stage.id, stages[index - 1]?.id)">
-                    <AppIcon name="chevron-up" :size="15" />
-                  </button>
-                  <button type="button" class="icon-btn" :disabled="index === stages.length - 1 || stageDirty || pending" :aria-label="`Переместить ниже: ${stage.title}`" title="Ниже" @click="moveStage(stage.id, stages[index + 1]?.id)">
-                    <AppIcon name="chevron-down" :size="15" />
-                  </button>
-                  <button
-                    type="button"
-                    class="icon-btn"
-                    :aria-label="`Настройки этапа «${stage.title}»`"
-                    :aria-expanded="editingStage === stage.id"
-                    title="Настройки этапа"
-                    @click="editStage(stage)"
-                  >
-                    <AppIcon name="settings" :size="16" />
-                  </button>
-                  <button type="button" class="icon-btn hover:!border-danger/40 hover:!text-danger" :disabled="pending" :aria-label="`Удалить этап «${stage.title}»`" title="Удалить этап" @click="requestRemoveStage(stage)">
-                    <AppIcon name="trash" :size="16" />
-                  </button>
-                </div>
-              </div>
-
-              <div v-if="stageToRemove?.id === stage.id" class="border-t-2 border-divider bg-red-50 p-4">
-                <ConfirmInline
-                  :title="`Удалить этап «${stage.title}»?`"
-                  text="Этап исчезнет из сценария. Коллекция карточек или лоты останутся на месте, но вернуть этап можно только добавив его заново."
-                  confirm-label="Удалить этап"
-                  :busy="pending"
-                  @confirm="removeStage(stageToRemove.id)"
-                  @cancel="cancelRemoveStage"
-                />
-              </div>
-
-              <div v-if="editingStage === stage.id && stageForm" class="space-y-5 border-t-2 border-divider bg-surface p-4 sm:p-5">
-                <h3 class="sr-only">Настройки этапа «{{ stageDisplayTitle(stage) }}»</h3>
-                <div v-if="(stage.type === 'QUIZ' && collectionsById.has(stage.deckId ?? '')) || (stageForm.jeopardy && stageForm.deckId)" class="flex flex-wrap items-center gap-2">
-                    <NuxtLink v-if="stage.type === 'QUIZ' && collectionsById.has(stage.deckId ?? '')" :to="`/decks/${stage.deckId}`" class="link text-sm">Открыть карточки</NuxtLink>
-                    <NuxtLink v-if="stageForm.jeopardy && stageForm.deckId" :to="`/decks/${stageForm.deckId}`" class="link text-sm">Редактировать категории и карточки</NuxtLink>
-                </div>
-
-                <p v-if="stageDeckWarning(stage)" class="rounded-control border-2 border-danger/40 bg-red-50 px-3 py-2 text-sm font-semibold text-danger" role="alert">{{ stageDeckWarning(stage) }}</p>
-
-                <label v-if="!localMode && stage.type === 'QUIZ'" class="block text-sm font-semibold">
-                  Прикрепить или заменить коллекцию
-                  <USelectMenu
-                    class="mt-1.5"
-                    :model-value="stage.deckId ?? ''"
-                    :options="collections.filter(item => item.type === 'QUIZ').map(item => ({ label: item.title, value: item.id }))"
-                    value-attribute="value"
-                    searchable
-                    searchable-placeholder="Поиск коллекции"
-                    placeholder="Выберите коллекцию"
-                    :disabled="stageDirty || loadingCollections || !!collectionsError"
-                    @update:model-value="changeCollection(stage.id, $event)"
-                  >
-                    <template #empty>Подходящих коллекций нет.</template>
-                    <template #option-empty="{ query }">Ничего не найдено по «{{ query }}»</template>
-                  </USelectMenu>
-                </label>
-
-                <form class="space-y-5" @submit.prevent="saveStageSettings()">
-                  <!-- Викторина -->
-                  <QuizSettings v-if="stageForm.quiz" v-model="stageForm.quiz" />
-
-                  <!-- Своя игра -->
-                  <JeopardySettings v-if="stageForm.jeopardy" v-model="stageForm.jeopardy">
-                    <JeopardyCategoryEditor
-                      v-if="!stageForm.deckId"
-                      v-model:category-deck="categoryDeck"
-                      v-model:category-picker-open="categoryPickerOpen"
-                      v-model:category-search="categorySearch"
-                      :categories="stageForm.jeopardy.categories"
-                      :collections="collections"
-                      :collections-by-id="collectionsById"
-                      :collections-error="collectionsError"
-                      :category-cards="categoryCards"
-                      :category-card-errors="categoryCardErrors"
-                      :category-loading="categoryLoading"
-                      :loading-collections="loadingCollections"
-                      @load-collections="loadCollections"
-                      @move="moveCategory"
-                      @add="addCategory"
-                      @open-picker="openCategoryPicker"
-                      @choose="chooseCategoryDeck"
-                      @remove="removeCategory"
-                    />
-                  </JeopardySettings>
-
-                  <!-- Рынок -->
-                  <MarketSettings v-if="stageForm.market" v-model="stageForm.market" :event-id="String(route.params.id)" />
-
-                  <!-- Рулетка -->
-                  <fieldset v-if="stageForm.roulette" class="min-w-0 space-y-4 rounded-control bg-canvas p-4">
-                    <legend class="sr-only">Рулетка</legend>
-                    <div class="grid gap-4 sm:grid-cols-3">
-                      <label class="block text-sm font-semibold">Время ставок, сек.<NumberInput v-model.number="stageForm.roulette.seconds" class="settings-input" min="1" max="3600" required /></label>
-                      <label class="block text-sm font-semibold">Минимальная ставка<NumberInput v-model.number="stageForm.roulette.minBet" class="settings-input" min="1" max="1000000" required /></label>
-                    </div>
-                    <p class="-mt-2 text-sm leading-5 text-muted">Максимальная ставка не ограничена: игрок может поставить до своего свободного баланса.</p>
-                    <fieldset>
-                      <legend class="text-sm font-bold text-content">Коэффициенты выплат <span class="font-normal text-muted">(с возвратом ставки)</span></legend>
-                      <div class="mt-2 grid gap-3 sm:grid-cols-5">
-                        <label v-for="(label, multiplierIndex) in ['Число', 'Красное', 'Чёрное', 'Чётное', 'Нечётное']" :key="label" class="block text-sm font-semibold">{{ label }}<NumberInput v-model.number="stageForm.roulette.multipliers[multiplierIndex]" class="settings-input" min="0" max="1000" step="0.01" required /></label>
-                      </div>
-                    </fieldset>
-                    <details class="rounded-control border-2 border-divider bg-surface p-3">
-                      <summary class="min-h-11 cursor-pointer py-2 text-sm font-bold">Веса секторов</summary>
-                      <p class="text-sm text-muted">Ноль исключает сектор. При равных весах все числа равновероятны.</p>
-                      <div class="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-8">
-                        <label v-for="(_, number) in stageForm.roulette.weights" :key="number" class="block text-xs font-semibold text-muted">{{ number }}<NumberInput v-model.number="stageForm.roulette.weights[number]" min="0" max="1000000" required class="settings-input !mt-0.5" /></label>
-                      </div>
-                    </details>
-                  </fieldset>
-
-                  <!-- Кейс -->
-                  <CaseSettings v-if="stageForm.caseSettings" v-model="stageForm.caseSettings" />
-
-                  <!-- Аукцион -->
-                  <AuctionSettings v-if="stageForm.auction" v-model="stageForm.auction" :event-id="String(route.params.id)" />
-
-                  <div class="flex flex-wrap items-center gap-3">
-                    <button type="submit" class="btn-primary" :disabled="pending">Сохранить настройки</button>
-                    <button v-if="stageDirty" type="button" class="btn-ghost" @click="resetStageForm(stage)">Отменить изменения</button>
-                    <p class="text-sm font-semibold" :class="error && stageDirty ? 'text-danger' : 'text-muted'" :role="error && stageDirty ? 'alert' : 'status'">{{ error && stageDirty ? error : stageDirty ? 'Ожидаем сохранения изменений…' : 'Настройки сохранены.' }}</p>
-                  </div>
-                </form>
-
-                <div class="flex flex-wrap items-center justify-between gap-2 border-t-2 border-dashed border-divider pt-4">
-                  <button type="button" class="icon-btn !text-danger" :disabled="pending" aria-label="Удалить этап" title="Удалить этап" @click="requestRemoveStage(stage)">
-                    <AppIcon name="trash" :size="15" />
-                  </button>
-                  <button type="button" class="icon-btn" aria-label="Свернуть настройки" title="Свернуть настройки" @click="closeStageSettings">
-                    <AppIcon name="chevron-up" :size="16" />
-                  </button>
-                </div>
-              </div>
-            </li>
+              <GameStageEditor
+                v-if="editingStage === stage.id && stageForm"
+                v-model:stage-form="stageForm"
+                :stage="stage"
+                :local-mode="localMode"
+                :pending="pending"
+                :stage-dirty="stageDirty"
+                :collections="collections"
+                :collections-by-id="collectionsById"
+                :deck-statuses="deckStatuses"
+                :loading-collections="loadingCollections"
+                :collections-error="collectionsError"
+                :error="error"
+                :event-id="String(route.params.id)"
+                @change-collection="changeCollection"
+                @save="saveStageSettings()"
+                @reset="resetStageForm"
+                @close="closeStageSettings"
+                @remove="requestRemoveStage"
+              >
+                <template #jeopardy-extra>
+                  <JeopardyCategoryEditor
+                    v-if="stageForm && !stageForm.deckId"
+                    v-model:category-deck="categoryDeck"
+                    v-model:category-picker-open="categoryPickerOpen"
+                    v-model:category-search="categorySearch"
+                    :categories="stageForm.jeopardy?.categories ?? []"
+                    :collections="collections"
+                    :collections-by-id="collectionsById"
+                    :collections-error="collectionsError"
+                    :category-cards="categoryCards"
+                    :category-card-errors="categoryCardErrors"
+                    :category-loading="categoryLoading"
+                    :loading-collections="loadingCollections"
+                    @load-collections="loadCollections"
+                    @move="moveCategory"
+                    @add="addCategory"
+                    @open-picker="openCategoryPicker"
+                    @choose="chooseCategoryDeck"
+                    @remove="removeCategory"
+                  />
+                </template>
+              </GameStageEditor>
+            </GameStageCard>
 
             <li class="flex items-center gap-3 rounded-control border-2 border-dashed border-divider bg-surface px-4 py-3 text-sm font-semibold text-muted">
               <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-raised text-teal-700" aria-hidden="true"><AppIcon name="list" :size="16" /></span>
