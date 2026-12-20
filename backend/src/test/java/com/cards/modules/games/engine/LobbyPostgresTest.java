@@ -65,6 +65,25 @@ class LobbyPostgresTest extends LobbyPostgresFixture {
     }
 
     @Test
+    void guestLobbyReadUsesTwoQueries() {
+        var lobby = openPublishedRoom();
+        var guest = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        var counted = org.mockito.Mockito.spy(db);
+        var service = new LobbyService(counted, new javax.crypto.spec.SecretKeySpec(randomBytes(), "HmacSHA256"), games);
+        org.mockito.Mockito.clearInvocations(counted);
+        assertThat(service.guest(lobby.id(), guest.token()).players()).hasSize(1);
+        long queries = org.mockito.Mockito.mockingDetails(counted).getInvocations().stream()
+            .filter(call -> call.getMethod().getName().equals("query"))
+            .filter(call -> {
+                var types = call.getMethod().getParameterTypes();
+                return (types.length == 3 && types[0] == String.class && types[1] == org.springframework.jdbc.core.RowMapper.class)
+                    || (types.length == 3 && types[0] == String.class
+                        && types[1] == org.springframework.jdbc.core.ResultSetExtractor.class);
+            }).count();
+        assertThat(queries).isEqualTo(2);
+    }
+
+    @Test
     void signedInPlayerUsesProfileAndReconnectsWithoutDuplicate() {
         var lobby = openPublishedRoom();
         var request = new LobbyModels.AccountJoinRequest(lobby.code(), lobby.inviteId().toString());
