@@ -1115,7 +1115,9 @@ const saveStatus = computed(() => {
                   <button type="button" class="btn-ghost !text-danger" :disabled="pending" @click="requestRemoveStage(stage)">
                     <AppIcon name="trash" :size="15" /> Удалить этап
                   </button>
-                  <button type="button" class="btn-ghost" @click="closeStageSettings">Свернуть настройки</button>
+                  <button type="button" class="icon-btn" aria-label="Свернуть настройки" title="Свернуть настройки" @click="closeStageSettings">
+                    <AppIcon name="chevron-up" :size="16" />
+                  </button>
                 </div>
               </div>
             </li>
