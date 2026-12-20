@@ -246,6 +246,8 @@ class GameConstructorPostgresTest {
         publishedVersion(event, 1);
         assertThat(db.queryForObject("SELECT lead_threshold_percent FROM event_version_dynamic_balance", Long.class)).isEqualTo(80);
         assertThat(db.queryForObject("SELECT trailing_bonus FROM event_version_rank_modifiers WHERE position=1", Integer.class)).isEqualTo(50);
+        assertThat(db.queryForList("SELECT leader_penalty FROM event_version_rank_modifiers ORDER BY position", Integer.class)).containsExactly(15, 10, 5);
+        assertThat(db.queryForList("SELECT trailing_bonus FROM event_version_rank_modifiers ORDER BY position", Integer.class)).containsExactly(50, 25, 15);
         // An older client omitting dynamicBalance must preserve existing settings.
         assertThat(save(event, new GameModels.SaveRequest("Игра", 1L, stages)).getResponse().getStatus()).isEqualTo(200);
         mvc.perform(get("/api/events/{id}", event)).andExpect(jsonPath("$.dynamicBalance.enabled").value(true));
@@ -299,6 +301,8 @@ class GameConstructorPostgresTest {
         assertThat(db.queryForObject("SELECT weight FROM event_version_roulette_sectors WHERE number=7", Integer.class)).isEqualTo(8);
         assertThat(db.queryForList("SELECT weight FROM event_version_roulette_sectors ORDER BY number", Integer.class))
             .containsExactlyElementsOf(weights);
+        assertThat(db.queryForList("SELECT kind || ':' || multiplier::text FROM event_version_roulette_multipliers ORDER BY kind", String.class))
+            .containsExactly("BLACK:2.00", "EVEN:2.00", "NUMBER:36.00", "ODD:2.00", "RED:1.50");
     }
 
     @Test

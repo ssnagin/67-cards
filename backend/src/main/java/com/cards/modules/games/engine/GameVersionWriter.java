@@ -32,7 +32,12 @@ final class GameVersionWriter {
         db.update("INSERT INTO event_version_game_settings (version_id, initial_balance, auto_advance_enabled, auto_advance_delay) VALUES (?, ?, ?, ?)", version, draft.initialBalance(), draft.transition().enabled(), draft.transition().delay());
         var dynamic = draft.dynamicBalance();
         db.update("INSERT INTO event_version_dynamic_balance(version_id,enabled,reduction_enabled,lead_threshold_percent,reduction_faces) VALUES (?,?,?,?,?)", version, dynamic.enabled(), dynamic.reductionEnabled(), dynamic.leadThresholdPercent(), dynamic.reductionFaces());
-        for (int i = 0; i < 3; i++) db.update("INSERT INTO event_version_rank_modifiers(version_id,position,leader_penalty,trailing_bonus) VALUES (?,?,?,?)", version, i + 1, dynamic.leaderPenalties().get(i), dynamic.trailingBonuses().get(i));
+        db.update("""
+            INSERT INTO event_version_rank_modifiers(version_id,position,leader_penalty,trailing_bonus)
+            VALUES (?,1,?,?), (?,2,?,?), (?,3,?,?)
+            """, version, dynamic.leaderPenalties().get(0), dynamic.trailingBonuses().get(0),
+            version, dynamic.leaderPenalties().get(1), dynamic.trailingBonuses().get(1),
+            version, dynamic.leaderPenalties().get(2), dynamic.trailingBonuses().get(2));
         for (int position = 0; position < draft.stages().size(); position++) {
             publishStage(version, position, draft.stages().get(position), owner);
         }
@@ -115,8 +120,12 @@ final class GameVersionWriter {
             SELECT ?, sector.ordinality::integer - 1, sector.weight
             FROM unnest(ARRAY[%s]::integer[]) WITH ORDINALITY AS sector(weight, ordinality)
             """.formatted(weightParameters), weights.toArray());
-        var kinds = List.of("NUMBER", "RED", "BLACK", "EVEN", "ODD");
-        for (int i = 0; i < kinds.size(); i++) db.update("INSERT INTO event_version_roulette_multipliers VALUES (?,?,?)", stageId, kinds.get(i), r.multipliers().get(i));
+        db.update("""
+            INSERT INTO event_version_roulette_multipliers (stage_id,kind,multiplier)
+            VALUES (?,'NUMBER',?), (?,'RED',?), (?,'BLACK',?), (?,'EVEN',?), (?,'ODD',?)
+            """, stageId, r.multipliers().get(0), stageId, r.multipliers().get(1),
+            stageId, r.multipliers().get(2), stageId, r.multipliers().get(3),
+            stageId, r.multipliers().get(4));
     }
 
     private UUID publishQuestion(UUID stage, int position, Card card, String deck) {
