@@ -40,6 +40,7 @@
 
 - Публичные (`permitAll`): `POST /api/lobby/join`, `POST /api/lobby/{id}/leave`, `GET /api/lobby/{id}`, `GET /api/lobby/{id}/game`, `GET /api/lobby/{id}/game/jeopardy`, `GET /api/lobby/{id}/game/auction|roulette|case`, `POST /api/lobby/{id}/game/auction/bid`, `POST /api/lobby/{id}/game/roulette/bet`, `POST /api/lobby/{id}/game/jeopardy/ready|answer|select`, `POST /api/lobby/{id}/game/answer|bet`, `GET /api/lobby/{id}/game/images/{imageId}`. Доступ к ним контролирует сам backend через `X-Player-Token` (исключение — `join`: код/приглашение + лимитер; `joinAccount` — `/api/sessions/join` требует JWT).
 - Все `/api/sessions/**`, `/api/events/**` требуют аутентификации JWT; дополнительно каждый метод проверяет владение сессией/мероприятием (`hostLock`/`hostSession`/`hostImage`/`games.get`/`publishFresh`). Чужая сессия → `404` («Игра не найдена»).
+- `hostSession` читает сессию и проверяет её владельца одним запросом без блокировки; `hostLock` остаётся отдельным блокирующим путём для команд.
 - Все игровые ответы выставляют `Cache-Control: no-store`; ошибки `LobbyException` возвращаются с кодом из исключения (`400`, `401`, `404`, `409`, `410`, `429`) и телом `{ "message": "…" }`.
 - CORS preflight кэшируется на 3600 с (`SecurityConfig.corsConfigurationSource`), чтобы не платить OPTIONS за JSON-команды с `X-Player-Token`.
 

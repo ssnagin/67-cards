@@ -58,9 +58,13 @@ public final class PlayRepository {
         return session;
     }
     public Session hostSession(UUID id, long owner) {
-        Session session = session(id, false);
-        if (!ownsGame(id, owner)) throw new LobbyException(HttpStatus.NOT_FOUND, "Игра не найдена");
-        return session;
+        // Read session and ownership together without taking the mutation lock.
+        return db.query("""
+            SELECT s.event_version_id, s.status, s.expires_at
+            FROM game_sessions s JOIN events e ON e.id=s.event_id
+            WHERE s.id=? AND e.owner_id=?
+            """, (rs, row) -> new Session(rs.getObject(1, UUID.class), rs.getString(2), rs.getTimestamp(3).toInstant()), id, owner)
+            .stream().findFirst().orElseThrow(() -> new LobbyException(HttpStatus.NOT_FOUND, "Игра не найдена"));
     }
     public boolean ownsGame(UUID id, long owner) {
         return db.queryForObject("SELECT count(*)::integer FROM game_sessions s JOIN events e ON e.id=s.event_id WHERE s.id=? AND e.owner_id=?", Integer.class, id, owner) > 0;

@@ -3,6 +3,7 @@ package com.cards.modules.games.engine;
 import com.cards.modules.games.model.LobbyModels;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.PreparedStatementCreator;
 import org.springframework.jdbc.core.ResultSetExtractor;
@@ -10,6 +11,7 @@ import org.springframework.orm.jpa.SharedEntityManagerCreator;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.spy;
@@ -30,15 +32,7 @@ class PlayViewQueryCountPostgresTest extends LobbyPostgresFixture {
 
         clearInvocations(counted);
         var view = reader.guestView(lobby.id(), first.token());
-        long count = mockingDetails(counted).getInvocations().stream()
-            .filter(invocation -> invocation.getMethod().getName().equals("query"))
-            // Count the innermost public query overload, once per execution.
-            .filter(invocation -> {
-                var types = invocation.getMethod().getParameterTypes();
-                return (types.length == 3 && types[0] == PreparedStatementCreator.class)
-                    || (types.length == 2 && types[0] == String.class && types[1] == ResultSetExtractor.class);
-            })
-            .count();
+        long count = queryCount(counted);
         System.out.printf("Guest QUIZ OPEN view: %d JDBC queries%n", count);
         assertThat(view.phase()).isEqualTo("OPEN");
         assertThat(view.correctOption()).isNull();
@@ -46,6 +40,24 @@ class PlayViewQueryCountPostgresTest extends LobbyPostgresFixture {
         assertThat(view.chosenOptions()).isEmpty();
         // Guard the measured count so changes are explicitly reviewed.
         assertThat(count).isEqualTo(12);
+
+        clearInvocations(counted);
+        var hostView = reader.hostView(lobby.id(), owner);
+        System.out.printf("Host QUIZ OPEN view: %d JDBC queries%n", queryCount(counted));
+        assertThat(hostView.phase()).isEqualTo("OPEN");
+        assertThat(queryCount(counted)).isEqualTo(9);
+        assertThatExceptionOfType(LobbyException.class)
+            .isThrownBy(() -> reader.hostView(lobby.id(), other))
+            .satisfies(error -> {
+                assertThat(error.status()).isEqualTo(HttpStatus.NOT_FOUND);
+                assertThat(error.getMessage()).isEqualTo("Игра не найдена");
+            });
+        assertThatExceptionOfType(LobbyException.class)
+            .isThrownBy(() -> reader.hostView(UUID.randomUUID(), owner))
+            .satisfies(error -> {
+                assertThat(error.status()).isEqualTo(HttpStatus.NOT_FOUND);
+                assertThat(error.getMessage()).isEqualTo("Игра не найдена");
+            });
 
         play.answer(lobby.id(), first.token(), round.roundId(), 1);
         db.update("UPDATE game_quiz_answers SET option_positions=NULL WHERE round_id=? AND player_id=?",
@@ -65,5 +77,17 @@ class PlayViewQueryCountPostgresTest extends LobbyPostgresFixture {
         db.update("UPDATE game_quiz_answers SET option_positions=ARRAY[]::integer[] WHERE round_id=? AND player_id=?",
             round.roundId(), first.playerId());
         assertThat(reader.guestView(lobby.id(), first.token()).chosenOptions()).isEmpty();
+    }
+
+    private long queryCount(JdbcTemplate counted) {
+        return mockingDetails(counted).getInvocations().stream()
+            .filter(invocation -> invocation.getMethod().getName().equals("query"))
+            // Count the innermost public query overload, once per execution.
+            .filter(invocation -> {
+                var types = invocation.getMethod().getParameterTypes();
+                return (types.length == 3 && types[0] == PreparedStatementCreator.class)
+                    || (types.length == 2 && types[0] == String.class && types[1] == ResultSetExtractor.class);
+            })
+            .count();
     }
 }
