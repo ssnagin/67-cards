@@ -197,14 +197,14 @@ CARDS_GAME_TEST_DB_PASSWORD='<пароль тестовой БД>' \
 
 ### 8.4.1. `node --test` (чистые JS/TS-модули)
 
-Запуск из `frontend` (Node 24; проверено на Node `v24.22.1`):
+Запуск из `frontend` (Node 24+; проверено на Node 25/26):
 
 ```bash
 cd frontend
 node --test test/*.test.mjs
 ```
 
-Скрипта `test` в `frontend/package.json` нет — команда запускается напрямую. В `frontend/test` шесть файлов и **13 тестов**; фактический результат 19.12.2026: **13 passed, 0 failed** (`duration_ms ~1064`). Тесты импортируют `.mjs`-утилиты и `app/composables/content/useCardDraft.ts` (Node 24 исполняет TypeScript-файл без сборки).
+Скрипта `test` в `frontend/package.json` нет — команда запускается напрямую. В `frontend/test` девять файлов и **33 теста**; фактический результат: **33 passed, 0 failed**. Тесты импортируют `.mjs`/`.ts`-модули (Node исполняет TypeScript без сборки).
 
 | Файл | Тестов | Что проверяет |
 |---|---:|---|
@@ -214,8 +214,12 @@ node --test test/*.test.mjs
 | `notebook.test.mjs` | 2 | `parseCardLine` разбивает вопрос/ответ по `->`/типизированному разделителю и не ломается на вложенных `->`; `sameCardLine` считает типизированный и отображаемый разделитель одной карточкой |
 | `outline.test.mjs` | 9 | `parseOutline`/`outlineCard`: ответ остаётся на родителе, вложенные пункты — отдельные карточки; ошибки `invalid-answer`, `conflicting-answer`, `empty-question`, невидимый разделитель `\u2063`; `repairOutlineDeletion` сохраняет ответ при удалении/замене вопроса и не переносит ответ на соседа |
 | `tables.test.mjs` | 1 | `setTable` добавляет/меняет таблицы, сохраняя остальные блоки, и бросает `missing-table` при неверном индексе |
+| `game-editor.test.mjs` | 6 | метаданные и неизвестные типы этапов, фабрики шести механик и независимость вложенных структур, presentation/доступность коллекций, перемещение элементов, legacy-черновики, `deepEqualJson`/`mergeSavePayload` |
+| `game-editor-validation.test.mjs` | 5 | граничные значения валидаторов викторины, рынка, рулетки, кейса, аукциона, «Своей игры», общих настроек; нормализация `maxBet` не мутирует форму |
+| `game-autosave.test.mjs` | 9 | debounce последнего снимка, сериализация запросов, сохранение правок во время запроса, объединение источников с актуальной ревизией, ошибка/retry, отмена расписания, валидационная ошибка, свежесть ответа, конфликт ревизий, сброс контекста при смене игры |
 
-Это тесты вспомогательной логики; рендер Vue-компонентов, composable'ов `useApi`/auth и страниц ими не покрыт.
+
+Это тесты вспомогательной логики, чистых функций редактора игр и контроллера автосохранения; рендер Vue-компонентов, `useApi`/auth и страниц ими не покрыт.
 
 ### 8.4.2. ESLint
 
@@ -225,7 +229,7 @@ npm run lint        # eslint .
 npm run lint:fix    # eslint . --fix
 ```
 
-Конфигурация: `eslint.config.mjs` использует `withNuxt()` из `@nuxt/eslint` и игнорирует `app/utils/roulette-scene/**` (вендорный код). Фактический запуск 19.12.2026: **exit 0, замечаний нет**. В production-workflow frontend `npm run lint` выполняется перед сборкой.
+Конфигурация: `eslint.config.mjs` использует `withNuxt()` из `@nuxt/eslint` и игнорирует `app/utils/roulette-scene/**` (вендорный код). Фактический запуск: **exit 0, замечаний нет**. В production-workflow frontend `npm run lint` выполняется перед сборкой.
 
 ### 8.4.3. `nuxt typecheck` (актуальные предсуществующие ошибки)
 
@@ -274,7 +278,7 @@ NUXT_APP_BASE_URL=/67-cards/ NUXT_PUBLIC_API_BASE=https://backend-ssnagin.ssngn.
 2. **Backend-тесты.** Запустить затронутые классы, затем полный `test` при доступном Docker; убедиться, что интеграционные тесты не пропущены (в отчёте не skipped) — особенно `LobbyPostgresTest`/`GameConstructorPostgresTest`/`*HttpTest`.
 3. **Контракт API.** Проверить пути/методы/DTO одновременно в контроллере, `frontend/app/utils/apiEndpoints.ts` и (если есть) тестах; коды ошибок и `Cache-Control` не изменились неожиданно.
 4. **Frontend-типы.** `npx nuxt typecheck`: не появилось новых ошибок относительно четырёх перечисленных; `npm run lint` — 0 ошибок.
-5. **Frontend-логика.** `node --test test/*.test.mjs` — 13/13; при изменении утилит добавить/обновить тест.
+5. **Frontend-логика.** `node --test test/*.test.mjs` — 33/33; при изменении утилит добавить/обновить тест.
 6. **Браузер/мобилки/презентация** (если запрошено): пройти сценарий на ширинах игрока 320×568, 360×800, 390×844; ведущего/автора 1024×768, 1280×800, 1440×900; презентации 1920×1080. Проверить длинные имена/тексты, 30 игроков, нулевые/отрицательные балансы, состояния загрузки/пусто/ошибка/оффлайн, клавиатурный фокус, `prefers-reduced-motion`, контраст.
 7. **Безопасность.** Для нового маршрута: кто может (владелец/любой аккаунт/гость с токеном/аноним), нет ли чужих данных в DTO, не раскрывается ли ответ до `RESULT`, не логируются ли секреты, учтены ли лимиты загрузок и `no-store` для приватных ответов.
 8. **Документация.** Обновить `docs/architecture` и при необходимости `docs/design`/`README`.
@@ -384,7 +388,7 @@ NUXT_APP_BASE_URL=/67-cards/ NUXT_PUBLIC_API_BASE=https://backend-ssnagin.ssngn.
 - **Без Docker интеграционные тесты молча пропускаются.** `@Testcontainers(disabledWithoutDocker=true)` и `assumeTrue` дают skipped, а не fail; зелёный `gradlew test` без Docker не означает проверку HTTP/PostgreSQL/Mongo. `GarageIntegrationTest` и `DemoIntegrationTest` пропускаются без `CARDS_TEST_GARAGE=true`.
 - **Внешний PostgreSQL через `CARDS_GAME_TEST_JDBC_URL`** не заменяет Testcontainers для `AuthenticatedApiTest` и `RegistrationPostgresTest`; к тому же внешнему серверу нужен пользователь `cards_test`.
 - **Нет E2E/браузерных тестов.** В `frontend` нет Playwright/Cypress/Vitest; компоненты Vue, `useApi`, плагины `00.auth-config`, `00.tuna-fetch.client`, `01.auth-refresh`, `useAuthSession` (single-flight/повторы) и вёрстка страниц автоматически не проверяются. Отдельный нагрузочный комплект `load-tests/` (k6, см. `load-tests/README.md` и `docs/load-testing-2026-12-18.md`) ручной и не входит в CI.
-- **Frontend-покрытие узкое:** 6 файлов/13 тестов проверяют только `useCardDraft` и утилиты `case-reel`, `jeopardy-board`, `notebook`, `outline`, `tables`. Нет тестов на остальные composable'ы, редакторы, компоненты, доступность и адаптивность.
+- **Frontend-покрытие узкое:** 9 файлов/33 теста проверяют `useCardDraft`, утилиты и чистую логику/автосохранение редактора игр; Vue-компоненты и браузерные сценарии не покрыты. Нет тестов на остальные composable'ы, редакторы, компоненты, доступность и адаптивность.
 - **`nuxt typecheck` красный:** 4 предсуществующие ошибки (см. 8.4.3); автоматического гейта нет, поэтому новые ошибки типизации легко пропустить, если не запускать команду вручную.
 - **Узкие места backend-покрытия:**
   - нет HTTP-тестов `/api/auth/refresh`, `/api/auth/logout` как контроллеров (login частично проверяется в `RegistrationPostgresTest`, refresh/logout — только сервис `RefreshTokenPostgresTest`); нет тестов на rate limit (`LobbyJoinLimiter`) и на заголовок `Retry-After`;
@@ -427,7 +431,7 @@ npm run lint
 npx nuxt typecheck
 ```
 
-Ожидаемые результаты на текущем состоянии репозитория: frontend `node --test` — 13/13 passed; `npm run lint` — exit 0; `npx nuxt typecheck` — exit 1 с четырьмя перечисленными ошибками; backend-тесты в рамках подготовки этой документации не запускались (требуют Docker/Testcontainers), их состав и проверки описаны по коду.
+Ожидаемые результаты на текущем состоянии репозитория: frontend `node --test` — 33/33 passed; `npm run lint` — exit 0; `npx nuxt typecheck` — exit 1 с четырьмя предсуществующими ошибками (см. 8.4.3); backend-тесты требуют Docker/Testcontainers.
 
 ## 8.8. Связанные разделы
 

@@ -1,4 +1,4 @@
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useOpenLobby } from '~/composables/content/useOpenLobby'
 import { gameError, useGameDrafts } from '~/composables/content/useGameDrafts'
 import type { GameStage, DynamicBalance } from '~/types/content/game'
@@ -457,6 +457,10 @@ export function useGameEditor() {
       endDrag()
     }, { flush: 'sync' })
     watch([() => route.fullPath, storageKey, legacyLoaded], () => { void gameDocument.loadGame() }, { immediate: true, flush: 'sync' })
+  })
+
+  onBeforeUnmount(() => {
+    autosave.dispose()
   })
 
   const saveStatus = computed(() => {
