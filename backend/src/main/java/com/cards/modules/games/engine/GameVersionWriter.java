@@ -133,10 +133,18 @@ final class GameVersionWriter {
             """, questionId, stage, position, json.writeValueAsString(snapshot.question()),
             json.writeValueAsString(snapshot.answer()), card.getImageId() == null ? null : UUID.fromString(card.getImageId()), card.getDeckId(),
             "ALL".equals(card.getAnswerRule()) ? "ALL" : "ANY");
-        for (int index = 0; index < snapshot.options().size(); index++) {
-            var option = snapshot.options().get(index);
-            db.update("INSERT INTO event_version_options (question_id, position, text, correct) VALUES (?, ?, ?, ?)",
-                questionId, index, option.text(), option.correct());
+        if (!snapshot.options().isEmpty()) {
+            // Oral questions have no options; choice questions keep their published order.
+            var values = String.join(",", java.util.Collections.nCopies(snapshot.options().size(), "(?,?,?,?)"));
+            var params = new java.util.ArrayList<Object>();
+            for (int index = 0; index < snapshot.options().size(); index++) {
+                var option = snapshot.options().get(index);
+                params.add(questionId);
+                params.add(index);
+                params.add(option.text());
+                params.add(option.correct());
+            }
+            db.update("INSERT INTO event_version_options (question_id, position, text, correct) VALUES " + values, params.toArray());
         }
         return questionId;
     }

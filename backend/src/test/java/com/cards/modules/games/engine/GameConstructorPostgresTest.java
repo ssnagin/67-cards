@@ -133,6 +133,12 @@ class GameConstructorPostgresTest {
         publishedVersion(event, 1);
         assertThat(db.queryForList("SELECT answer_rule FROM event_version_questions ORDER BY position", String.class))
             .containsExactly("ANY", "ALL");
+        assertThat(db.queryForList("""
+            SELECT q.position || ':' || o.position || ':' || o.text || ':' || o.correct
+            FROM event_version_questions q JOIN event_version_options o ON o.question_id=q.id
+            ORDER BY q.position, o.position
+            """, String.class)).containsExactly("0:0:Венера:false", "0:1:Марс:true",
+                "1:0:Венера:false", "1:1:Марс:true");
     }
 
     @Test
