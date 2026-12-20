@@ -124,8 +124,8 @@ onMounted(() => { void refreshLobbies() })
         title="Мои игры"
       >
         <template #actions>
-          <button type="button" class="btn-primary" :disabled="!user || gamesPending" @click="openGameEditor">
-            <AppIcon name="plus" :size="16" /> {{ gamesPending ? 'Создаём…' : 'Создать игру' }}
+          <button type="button" class="btn-primary !px-3" :disabled="!user || gamesPending" :aria-label="gamesPending ? 'Создаём…' : 'Создать игру'" :title="gamesPending ? 'Создаём…' : 'Создать игру'" @click="openGameEditor">
+            <AppIcon name="plus" :size="16" />
           </button>
         </template>
       </PageHeader>
@@ -146,8 +146,8 @@ onMounted(() => { void refreshLobbies() })
                 <span>Игроков: <strong class="text-content">{{ lobby.playerCount }}/30</strong></span>
               </p>
             </div>
-            <NuxtLink :to="`/sessions/${lobby.id}`" class="btn-primary relative z-10">
-              <AppIcon name="play" :size="15" /> Вернуться в лобби
+            <NuxtLink :to="`/sessions/${lobby.id}`" class="btn-primary relative z-10 !px-3" aria-label="Вернуться в лобби" title="Вернуться в лобби">
+              <AppIcon name="arrow-left" :size="15" />
             </NuxtLink>
           </div>
         </div>
@@ -238,11 +238,11 @@ onMounted(() => { void refreshLobbies() })
                 />
               </div>
               <div v-else class="mt-auto flex flex-wrap items-center gap-2 border-t-2 border-dashed border-divider pt-4">
-                <button type="button" class="btn-primary flex-1 basis-32" :disabled="!!openingGame" :aria-label="`Открыть лобби игры «${game.title}»`" @click="playGame(game.id)">
-                  <AppIcon name="play" :size="15" /> {{ openingGame === game.id ? 'Открываем…' : 'Играть' }}
+                <button type="button" class="btn-primary !px-3" :disabled="!!openingGame" :aria-label="openingGame === game.id ? `Открываем лобби игры «${game.title}»…` : `Играть в игру «${game.title}»`" :title="openingGame === game.id ? 'Открываем…' : 'Играть'" @click="playGame(game.id)">
+                  <AppIcon name="play" :size="15" />
                 </button>
-                <NuxtLink :to="`/games/${game.id}`" class="btn-secondary" :aria-label="`Редактировать игру «${game.title}»`">
-                  <AppIcon name="pen" :size="15" /> Изменить
+                <NuxtLink :to="`/games/${game.id}`" class="btn-secondary !px-3" :aria-label="`Редактировать игру «${game.title}»`" :title="`Редактировать игру «${game.title}»`">
+                  <AppIcon name="pen" :size="15" />
                 </NuxtLink>
                 <button type="button" class="icon-btn hover:!border-danger/40 hover:!text-danger" :aria-label="`Удалить игру «${game.title}»`" :disabled="!!deletingGame" @click="confirmDeleteGame = { id: game.id, title: game.title }">
                   <AppIcon name="trash" :size="16" />

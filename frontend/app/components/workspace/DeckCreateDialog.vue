@@ -145,8 +145,8 @@ function onKey(event: KeyboardEvent) {
         <p v-if="error" class="mt-4 text-sm font-semibold text-danger" role="alert"><span aria-hidden="true">✕ </span>{{ error }}</p>
 
         <div class="mt-6 flex flex-wrap items-center gap-2 border-t-2 border-dashed border-divider pt-4">
-          <button type="submit" class="btn-primary" :disabled="saving || !newTitle.trim()">
-            <AppIcon name="plus" :size="16" /> {{ saving ? 'Создаём…' : 'Создать коллекцию' }}
+          <button type="submit" class="btn-primary !px-3" :disabled="saving || !newTitle.trim()" :aria-label="saving ? 'Создаём…' : 'Создать коллекцию'" :title="saving ? 'Создаём…' : 'Создать коллекцию'">
+            <AppIcon name="plus" :size="16" />
           </button>
           <button type="button" class="btn-ghost" :disabled="saving" @click="emit('close')">Отмена</button>
         </div>

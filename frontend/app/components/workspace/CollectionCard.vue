@@ -95,8 +95,8 @@ async function remove() {
     </div>
 
     <div class="mt-5 flex flex-wrap items-center gap-2 border-t-2 border-dashed border-divider pt-4">
-      <NuxtLink :to="{ path: `/decks/${deck.id}`, query: { title: deck.title } }" class="btn-primary flex-1 basis-32">
-        <AppIcon name="pen" :size="15" /> Открыть
+      <NuxtLink :to="{ path: `/decks/${deck.id}`, query: { title: deck.title } }" class="btn-primary !px-3" :aria-label="`Открыть коллекцию «${deck.title}»`" :title="`Открыть коллекцию «${deck.title}»`">
+        <AppIcon name="pen" :size="15" />
       </NuxtLink>
       <button type="button" class="icon-btn" :aria-label="`Переименовать коллекцию «${deck.title}»`" :disabled="busy" @click="openRename">
         <AppIcon name="pen" :size="16" />
