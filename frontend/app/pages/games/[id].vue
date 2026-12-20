@@ -108,6 +108,11 @@ const {
           @save="saveGameSettings()"
         />
 
+        <details v-if="localMode" class="retro-panel mt-4">
+          <summary class="min-h-11 cursor-pointer py-2 text-sm font-semibold">Показать исходные данные черновика</summary>
+          <pre class="mt-2 whitespace-pre-wrap break-all rounded-control bg-raised p-3 text-xs">{{ JSON.stringify(localGame, null, 2) }}</pre>
+        </details>
+
         <!-- Этапы -->
         <div class="mt-8 flex flex-wrap items-end justify-between gap-3">
           <div>
