@@ -65,7 +65,7 @@ test('case validates launch mode, sector effects and positive weight', () => {
   assert.equal(validateCaseSettings({ ...settings, sectors: [{ ...sector, kind: 'PERCENT', amount: null, minPercent: 50, maxPercent: 10 }] }).valid, false)
   assert.equal(validateCaseSettings({ ...settings, sectors: [{ ...sector, kind: 'UNKNOWN' }] }).valid, false)
   assert.equal(validateCaseSettings({ ...settings, sectors: [{ ...sector, title: 'ok', kind: 'PERCENT', amount: null, minPercent: -100, maxPercent: 1000, weight: 1 }] }).valid, true)
-  assert.equal(validateCaseSettings({ ...settings, sectors: [{ ...sector, title: 'ok', weight: 1 }] }).issues[0].message, CASE_ERROR)
+  assert.equal(validateCaseSettings({ ...settings, sectors: [{ ...sector, title: 'ok', amount: 1000000001, weight: 1 }] }).issues[0].message, CASE_ERROR)
 })
 
 test('auction and jeopardy validators preserve limits and penalty semantics', () => {
