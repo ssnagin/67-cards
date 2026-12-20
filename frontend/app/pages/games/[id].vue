@@ -701,8 +701,9 @@ const saveStatus = computed(() => {
               <button type="button" class="icon-btn" :disabled="pending" :aria-expanded="gameSettingsOpen" aria-label="Общие настройки" title="Общие настройки" @click="showGameSettings">
                 <AppIcon name="settings" :size="16" />
               </button>
-              <button type="button" class="btn-primary !px-3" :disabled="pending" aria-label="Играть" title="Играть" @click="openLobby">
+              <button type="button" class="btn-primary play-cta min-h-12 px-5 gap-2.5 text-base rounded-control" :disabled="pending" aria-label="Играть" title="Играть" @click="openLobby">
                 <AppIcon name="play" :size="16" />
+                <span class="font-bold">Играть</span>
               </button>
             </div>
           </div>
@@ -1162,5 +1163,56 @@ const saveStatus = computed(() => {
 
 .settings-input :deep(select) {
   @apply !min-h-11 !w-full !rounded-control !border-2 !border-divider !bg-surface !pl-3.5 !pr-10 !py-2 !text-[15px] !leading-5 !text-content !shadow-none !ring-0 transition-colors hover:!border-navy-300 focus:!border-teal-500 focus:!ring-2 focus:!ring-teal-500/35 focus:!outline-none disabled:!cursor-not-allowed disabled:!opacity-60;
+}
+
+/* Анимации кнопки "Играть" */
+.play-cta {
+  position: relative;
+  overflow: hidden;
+}
+
+.play-cta::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent);
+  transition: left 0.45s ease;
+}
+
+.play-cta:hover::after {
+  left: 100%;
+}
+
+@keyframes play-nudge {
+  0% { transform: translateX(0); }
+  50% { transform: translateX(2px); }
+  100% { transform: translateX(0); }
+}
+
+.play-cta:hover :deep(svg) {
+  animation: play-nudge 0.45s ease;
+}
+
+.play-cta:active {
+  transform: translateY(1px) scale(0.97);
+}
+
+.play-cta:active :deep(svg) {
+  transform: scale(0.95) rotate(2deg);
+}
+
+/* Отключение анимаций при предпочтениях пользователя */
+@media (prefers-reduced-motion: reduce) {
+  .play-cta::after,
+  .play-cta:hover :deep(svg),
+  .play-cta:active,
+  .play-cta:active :deep(svg) {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
 }
 </style>
