@@ -122,6 +122,21 @@ class GameConstructorPostgresTest {
     }
 
     @Test
+    void publishesMoreOptionsThanOnePostgresStatementCanBind() throws Exception {
+        var card = quizCard();
+        card.setQuizOptions(java.util.stream.IntStream.range(0, 16_384).mapToObj(i -> "Вариант " + i).toList());
+        card.setCorrectOption(2);
+        provideCards("astronomy", List.of(card));
+        UUID event = UUID.randomUUID();
+        assertThat(save(event, new GameModels.SaveRequest("Игра", 0L, List.of(stage("Викторина", "astronomy"))))
+            .getResponse().getStatus()).isEqualTo(200);
+        publishedVersion(event, 1);
+        assertThat(db.queryForObject("SELECT count(*) FROM event_version_options", Integer.class)).isEqualTo(16_384);
+        assertThat(db.queryForObject("SELECT count(*) FROM event_version_options WHERE position=16383", Integer.class)).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT position FROM event_version_options WHERE correct", Integer.class)).isEqualTo(2);
+    }
+
+    @Test
     void publishedQuestionsPreserveAnswerRulesAndOrder() throws Exception {
         var first = quizCard();
         var second = quizCard();

@@ -20,6 +20,7 @@ import java.util.UUID;
 
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 final class GameVersionWriter {
+    private static final int OPTIONS_PER_INSERT = 500;
     private final JdbcTemplate db;
     private final CardService cards;
     private final AccessService access;
@@ -129,11 +130,12 @@ final class GameVersionWriter {
             """, questionId, stage, position, json.writeValueAsString(snapshot.question()),
             json.writeValueAsString(snapshot.answer()), card.getImageId() == null ? null : UUID.fromString(card.getImageId()), card.getDeckId(),
             "ALL".equals(card.getAnswerRule()) ? "ALL" : "ANY");
-        if (!snapshot.options().isEmpty()) {
-            // Oral questions have no options; choice questions keep their published order.
-            var values = String.join(",", java.util.Collections.nCopies(snapshot.options().size(), "(?,?,?,?)"));
+        for (int start = 0; start < snapshot.options().size(); start += OPTIONS_PER_INSERT) {
+            // Bound the parameter count, including for legacy cards without an option limit.
+            int end = Math.min(start + OPTIONS_PER_INSERT, snapshot.options().size());
+            var values = String.join(",", java.util.Collections.nCopies(end - start, "(?,?,?,?)"));
             var params = new java.util.ArrayList<Object>();
-            for (int index = 0; index < snapshot.options().size(); index++) {
+            for (int index = start; index < end; index++) {
                 var option = snapshot.options().get(index);
                 params.add(questionId);
                 params.add(index);
