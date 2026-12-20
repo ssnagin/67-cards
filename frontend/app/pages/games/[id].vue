@@ -857,12 +857,10 @@ const saveStatus = computed(() => {
               </div>
 
               <div v-if="editingStage === stage.id && stageForm" class="space-y-5 border-t-2 border-divider bg-surface p-4 sm:p-5">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <h3 class="heading-display text-lg">Настройки этапа «{{ stageDisplayTitle(stage) }}»</h3>
-                  <div class="flex flex-wrap items-center gap-2">
+                <h3 class="sr-only">Настройки этапа «{{ stageDisplayTitle(stage) }}»</h3>
+                <div v-if="(stage.type === 'QUIZ' && collectionsById.has(stage.deckId ?? '')) || (stageForm.jeopardy && stageForm.deckId)" class="flex flex-wrap items-center gap-2">
                     <NuxtLink v-if="stage.type === 'QUIZ' && collectionsById.has(stage.deckId ?? '')" :to="`/decks/${stage.deckId}`" class="link text-sm">Открыть карточки</NuxtLink>
                     <NuxtLink v-if="stageForm.jeopardy && stageForm.deckId" :to="`/decks/${stageForm.deckId}`" class="link text-sm">Редактировать категории и карточки</NuxtLink>
-                  </div>
                 </div>
 
                 <p v-if="stageDeckWarning(stage)" class="rounded-control border-2 border-danger/40 bg-red-50 px-3 py-2 text-sm font-semibold text-danger" role="alert">{{ stageDeckWarning(stage) }}</p>
@@ -888,7 +886,7 @@ const saveStatus = computed(() => {
                 <form class="space-y-5" @submit.prevent="saveStageSettings()">
                   <!-- Викторина -->
                   <fieldset v-if="stageForm.quiz" class="min-w-0 rounded-control bg-canvas p-4">
-                    <legend class="px-1.5 text-sm font-bold text-teal-700">Правила викторины</legend>
+                    <legend class="sr-only">Правила викторины</legend>
                     <div class="grid gap-4 sm:grid-cols-2">
                       <label class="block text-sm font-semibold">Время ответа, сек.<NumberInput v-model.number="stageForm.quiz.seconds" class="settings-input" min="1" max="3600" required /></label>
                       <label class="block text-sm font-semibold">Баллы за верный ответ<NumberInput v-model.number="stageForm.quiz.points" class="settings-input" min="0" max="1000000" required /></label>
@@ -900,7 +898,7 @@ const saveStatus = computed(() => {
 
                   <!-- Своя игра -->
                   <fieldset v-if="stageForm.jeopardy" class="min-w-0 space-y-4 rounded-control bg-canvas p-4">
-                    <legend class="px-1.5 text-sm font-bold text-terracotta-700">Правила «Своей игры»</legend>
+                    <legend class="sr-only">Правила «Своей игры»</legend>
                     <p class="text-sm leading-6 text-muted">Категории и стоимость вопросов задаются в коллекции. Право ответа получает первый нажавший «Готов».</p>
                     <fieldset class="space-y-2 rounded-control border-2 border-divider bg-surface p-3">
                       <legend class="px-1 text-sm font-bold">Выбор вопроса</legend>
@@ -966,7 +964,7 @@ const saveStatus = computed(() => {
 
                   <!-- Рынок -->
                   <fieldset v-if="stageForm.market" class="min-w-0 space-y-4 rounded-control bg-canvas p-4">
-                    <legend class="px-1.5 text-sm font-bold text-orange-700">Рынок прогнозов</legend>
+                    <legend class="sr-only">Рынок прогнозов</legend>
                     <div class="grid gap-4 sm:grid-cols-2">
                       <label class="block text-sm font-semibold sm:col-span-2">Событие<UTextarea v-model="stageForm.market.question" class="settings-input" :maxlength="500" :rows="2" placeholder="Утонет ли Губка Боб?" /></label>
                       <MediaUpload class="sm:col-span-2" :path="`/api/events/${route.params.id}/images`" :image-id="stageForm.market.imageId" @update:image-id="stageForm.market.imageId = $event" />
@@ -1002,7 +1000,7 @@ const saveStatus = computed(() => {
 
                   <!-- Рулетка -->
                   <fieldset v-if="stageForm.roulette" class="min-w-0 space-y-4 rounded-control bg-canvas p-4">
-                    <legend class="px-1.5 text-sm font-bold text-sage-700">Рулетка</legend>
+                    <legend class="sr-only">Рулетка</legend>
                     <div class="grid gap-4 sm:grid-cols-3">
                       <label class="block text-sm font-semibold">Время ставок, сек.<NumberInput v-model.number="stageForm.roulette.seconds" class="settings-input" min="1" max="3600" required /></label>
                       <label class="block text-sm font-semibold">Минимальная ставка<NumberInput v-model.number="stageForm.roulette.minBet" class="settings-input" min="1" max="1000000" required /></label>
@@ -1025,7 +1023,7 @@ const saveStatus = computed(() => {
 
                   <!-- Кейс -->
                   <fieldset v-if="stageForm.caseSettings" class="min-w-0 space-y-4 rounded-control bg-canvas p-4">
-                    <legend class="px-1.5 text-sm font-bold text-terracotta-700">Кейс</legend>
+                    <legend class="sr-only">Кейс</legend>
                     <label class="block max-w-xs text-sm font-semibold">Запуск этапа
                       <USelect
                         class="mt-1.5"
@@ -1064,7 +1062,7 @@ const saveStatus = computed(() => {
 
                   <!-- Аукцион -->
                   <fieldset v-if="stageForm.auction" class="min-w-0 space-y-4 rounded-control bg-canvas p-4">
-                    <legend class="px-1.5 text-sm font-bold text-navy-700">Аукцион</legend>
+                    <legend class="sr-only">Аукцион</legend>
                     <div class="grid gap-4 sm:grid-cols-2">
                       <label class="block text-sm font-semibold">Завершение торгов
                         <USelect v-model="stageForm.auction.closeMode" class="mt-1.5" :options="[{ label: 'По таймеру', value: 'TIMED' }, { label: 'Решением ведущего (без таймера)', value: 'HOST' }]" />
