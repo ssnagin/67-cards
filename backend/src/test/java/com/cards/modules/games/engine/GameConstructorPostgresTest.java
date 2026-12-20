@@ -298,6 +298,8 @@ class GameConstructorPostgresTest {
         assertThat(save(event, request).getResponse().getStatus()).isEqualTo(200);
         assertThat(db.queryForList("SELECT weight FROM event_draft_roulette_sectors ORDER BY number", Integer.class))
             .containsExactlyElementsOf(weights);
+        assertThat(db.queryForList("SELECT kind || ':' || multiplier::text FROM event_draft_roulette_multipliers ORDER BY kind", String.class))
+            .containsExactly("BLACK:2.00", "EVEN:2.00", "NUMBER:36.00", "ODD:2.00", "RED:1.50");
         mvc.perform(get("/api/events/{id}", event)).andExpect(status().isOk()).andExpect(jsonPath("$.stages[0].roulette.weights[7]").value(8)).andExpect(jsonPath("$.stages[0].roulette.multipliers[1]").value(1.5));
         publishedVersion(event, 1);
         assertThat(db.queryForObject("SELECT weight FROM event_version_roulette_sectors WHERE number=7", Integer.class)).isEqualTo(8);

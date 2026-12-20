@@ -199,8 +199,13 @@ public class GameService {
                 var r = stage.roulette();
                 db.update("INSERT INTO event_draft_roulette_settings VALUES (?,?,?,?,?)", id, stage.id(), r.seconds(), r.minBet(), r.maxBet());
                 RouletteSectorWriter.draft(db, id, stage.id(), r.weights());
-                var kinds = List.of("NUMBER", "RED", "BLACK", "EVEN", "ODD");
-                for (int i = 0; i < kinds.size(); i++) db.update("INSERT INTO event_draft_roulette_multipliers VALUES (?,?,?,?)", id, stage.id(), kinds.get(i), r.multipliers().get(i));
+                // All five fixed bet types form one atomic draft snapshot.
+                db.update("""
+                    INSERT INTO event_draft_roulette_multipliers (event_id,stage_id,kind,multiplier)
+                    VALUES (?,?,'NUMBER',?), (?,?,'RED',?), (?,?,'BLACK',?), (?,?,'EVEN',?), (?,?,'ODD',?)
+                    """, id, stage.id(), r.multipliers().get(0), id, stage.id(), r.multipliers().get(1),
+                    id, stage.id(), r.multipliers().get(2), id, stage.id(), r.multipliers().get(3),
+                    id, stage.id(), r.multipliers().get(4));
             } else if (stage.type().equals("AUCTION")) {
                 var a = stage.auction();
                 db.update("INSERT INTO event_draft_auction_settings (event_id,stage_id,seconds,minimum_step,extension_seconds,close_mode,step_type,dispute_method,no_bid_action) VALUES (?,?,?,?,?,?,?,?,?)",
