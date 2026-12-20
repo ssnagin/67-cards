@@ -14,7 +14,7 @@ import { useInviteUrl } from '~/composables/lobby/useInviteUrl'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type HostLobbySession, type GameView, type JeopardyView, type AuctionView, type RouletteView, type CaseView } from '~/utils/apiEndpoints'
 import { boardRows, boardQuestion } from '~/utils/content/jeopardy-board.mjs'
-import { readDisplaySession } from '~/utils/content/display-session.mjs'
+import { currentDisplaySession, readDisplaySession } from '~/utils/content/display-session.mjs'
 import type { ContentBlock } from '~/types/content/card'
 import auth from '~/middleware/auth/auth'
 
@@ -91,10 +91,10 @@ const showLeaderDraw = computed(() => Boolean(game.value?.leaderDraw && revealRe
 const leaderDie = computed(() => ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'][(game.value?.leaderDraw?.face ?? 1) - 1])
 
 async function refresh() {
+  const id = String(route.params.id)
   try {
-    const id = String(route.params.id)
     const { session: nextSession, game: nextGame } = await readDisplaySession(
-      session.value,
+      currentDisplaySession(session.value, id),
       () => api.request(apiEndpoints.sessions.get(id)),
       () => api.request(apiEndpoints.sessions.game(id)),
     )
@@ -102,15 +102,20 @@ async function refresh() {
     const nextAuction = nextGame?.type === 'AUCTION' && nextGame.roundId ? await api.request(apiEndpoints.sessions.auction(id)) : undefined
     const nextRoulette = nextGame?.type === 'ROULETTE' && nextGame.roundId ? await api.request(apiEndpoints.sessions.roulette(id)) : undefined
     const nextCase = nextGame?.type === 'CASE' && nextGame.roundId ? await api.request(apiEndpoints.sessions.case(id)) : undefined
-    if (stopped) return
+    if (stopped || String(route.params.id) !== id) return
     session.value = nextSession; game.value = nextGame; board.value = nextBoard; auction.value = nextAuction; roulette.value = nextRoulette; caseState.value = nextCase
     if (nextGame) offset.value = Date.parse(nextGame.serverNow) - Date.now()
     error.value = ''
     await nextTick()
     measureStage()
-  } catch { if (!stopped) error.value = 'Связь потеряна. Восстанавливаем подключение…' }
+  } catch { if (!stopped && String(route.params.id) === id) error.value = 'Связь потеряна. Восстанавливаем подключение…' }
   finally { if (!stopped) timer = setTimeout(refresh, 1000) }
 }
+watch(() => route.params.id, () => {
+  // Never keep a previous room's content visible under a different session URL.
+  session.value = undefined; game.value = undefined; board.value = undefined
+  auction.value = undefined; roulette.value = undefined; caseState.value = undefined; error.value = ''
+})
 onMounted(() => {
   updateViewport()
   window.addEventListener('resize', updateViewport)

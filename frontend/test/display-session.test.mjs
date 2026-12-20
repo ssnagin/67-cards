@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readDisplaySession } from '../app/utils/content/display-session.mjs'
+import { currentDisplaySession, readDisplaySession } from '../app/utils/content/display-session.mjs'
+
+test('display does not reuse another room after a route change', () => {
+  const session = { id: 'first', status: 'RUNNING' }
+  assert.equal(currentDisplaySession(session, 'first'), session)
+  assert.equal(currentDisplaySession(session, 'second'), undefined)
+})
 
 test('display polls the lobby until the game starts', async () => {
   let games = 0
