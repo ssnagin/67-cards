@@ -9,10 +9,13 @@ import AnimatedBalance from '~/components/lobby/AnimatedBalance.vue'
 import MarketScale from '~/components/lobby/MarketScale.vue'
 import AppIcon from '~/components/base/AppIcon.vue'
 import PlayerAvatar from '~/components/ui/PlayerAvatar.vue'
-import NumberInput from '~/components/ui/NumberInput.vue'
 import StatusBadge from '~/components/ui/StatusBadge.vue'
+import ScoreAdjustments from '~/components/lobby/ScoreAdjustments.vue'
+import QuizAnswerButton from '~/components/lobby/QuizAnswerButton.vue'
+import MarketBetForm from '~/components/lobby/MarketBetForm.vue'
+import MarketOutcomeControls from '~/components/lobby/MarketOutcomeControls.vue'
 import { useApi } from '~/composables/api/useApi'
-import { apiEndpoints, type GameView, type ScoreAdjustment } from '~/utils/apiEndpoints'
+import { apiEndpoints, type GameView } from '~/utils/apiEndpoints'
 import type { ContentBlock } from '~/types/content/card'
 
 const props = defineProps<{ sessionId: string; game: GameView; host?: boolean; token?: string; disconnected?: boolean }>()
@@ -44,51 +47,6 @@ async function answerSingle(position: number) {
   try { await action('answer', position) } finally { pendingAnswer.value = null }
 }
 const confirmRoundEnd = ref(false)
-const adjustments = ref<ScoreAdjustment[]>([])
-const adjustmentError = ref('')
-const adjustmentNotice = ref('')
-const adjustmentPlayer = ref('')
-const adjustmentAmount = ref<number | null>(null)
-const adjustmentReason = ref('')
-const pendingAdjustment = ref<{ commandId: string; playerId: string; amount: number; reason: string } | null>(null)
-const confirmingAdjustment = ref(false)
-const adjustmentUncertain = ref(false)
-const pendingKey = `67cards:pending-adjustment:${props.sessionId}`
-async function loadAdjustments() {
-  try { adjustments.value = await api.request(apiEndpoints.sessions.adjustments(props.sessionId)) }
-  catch { adjustmentError.value = 'Не удалось загрузить журнал корректировок.' }
-}
-async function sendAdjustment() {
-  if (!pendingAdjustment.value || busy.value || props.disconnected) return
-  busy.value = true
-  adjustmentError.value = ''
-  sessionStorage.setItem(pendingKey, JSON.stringify(pendingAdjustment.value))
-  try {
-    const result = await api.request(apiEndpoints.sessions.adjust(props.sessionId), { body: pendingAdjustment.value })
-    pendingAdjustment.value = null
-    sessionStorage.removeItem(pendingKey)
-    adjustmentUncertain.value = false
-    confirmingAdjustment.value = false
-    adjustmentAmount.value = null
-    adjustmentReason.value = ''
-    adjustmentNotice.value = 'Корректировка сохранена.'
-    emit('updated', result)
-    await loadAdjustments()
-  } catch (failure) {
-    const response = failure as { statusCode?: number; status?: number; data?: { message?: string } }
-    const status = response.statusCode ?? response.status
-    // A timeout or server error may have occurred after commit, so keep the same command for retry.
-    adjustmentUncertain.value = status === 409 ? false : adjustmentUncertain.value || !status || status >= 500
-    if (!adjustmentUncertain.value) sessionStorage.removeItem(pendingKey)
-    adjustmentError.value = response.data?.message || 'Не удалось подтвердить корректировку. Повторите тот же запрос.'
-  } finally { busy.value = false }
-}
-function prepareAdjustment() {
-  if (!adjustmentPlayer.value || !adjustmentAmount.value || !Number.isInteger(adjustmentAmount.value) || Math.abs(adjustmentAmount.value) > 1000000000 || !adjustmentReason.value.trim()) return
-  pendingAdjustment.value = { commandId: crypto.randomUUID(), playerId: adjustmentPlayer.value, amount: adjustmentAmount.value, reason: adjustmentReason.value.trim() }
-  confirmingAdjustment.value = true
-  adjustmentNotice.value = ''
-}
 const now = ref(Date.now())
 const clockOffset = ref(0)
 let clock: ReturnType<typeof setInterval> | undefined
@@ -139,15 +97,7 @@ watch([() => props.game.phase, countdown, () => props.disconnected], () => {
   if (props.game.phase === 'PREPARING' && countdown.value === 0 && !props.disconnected) void fetchAtStart()
 }, { immediate: true })
 // Sub-second refresh prevents a one-second round from ending before controls unlock.
-onMounted(() => {
-  if (props.host) {
-    try {
-      const saved = sessionStorage.getItem(pendingKey)
-      if (saved) { pendingAdjustment.value = JSON.parse(saved); confirmingAdjustment.value = true; adjustmentUncertain.value = true; adjustmentError.value = 'Предыдущий запрос не подтверждён. Повторите его, чтобы узнать результат.' }
-    } catch { sessionStorage.removeItem(pendingKey) }
-    void loadAdjustments()
-  }
-  clock = setInterval(() => { now.value = Date.now() }, 50) })
+onMounted(() => { clock = setInterval(() => { now.value = Date.now() }, 50) })
 onBeforeUnmount(() => { disposed = true; generation++; clearInterval(clock); clearTimeout(openTimer) })
 async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'reveal-preset' | 'start-video' | 'skip-video', option = 0, amount = 0) {
   const roundId = props.game.roundId
@@ -249,52 +199,36 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'r
 
         <ul class="mt-4 space-y-2">
           <li v-for="option in game.options" :key="option.position" class="overflow-hidden rounded-control border-2" :class="game.type === 'QUIZ' && game.phase === 'RESULT' && (game.correctOptions?.includes(option.position) || game.correctOption === option.position) ? 'border-sage-400 bg-sage-50' : 'border-divider bg-raised'">
-            <component
-              :is="singleChoiceQuiz ? 'button' : 'div'"
-              :type="singleChoiceQuiz ? 'button' : undefined"
-              :disabled="singleChoiceQuiz ? singleChoiceDisabled : undefined"
-              class="block w-full p-3 text-left"
-              :class="singleChoiceQuiz ? 'transition-colors hover:bg-peach-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent' : ''"
-              @click="singleChoiceQuiz && answerSingle(option.position)"
-            >
+            <QuizAnswerButton v-if="singleChoiceQuiz" :option="option" :chosen-option="game.chosenOption" :pending-answer="pendingAnswer" :disabled="singleChoiceDisabled" @select="answerSingle" />
+            <div v-else class="block w-full p-3 text-left">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="min-w-0 break-words font-semibold">
                   {{ option.text }}
                   <span v-if="game.phase === 'RESULT' && (game.correctOptions?.includes(option.position) || game.correctOption === option.position)" class="ml-1 font-bold text-sage-700">✓ Верный исход</span>
                   <span v-else-if="game.phase === 'RESULT' && game.chosenOption === option.position" class="ml-1 font-bold text-danger">✕ Ваш ответ</span>
                 </span>
-                <span v-if="pendingAnswer === option.position" class="badge badge-navy" role="status">Отправляем…</span>
-                <span v-else-if="game.chosenOption === option.position && game.type === 'QUIZ' && !host" class="badge badge-sage">Ответ принят ✓</span>
+                <span v-if="game.chosenOption === option.position && game.type === 'QUIZ' && !host" class="badge badge-sage">Ответ принят ✓</span>
                 <UCheckbox v-if="!host && game.type === 'QUIZ' && game.answerRule === 'ALL' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" :model-value="selectedAnswers.includes(option.position)" :disabled="busy || disconnected || !accepting || game.chosenOption !== null" :aria-label="`Выбрать ${option.text}`" @update:model-value="toggleAnswer(option.position, $event)" />
                 <button v-if="host && game.type === 'MARKET' && game.phase === 'AWAIT_RESULT' && !game.presetOutcomeEnabled" type="button" class="btn-secondary !min-h-10 !px-3 !py-1.5" :disabled="busy || disconnected" @click="confirmation = option.position">Выбрать исход</button>
               </div>
-              <form v-if="!host && game.type === 'MARKET' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" class="mt-3 flex flex-wrap items-end gap-2" @submit.prevent="action('bet', option.position, option.position === 0 ? betA : betB)">
-                <label class="flex items-center gap-2 text-sm font-semibold">Ставка
-                  <NumberInput v-if="option.position === 0" v-model.number="betA" class="!w-28" :min="0" :max="marketMaxBet(0)" required :disabled="busy || disconnected || (!game.allowChange && game.betA > 0)" />
-                  <NumberInput v-else v-model.number="betB" class="!w-28" :min="0" :max="marketMaxBet(1)" required :disabled="busy || disconnected || (!game.allowChange && game.betB > 0)" />
-                </label>
-                <button type="submit" :disabled="busy || disconnected || !accepting || (!game.allowChange && (option.position === 0 ? game.betA > 0 : game.betB > 0))" class="btn-primary !min-h-10 !px-3 !py-1.5">Поставить</button>
-                <span class="text-xs text-muted">Принято: {{ option.position === 0 ? game.betA : game.betB }} · минимум {{ game.minBet }} · максимум {{ marketMaxBet(option.position) }}</span>
-              </form>
-            </component>
+              <MarketBetForm
+                v-if="!host && game.type === 'MARKET' && (game.phase === 'OPEN' || game.phase === 'PREPARING')"
+                :model-value="option.position === 0 ? betA : betB"
+                :accepted="option.position === 0 ? game.betA : game.betB"
+                :min="game.minBet" :max="marketMaxBet(option.position)"
+                :disabled="busy || !!disconnected || (!game.allowChange && (option.position === 0 ? game.betA > 0 : game.betB > 0))"
+                :submit-disabled="!accepting"
+                @update:model-value="value => { if (option.position === 0) betA = value; else betB = value }"
+                @submit="action('bet', option.position, option.position === 0 ? betA : betB)"
+              />
+            </div>
           </li>
         </ul>
-        <div v-if="host && game.type === 'MARKET' && game.phase === 'AWAIT_RESULT' && game.presetOutcomeEnabled && !game.marketVideoAvailable" class="mt-4">
-          <button v-if="!confirmPreset" type="button" class="btn-primary" :disabled="busy || disconnected" @click="confirmPreset = true">Раскрыть заданный исход</button>
-          <div v-else class="rounded-control border-2 border-divider bg-surface p-4" role="group" aria-label="Подтвердить раскрытие результата">
-            <p class="text-sm font-semibold">Раскрыть заданный исход и начислить баллы? Результат нельзя изменить.</p>
-            <div class="mt-3 flex flex-wrap gap-2"><button type="button" class="btn-primary" :disabled="busy || disconnected" @click="action('reveal-preset')">Подтвердить</button><button type="button" class="btn-ghost" :disabled="busy" @click="confirmPreset = false">Отмена</button></div>
-          </div>
-        </div>
-        <div v-if="host && game.type === 'MARKET' && game.phase === 'AWAIT_RESULT' && game.marketVideoAvailable" class="mt-4 space-y-3">
-          <button v-if="!game.marketVideoStarted" type="button" class="btn-primary" :disabled="busy || disconnected" @click="action('start-video')">Показать видео на презентации</button>
-          <p v-else class="text-sm font-semibold" role="status">Видео запущено. После его окончания исход раскроется автоматически.</p>
-          <button v-if="!confirmSkipVideo" type="button" class="btn-ghost" :disabled="busy || disconnected" @click="confirmSkipVideo = true">Раскрыть исход без видео</button>
-          <div v-else class="rounded-control border-2 border-divider bg-surface p-4" role="group" aria-label="Подтвердить раскрытие без видео">
-            <p class="text-sm font-semibold">Пропустить видео и раскрыть исход? Баллы будут начислены, отменить это нельзя.</p>
-            <div class="mt-3 flex flex-wrap gap-2"><button type="button" class="btn-danger" :disabled="busy || disconnected" @click="action('skip-video')">Пропустить и раскрыть</button><button type="button" class="btn-ghost" :disabled="busy" @click="confirmSkipVideo = false">Отмена</button></div>
-          </div>
-        </div>
+        <MarketOutcomeControls
+          v-if="host && game.type === 'MARKET' && game.phase === 'AWAIT_RESULT'"
+          v-model:confirm-preset="confirmPreset" v-model:confirm-skip-video="confirmSkipVideo"
+          :game="game" :busy="busy" :disconnected="disconnected" @action="action($event)"
+        />
 
         <button v-if="!host && game.type === 'QUIZ' && game.answerRule === 'ALL' && (game.phase === 'OPEN' || game.phase === 'PREPARING')" type="button" class="btn-primary mt-4" :disabled="busy || disconnected || !accepting || !selectedAnswers.length || game.chosenOption !== null" @click="action('answer')">{{ busy ? 'Отправляем…' : 'Ответить' }}</button>
 
@@ -319,47 +253,7 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'r
         </div>
       </div>
     </template>
-
-    <!-- Корректировка баллов (только ведущий) -->
-    <section v-if="host" class="retro-panel" aria-label="Корректировка баллов">
-      <details>
-        <summary class="flex min-h-11 cursor-pointer flex-wrap items-center justify-between gap-2 text-lg font-bold">
-          <span class="heading-display text-lg">Корректировка баллов</span>
-        </summary>
-        <p v-if="adjustmentError" role="alert" class="mt-2 rounded-control border-2 border-danger/40 bg-red-50 px-3 py-2 text-sm font-semibold text-danger">{{ adjustmentError }}</p>
-        <p v-if="adjustmentNotice" role="status" class="mt-2 rounded-control border-2 border-sage-400 bg-sage-50 px-3 py-2 text-sm font-semibold text-sage-800">{{ adjustmentNotice }}</p>
-        <form v-if="game.status === 'RUNNING' && !confirmingAdjustment" class="mt-3 space-y-3" @submit.prevent="prepareAdjustment">
-          <label class="block text-sm font-semibold">Игрок
-            <select v-model="adjustmentPlayer" required class="retro-field mt-1">
-              <option value="" disabled>Выберите игрока</option>
-              <option v-for="score in game.scores" :key="score.id" :value="score.id">{{ score.name }} · {{ score.id.slice(0, 8) }} · {{ score.balance }} баллов</option>
-            </select>
-          </label>
-          <div class="grid gap-3 sm:grid-cols-2">
-            <label class="block text-sm font-semibold">Изменение баллов <span class="font-normal text-muted">(±)</span><NumberInput v-model.number="adjustmentAmount" class="mt-1" :min="-1000000000" :max="1000000000" step="1" required /></label>
-            <label class="block text-sm font-semibold">Причина<input v-model="adjustmentReason" maxlength="500" required class="retro-field mt-1"></label>
-          </div>
-          <button type="submit" :disabled="busy || disconnected || !adjustmentAmount || !adjustmentReason.trim()" class="btn-secondary !border-danger/50 !text-danger">Проверить изменение</button>
-        </form>
-        <div v-if="confirmingAdjustment && pendingAdjustment" class="mt-3 rounded-control border-2 border-danger/40 bg-red-50 p-4" role="group" aria-label="Подтверждение корректировки">
-          <p class="text-sm leading-6">Изменить баланс игрока «{{ game.scores.find(score => score.id === pendingAdjustment?.playerId)?.name }}» на <strong>{{ pendingAdjustment.amount }}</strong>? Причина: {{ pendingAdjustment.reason }}. Запись нельзя удалить; исправление вносится отдельной корректировкой.</p>
-          <div class="mt-3 flex flex-wrap gap-2">
-            <button type="button" :disabled="busy || disconnected" class="btn-danger-solid" @click="sendAdjustment">{{ busy ? 'Сохраняем…' : 'Подтвердить или повторить' }}</button>
-            <button v-if="!adjustmentUncertain" type="button" :disabled="busy" class="btn-ghost" @click="confirmingAdjustment = false; pendingAdjustment = null">Отмена</button>
-          </div>
-        </div>
-        <details class="mt-4" @toggle="loadAdjustments">
-          <summary class="min-h-11 cursor-pointer py-2 text-sm font-semibold">Журнал корректировок</summary>
-          <p v-if="!adjustments.length" class="text-sm text-muted">Корректировок пока нет.</p>
-          <ul v-else class="space-y-2">
-            <li v-for="entry in adjustments" :key="entry.id" class="flex items-start gap-2 break-words rounded-control border border-divider bg-surface px-3 py-2 text-sm">
-              <PlayerAvatar :avatar="entry.playerAvatar" :name="entry.playerName" size="sm" />
-              <span class="min-w-0">{{ entry.playerName }} · {{ entry.playerId.slice(0, 8) }}: <strong class="tabular-nums">{{ entry.amount > 0 ? '+' : '' }}{{ entry.amount }}</strong> · {{ entry.reason }} · автор {{ entry.authorId }} · {{ new Date(entry.createdAt).toLocaleString('ru-RU') }}</span>
-            </li>
-          </ul>
-        </details>
-      </details>
-    </section>
+    <ScoreAdjustments v-if="host" v-model:busy="busy" :session-id="sessionId" :game="game" :disconnected="disconnected" @updated="emit('updated', $event)" />
 
     <!-- Рейтинг -->
     <section v-if="visibleScores.length && (game.phase === 'RESULT' || game.status === 'FINISHED')" :key="game.roundId ?? 'final'" class="retro-panel" aria-label="Рейтинг игроков">

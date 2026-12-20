@@ -331,6 +331,8 @@ Tuna при первом открытии домена в браузере мо�
 
 ### 5.8.2. `GamePanel.vue`
 
+`GamePanel` координирует команды раунда и общую блокировку на время запроса. Шаблоны одиночного ответа, формы ставки и управления исходом рынка вынесены в `QuizAnswerButton`, `MarketBetForm` и `MarketOutcomeControls`. `ScoreAdjustments` ведёт форму, повтор команды и журнал корректировок ведущего.
+
 [`components/lobby/GamePanel.vue`](../../frontend/app/components/lobby/GamePanel.vue) — центральная панель игрового раунда. Пропсы: `sessionId`, `game: GameView`, `host?`, `token?` (player-token), `disconnected?`; эмит `updated(game)`. Используется:
 
 - на странице ведущего: `<GamePanel ... host @updated="updateGame" />`;
