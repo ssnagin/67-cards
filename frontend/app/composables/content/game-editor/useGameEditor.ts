@@ -1,13 +1,12 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useOpenLobby } from '~/composables/content/useOpenLobby'
 import { gameError, useGameDrafts } from '~/composables/content/useGameDrafts'
-import type { GameStage, DynamicBalance } from '~/types/content/game'
-import { createAuctionStage, createCaseStage, createJeopardyStage, createMarketStage, createQuizStage, createRouletteStage, defaultDynamicBalance } from '~/utils/game-editor/stageFactories'
+import type { GameStage } from '~/types/content/game'
+import { createAuctionStage, createCaseStage, createJeopardyStage, createMarketStage, createQuizStage, createRouletteStage } from '~/utils/game-editor/stageFactories'
 import { moveItem } from '~/utils/game-editor/stageOrder'
 import { validStages } from '~/utils/game-editor/legacyGame'
-import { deepEqualJson, mergeSavePayload, normalizeStageForSave } from '~/utils/game-editor/stageNormalization'
+import { mergeSavePayload, normalizeStageForSave } from '~/utils/game-editor/stageNormalization'
 import { validateStageSettings } from '~/utils/game-editor/validation/index'
-import { validateDynamicBalance, validateGeneralNumbers } from '~/utils/game-editor/gameValidation'
 import { useGameDocument } from '~/composables/content/game-editor/useGameDocument'
 import { useGameAutosave, type PreparedSave } from '~/composables/content/game-editor/useGameAutosave'
 import { useGameCollections } from '~/composables/content/game-editor/useGameCollections'
@@ -16,6 +15,8 @@ import { useGameStageEditor } from '~/composables/content/game-editor/useGameSta
 import { useGameStageOrder } from '~/composables/content/game-editor/useGameStageOrder'
 import { useGameLegacyTransfer } from '~/composables/content/game-editor/useGameLegacyTransfer'
 import { useGameNavigationGuard } from '~/composables/content/game-editor/useGameNavigationGuard'
+import { useGameTitle } from '~/composables/content/game-editor/useGameTitle'
+import { useGameSettings } from '~/composables/content/game-editor/useGameSettings'
 
 export function useGameEditor() {
 
@@ -71,145 +72,14 @@ export function useGameEditor() {
     onError: message => { validationError.value = message },
   })
 
-  const gameSettingsOpen = ref(false)
-  const initialBalance = ref(0)
-  const transitionEnabled = ref(false)
-  const transitionDelay = ref(10)
-  const dynamicBalance = ref<DynamicBalance>(defaultDynamicBalance())
+  const {
+    gameSettingsOpen, initialBalance, transitionEnabled, transitionDelay, dynamicBalance, gameSettingsDirty,
+    prepareSettingsSave, showGameSettings, saveGameSettings, closeGameSettings, resetGameSettings,
+    scheduleSettingsSave: scheduleGeneralSettingsSave,
+  } = useGameSettings({ serverGame: gameDocument.serverGame, autosave, stageDirty, validationError })
 
-  type SettingsSnapshot = { initialBalance: number; enabled: boolean; delay: number; dynamicBalance: DynamicBalance }
-  function currentSettingsSnapshot(): SettingsSnapshot {
-    return {
-      initialBalance: initialBalance.value,
-      enabled: transitionEnabled.value,
-      delay: transitionDelay.value,
-      dynamicBalance: JSON.parse(JSON.stringify(dynamicBalance.value)) as DynamicBalance,
-    }
-  }
-  function settingsMatch(snapshot: SettingsSnapshot) {
-    return initialBalance.value === snapshot.initialBalance
-      && transitionEnabled.value === snapshot.enabled
-      && transitionDelay.value === snapshot.delay
-      && deepEqualJson(dynamicBalance.value, snapshot.dynamicBalance)
-  }
-  const gameSettingsDirty = computed(() => {
-    const current = gameDocument.serverGame.value
-    if (!current) return false
-    return initialBalance.value !== current.initialBalance
-      || transitionEnabled.value !== (current.transition?.enabled ?? false)
-      || transitionDelay.value !== (current.transition?.delay ?? 10)
-      || !deepEqualJson(dynamicBalance.value, current.dynamicBalance ?? defaultDynamicBalance())
-  })
-
-  function loadSettingsFromServer() {
-    const current = gameDocument.serverGame.value
-    if (!current) return
-    initialBalance.value = current.initialBalance
-    transitionEnabled.value = current.transition?.enabled ?? false
-    transitionDelay.value = current.transition?.delay ?? 10
-    dynamicBalance.value = JSON.parse(JSON.stringify(current.dynamicBalance ?? defaultDynamicBalance())) as DynamicBalance
-  }
-
-  function showGameSettings() {
-    if (!gameDocument.serverGame.value) return
-    if (gameSettingsDirty.value) { validationError.value = 'Сначала сохраните общие настройки.'; return }
-    if (stageDirty.value) { validationError.value = 'Сначала сохраните настройки этапа.'; return }
-    loadSettingsFromServer()
-    gameSettingsOpen.value = !gameSettingsOpen.value
-  }
-
-  function prepareSettingsSave(close: boolean): PreparedSave | null {
-    if (!gameDocument.serverGame.value) return null
-    if (!gameSettingsDirty.value) {
-      return { build: () => null, onSaved: (_game, fresh) => { if (fresh && close) gameSettingsOpen.value = false } }
-    }
-    const snapshot = currentSettingsSnapshot()
-    const numbers = validateGeneralNumbers(snapshot.initialBalance, snapshot.delay)
-    if (!numbers.valid) { validationError.value = numbers.issues[0]!.message; return null }
-    const balance = validateDynamicBalance(snapshot.dynamicBalance)
-    if (!balance.valid) { validationError.value = balance.issues[0]!.message; return null }
-    return {
-      build: base => mergeSavePayload(base, {
-        initialBalance: snapshot.initialBalance,
-        transition: { enabled: snapshot.enabled, delay: snapshot.delay },
-        dynamicBalance: JSON.parse(JSON.stringify(snapshot.dynamicBalance)) as DynamicBalance,
-      }),
-      onSaved: (_game, fresh) => {
-        if (!fresh) return
-        if (settingsMatch(snapshot)) {
-          validationError.value = ''
-          if (close) gameSettingsOpen.value = false
-        }
-      },
-    }
-  }
-
-  async function saveGameSettings(close = true): Promise<boolean> {
-    if (!gameDocument.serverGame.value) return false
-    return await autosave.saveNow('settings', () => prepareSettingsSave(close))
-  }
-
-  async function closeGameSettings() {
-    if (!gameSettingsOpen.value) return
-    if (gameSettingsDirty.value) {
-      const ok = await saveGameSettings(false)
-      if (!ok || gameSettingsDirty.value) return
-    }
-    gameSettingsOpen.value = false
-  }
-
-  function resetGameSettings() {
-    autosave.cancelScheduled('settings')
-    loadSettingsFromServer()
-  }
-
-  const renaming = ref(false)
-  const title = ref('')
-  const titleDirty = computed(() => renaming.value && !!gameDocument.serverGame.value && title.value.trim() !== gameDocument.serverGame.value.title)
-
-  function prepareTitleSave(closeRename: boolean): PreparedSave | null {
-    const base = gameDocument.serverGame.value
-    if (!base) return null
-    const trimmed = title.value.trim()
-    if (!trimmed) {
-      if (closeRename) { validationError.value = 'Введите название игры.'; return null }
-      return { build: () => null }
-    }
-    if (trimmed === base.title) {
-      return { build: () => null, onSaved: (_game, fresh) => { if (fresh && closeRename) renaming.value = false } }
-    }
-    const target = trimmed
-    return {
-      build: baseDoc => baseDoc.title === target ? null : mergeSavePayload(baseDoc, { title: target }),
-      onSaved: (saved, fresh) => {
-        if (!fresh) return
-        if (closeRename) renaming.value = false
-        if (title.value.trim() === target) title.value = saved.title
-        validationError.value = ''
-      },
-    }
-  }
-
-  async function renameGame() {
-    if (!gameDocument.serverGame.value || !title.value.trim()) return
-    if (title.value.trim() === gameDocument.serverGame.value.title) { renaming.value = false; return }
-    await autosave.saveNow('title', () => prepareTitleSave(true))
-  }
-  async function toggleRename() {
-    if (!gameDocument.serverGame.value) return
-    if (renaming.value) { await renameGame(); return }
-    title.value = gameDocument.serverGame.value.title
-    renaming.value = true
-  }
-  function scheduleRename() {
-    if (!gameDocument.serverGame.value) return
-    autosave.schedule('title', 700, () => prepareTitleSave(false))
-  }
-  function cancelRename() {
-    autosave.cancelScheduled('title')
-    renaming.value = false
-    if (gameDocument.serverGame.value) title.value = gameDocument.serverGame.value.title
-  }
+  const { renaming, title, titleDirty, renameGame, toggleRename, scheduleRename, cancelRename, flushTitleIfNeeded } =
+    useGameTitle({ serverGame: gameDocument.serverGame, autosave, validationError })
 
   const basePending = computed(() => gameDocument.loading.value || gameDocument.saving.value || autosave.saving.value || lobbyPending.value)
   const guard = useGameNavigationGuard({
@@ -365,16 +235,6 @@ export function useGameEditor() {
     await addNewStage(createAuctionStage(), true)
   }
 
-  async function flushTitleIfNeeded(forExit: boolean): Promise<boolean> {
-    if (!renaming.value || !gameDocument.serverGame.value) return true
-    if (title.value.trim() === gameDocument.serverGame.value.title) return true
-    if (!title.value.trim()) {
-      validationError.value = forExit ? 'Введите название игры перед выходом.' : 'Введите название игры.'
-      return false
-    }
-    return await autosave.saveNow('title', () => prepareTitleSave(true))
-  }
-
   async function flushAll(forExit = false): Promise<boolean> {
     validationError.value = ''
     if (!await flushTitleIfNeeded(forExit)) return false
@@ -433,10 +293,7 @@ export function useGameEditor() {
   }, { deep: true })
 
   function scheduleSettingsSave() {
-    if (!gameDocument.serverGame.value || localMode.value) return
-    if (!gameSettingsDirty.value) { autosave.cancelScheduled('settings'); return }
-    if (validationError.value) validationError.value = ''
-    autosave.schedule('settings', 900, () => prepareSettingsSave(false))
+    if (!localMode.value) scheduleGeneralSettingsSave()
   }
   watch(initialBalance, scheduleSettingsSave)
   watch([transitionEnabled, transitionDelay], scheduleSettingsSave)

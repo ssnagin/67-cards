@@ -506,6 +506,8 @@ Tuna при первом открытии домена в браузере мо�
 
 ### 5.10.2. Конструктор игры — `pages/games/[id].vue`
 
+`useGameTitle` и `useGameSettings` ведут черновики названия и общих настроек и отправляют правки через общую очередь `useGameAutosave`. `useGameEditor` координирует запись всех правок перед навигацией и открытием лобби.
+
 Страница после декомпозиции выполняет роль композиции: подключает `AppHeader`, `GameEditorHeader`, `GameLegacyNotice`, `GameStagePicker`, `GameStageCard`, `GameStageEditor`, `JeopardyCategoryEditor`, `GameGeneralSettings`, `EmptyState`, `InlineAlert` и `useGameEditor()`. Вся оркестрация состояния находится в `composables/content/game-editor/`.
 
 #### Компоненты и утилиты
