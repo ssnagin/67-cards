@@ -90,7 +90,19 @@ public class PlayService {
         var players = repository.activePlayerIds(id);
         if (players.isEmpty()) throw conflict("Для начала игры нужен хотя бы один игрок");
         int initial = db.queryForObject("SELECT initial_balance FROM event_version_game_settings WHERE version_id=?", Integer.class, session.version());
-        for (UUID player : players) db.update("INSERT INTO game_score_entries (session_id, player_id, kind, amount) VALUES (?, ?, 'INITIAL', ?) ON CONFLICT DO NOTHING", id, player, initial);
+        // Credit the exact player snapshot selected under the session lock in one statement.
+        var placeholders = String.join(",", java.util.Collections.nCopies(players.size(), "?"));
+        var args = new java.util.ArrayList<Object>();
+        args.add(id);
+        args.add(initial);
+        args.add(id);
+        args.addAll(players);
+        db.update("""
+            INSERT INTO game_score_entries (session_id, player_id, kind, amount)
+            SELECT ?, p.id, 'INITIAL', ? FROM session_players p
+            WHERE p.session_id=? AND p.id IN (%s) ORDER BY p.seat
+            ON CONFLICT DO NOTHING
+            """.formatted(placeholders), args.toArray());
         db.update("UPDATE game_sessions SET status='RUNNING' WHERE id=?", id);
         openNext(id, session.version(), null);
         return viewReader.view(id, null);

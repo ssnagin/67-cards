@@ -214,7 +214,7 @@ sequenceDiagram
 - если статус уже `RUNNING` или `FINISHED` — возвращает текущий host-`View` (повторный старт безопасен);
 - если статус не `LOBBY` или `dbNow() >= expires_at` → `409` «Лобби недоступно для запуска»;
 - если нет ни одного активного игрока (`kicked_at IS NULL AND left_at IS NULL`) → `409` «Для начала игры нужен хотя бы один игрок»;
-- читает `initial_balance` из `event_version_game_settings` и для каждого активного игрока вставляет `game_score_entries(kind='INITIAL', round_id=NULL)` через `ON CONFLICT DO NOTHING` (уникальный частичный индекс `game_score_initial_once`);
+- читает `initial_balance` из `event_version_game_settings` и одним `INSERT ... SELECT` вставляет для выбранных активных игроков `game_score_entries(kind='INITIAL', round_id=NULL)` через `ON CONFLICT DO NOTHING` (уникальный частичный индекс `game_score_initial_once`);
 - `UPDATE game_sessions SET status='RUNNING'`, затем `openNext(id, version, null)` — создаёт первый раунд/поле/лот;
 - возвращает host-`View`. Старт идемпотентен по статусу: повтор после successful start не создаёт второй первый раунд и не дублирует `INITIAL`.
 
