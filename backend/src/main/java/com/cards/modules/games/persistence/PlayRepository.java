@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Database access shared by the live-game workflows; callers own the transaction. */
 public final class PlayRepository {
+    private enum BatchedScoreKind { QUIZ, MARKET, ROULETTE }
     private final JdbcTemplate db;
     private final EntityManager entityManager;
     public PlayRepository(JdbcTemplate db, EntityManager entityManager) { this.db = db; this.entityManager = entityManager; }
@@ -87,13 +88,17 @@ public final class PlayRepository {
     public void score(UUID session, UUID player, UUID round, String kind, long amount) { db.update("INSERT INTO game_score_entries (session_id, player_id, round_id, kind, amount) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING", session, player, round, kind, amount); }
     /** Quiz settlement already owns the session lock; preserve idempotency in one insert. */
     public void quizScores(UUID session, UUID round, java.util.Map<UUID, Long> amounts) {
-        batchScores(session, round, amounts, "QUIZ");
+        batchScores(session, round, amounts, BatchedScoreKind.QUIZ);
     }
     /** Market settlement uses the same bounded, idempotent ledger writes. */
     public void marketScores(UUID session, UUID round, java.util.Map<UUID, Long> amounts) {
-        batchScores(session, round, amounts, "MARKET");
+        batchScores(session, round, amounts, BatchedScoreKind.MARKET);
     }
-    private void batchScores(UUID session, UUID round, java.util.Map<UUID, Long> amounts, String kind) {
+    /** Roulette settlement uses the same bounded, idempotent ledger writes. */
+    public void rouletteScores(UUID session, UUID round, java.util.Map<UUID, Long> amounts) {
+        batchScores(session, round, amounts, BatchedScoreKind.ROULETTE);
+    }
+    private void batchScores(UUID session, UUID round, java.util.Map<UUID, Long> amounts, BatchedScoreKind kind) {
         if (amounts.isEmpty()) return;
         var args = new java.util.ArrayList<Object>();
         for (var entry : amounts.entrySet()) {
@@ -102,8 +107,8 @@ public final class PlayRepository {
         }
         if (!args.isEmpty()) insertScores(args, kind);
     }
-    private void insertScores(java.util.List<Object> args, String kind) {
-        // kind is an internal constant; keep parameter counts bounded for imported rounds.
+    private void insertScores(java.util.List<Object> args, BatchedScoreKind kind) {
+        // kind is a closed internal enum; keep parameter counts bounded for imported rounds.
         db.update("INSERT INTO game_score_entries (session_id, player_id, round_id, kind, amount) VALUES "
             + String.join(",", java.util.Collections.nCopies(args.size() / 4, "(?,?,?,'" + kind + "',?)"))
             + " ON CONFLICT DO NOTHING", args.toArray());

@@ -78,7 +78,7 @@ public final class RouletteMode {
             boolean wins = switch (kind) { case "NUMBER" -> Objects.equals(number,result); case "RED" -> RED_NUMBERS.contains(result); case "BLACK" -> result != 0 && !RED_NUMBERS.contains(result); case "EVEN" -> result != 0 && result % 2 == 0; case "ODD" -> result % 2 == 1; default -> false; };
             changes.merge(player, wins ? java.math.BigDecimal.valueOf(amount).multiply(multipliers.get(kind)).setScale(0, java.math.RoundingMode.FLOOR).longValueExact() - amount : -amount, Math::addExact);
         }, round.id());
-        changes.forEach((player, amount) -> repository.score(session, player, round.id(), "ROULETTE", amount));
+        repository.rouletteScores(session, round.id(), changes);
         new DynamicBalance(db).draw(session, round.id());
         db.update("UPDATE game_rounds SET phase='RESULT', result=?, result_at=clock_timestamp() WHERE id=?", result, round.id());
     }
