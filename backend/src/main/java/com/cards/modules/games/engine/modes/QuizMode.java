@@ -71,10 +71,13 @@ public final class QuizMode {
             (rs, row) -> new Answer(rs.getObject(1, UUID.class), rs.getBoolean(2), rs.getTimestamp(3).toInstant()), round.questionId(), round.id());
         int[] values = db.queryForObject("SELECT s.points, q.speed_bonus, q.wrong_penalty FROM event_version_stages s JOIN event_version_quiz_settings q ON q.stage_id=s.id WHERE s.id=?", (rs, row) -> new int[] {rs.getInt(1), rs.getInt(2), rs.getInt(3)}, round.stageId());
         long duration = java.time.Duration.between(round.opened(), round.deadline()).toMillis();
+        var amounts = new java.util.LinkedHashMap<UUID, Long>();
         for (Answer answer : answers) {
             long elapsed = Math.max(0, java.time.Duration.between(round.opened(), answer.received()).toMillis());
-            repository.score(session, answer.player(), round.id(), "QUIZ", new DynamicBalance(db).reward(session, round.id(), answer.player(), EconomyRules.quiz(answer.correct(), values[0], values[1], values[2], elapsed, duration)));
+            amounts.put(answer.player(), EconomyRules.quiz(answer.correct(), values[0], values[1], values[2], elapsed, duration));
         }
+        var rewards = new DynamicBalance(db).rewards(session, round.id(), amounts);
+        for (Answer answer : answers) repository.score(session, answer.player(), round.id(), "QUIZ", rewards.get(answer.player()));
         new DynamicBalance(db).draw(session, round.id());
         db.update("UPDATE game_rounds SET phase='RESULT', result_at=clock_timestamp() WHERE id=?", round.id());
     }

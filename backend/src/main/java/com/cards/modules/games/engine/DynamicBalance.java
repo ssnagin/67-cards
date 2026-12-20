@@ -3,28 +3,51 @@ package com.cards.modules.games.engine;
 import java.math.BigInteger;
 import java.security.SecureRandom;
 import java.util.UUID;
+import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Called with the session lock held, inside the transaction settling the round. */
 public final class DynamicBalance {
     private static final SecureRandom RANDOM = new SecureRandom();
+    private static final String MODIFIERS_SQL = """
+        SELECT r.player_id, coalesce(top.leader_penalty,0), coalesce(bottom.trailing_bonus,0)
+        FROM game_round_rank_snapshot r JOIN game_rounds gr ON gr.id=r.round_id
+        JOIN game_sessions s ON s.id=gr.session_id
+        JOIN event_version_dynamic_balance cfg ON cfg.version_id=s.event_version_id AND cfg.enabled
+        LEFT JOIN event_version_rank_modifiers top ON top.version_id=cfg.version_id AND top.position=r.leader_rank
+        LEFT JOIN event_version_rank_modifiers bottom ON bottom.version_id=cfg.version_id AND bottom.position=r.trailing_rank
+        WHERE r.round_id=? AND gr.session_id=?
+        """;
     private final JdbcTemplate db;
     public DynamicBalance(JdbcTemplate db) { this.db = db; }
     public record Draw(UUID playerId, String playerName, String playerAvatar, int face, int sides, boolean applied, long balanceBefore, long balanceAfter) {}
 
     public long reward(UUID session, UUID round, UUID player, long amount) {
         if (amount <= 0) return amount;
-        int[] percentages = db.query("""
-            SELECT coalesce(top.leader_penalty,0), coalesce(bottom.trailing_bonus,0)
-            FROM game_round_rank_snapshot r JOIN game_rounds gr ON gr.id=r.round_id
-            JOIN game_sessions s ON s.id=gr.session_id
-            JOIN event_version_dynamic_balance cfg ON cfg.version_id=s.event_version_id AND cfg.enabled
-            LEFT JOIN event_version_rank_modifiers top ON top.version_id=cfg.version_id AND top.position=r.leader_rank
-            LEFT JOIN event_version_rank_modifiers bottom ON bottom.version_id=cfg.version_id AND bottom.position=r.trailing_rank
-            WHERE r.round_id=? AND r.player_id=? AND gr.session_id=?
-            """, (rs, row) -> new int[]{rs.getInt(1), rs.getInt(2)}, round, player, session).stream().findFirst().orElse(null);
+        int[] percentages = db.query(MODIFIERS_SQL + " AND r.player_id=?",
+            (rs, row) -> new int[]{rs.getInt(2), rs.getInt(3)}, round, session, player).stream().findFirst().orElse(null);
         if (percentages == null) return amount;
-        return BigInteger.valueOf(amount).multiply(BigInteger.valueOf(100L-percentages[0])).multiply(BigInteger.valueOf(100L+percentages[1])).divide(BigInteger.valueOf(10000)).longValueExact();
+        return apply(amount, percentages[0], percentages[1]);
+    }
+
+    /** Load the immutable rank modifiers once for all rewards in one locked round. */
+    public Map<UUID, Long> rewards(UUID session, UUID round, Map<UUID, Long> amounts) {
+        if (amounts.values().stream().noneMatch(amount -> amount > 0)) return new java.util.LinkedHashMap<>(amounts);
+        record Modifier(UUID player, int penalty, int bonus) {}
+        var modifiers = db.query(MODIFIERS_SQL,
+            (rs, row) -> new Modifier(rs.getObject(1, UUID.class), rs.getInt(2), rs.getInt(3)), round, session);
+        var byPlayer = new java.util.HashMap<UUID, Modifier>();
+        modifiers.forEach(modifier -> byPlayer.put(modifier.player(), modifier));
+        var result = new java.util.LinkedHashMap<UUID, Long>();
+        amounts.forEach((player, amount) -> {
+            var modifier = byPlayer.get(player);
+            result.put(player, amount <= 0 || modifier == null ? amount : apply(amount, modifier.penalty(), modifier.bonus()));
+        });
+        return result;
+    }
+
+    private static long apply(long amount, int penalty, int bonus) {
+        return BigInteger.valueOf(amount).multiply(BigInteger.valueOf(100L-penalty)).multiply(BigInteger.valueOf(100L+bonus)).divide(BigInteger.valueOf(10000)).longValueExact();
     }
 
     public void draw(UUID session, UUID round) {
