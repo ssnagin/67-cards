@@ -101,8 +101,8 @@ async function signOut() {
           <span
             v-else-if="status"
             role="status"
-            class="badge min-h-9"
-            :class="statusTone === 'saved' ? 'badge-sage' : statusTone === 'pending' ? 'badge-orange' : 'badge-navy'"
+            class="inline-flex min-h-9 items-center gap-1.5 text-xs font-semibold"
+            :class="statusTone === 'saved' ? 'text-muted' : 'text-orange-800'"
           >
             <AppIcon :name="statusIcon" :size="14" /> {{ status }}
           </span>

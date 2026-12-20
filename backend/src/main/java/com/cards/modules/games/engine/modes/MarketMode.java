@@ -96,7 +96,7 @@ public final class MarketMode {
         Market market = repository.market(round.stageId());
         List<EconomyRules.Bet> bets = db.query("SELECT player_id, outcome, amount FROM game_market_bets WHERE round_id=? AND amount > 0", (rs, row) -> new EconomyRules.Bet(rs.getObject(1, UUID.class), rs.getInt(2), rs.getLong(3)), round.id());
         Map<UUID, Long> changes = EconomyRules.market(repository.playerIds(id), bets, outcome, market.noWinners(), market.noWinnersAmount(), market.noBets(), market.noBetsAmount());
-        changes.forEach((player, amount) -> repository.score(id, player, round.id(), "MARKET", amount));
+        repository.marketScores(id, round.id(), changes);
         new DynamicBalance(db).draw(id, round.id());
         db.update("UPDATE game_rounds SET phase='RESULT', result=?, result_at=clock_timestamp() WHERE id=?", outcome, round.id());
         return viewReader.view(id, null);

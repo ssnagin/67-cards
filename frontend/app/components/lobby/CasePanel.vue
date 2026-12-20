@@ -74,7 +74,7 @@ onBeforeUnmount(() => { stopped = true; generation++; clearTimeout(timer); clear
 </script>
 
 <template>
-  <section class="retro-panel" aria-label="Кейс">
+  <section class="retro-panel max-sm:text-center" aria-label="Кейс">
     <h2 class="heading-display break-words text-xl">{{ state?.stageTitle || 'Кейс' }}</h2>
     <p v-if="error" role="alert" class="mt-3 rounded-control border-2 border-danger/40 bg-red-50 px-3 py-2 text-sm font-semibold text-danger">{{ error }}</p>
     <p v-if="!state" class="mt-3 text-muted" role="status">Загружаем кейс…</p>

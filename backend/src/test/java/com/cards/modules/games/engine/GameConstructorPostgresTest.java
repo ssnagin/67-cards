@@ -99,8 +99,8 @@ class GameConstructorPostgresTest {
         Flyway.configure().dataSource(dataSource).schemas(schema).load().migrate();
         dataSource.setSchema(schema);
         db = new JdbcTemplate(dataSource);
-        owner = insertUser("owner@example.com");
-        other = insertUser("other@example.com");
+        owner = insertUser("owner@example.com", "Автор");
+        other = insertUser("other@example.com", "Игрок");
 
         access = mock(AccessService.class);
         cards = mock(CardService.class);
@@ -119,6 +119,41 @@ class GameConstructorPostgresTest {
     @AfterEach
     void dropSchema() {
         if (db != null) db.execute("DROP SCHEMA " + schema + " CASCADE");
+    }
+
+    @Test
+    void publishesMoreOptionsThanOnePostgresStatementCanBind() throws Exception {
+        var card = quizCard();
+        card.setQuizOptions(java.util.stream.IntStream.range(0, 16_384).mapToObj(i -> "Вариант " + i).toList());
+        card.setCorrectOption(2);
+        provideCards("astronomy", List.of(card));
+        UUID event = UUID.randomUUID();
+        assertThat(save(event, new GameModels.SaveRequest("Игра", 0L, List.of(stage("Викторина", "astronomy"))))
+            .getResponse().getStatus()).isEqualTo(200);
+        publishedVersion(event, 1);
+        assertThat(db.queryForObject("SELECT count(*) FROM event_version_options", Integer.class)).isEqualTo(16_384);
+        assertThat(db.queryForObject("SELECT count(*) FROM event_version_options WHERE position=16383", Integer.class)).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT position FROM event_version_options WHERE correct", Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    void publishedQuestionsPreserveAnswerRulesAndOrder() throws Exception {
+        var first = quizCard();
+        var second = quizCard();
+        second.setAnswerRule("ALL");
+        provideCards("astronomy", List.of(first, second));
+        UUID event = UUID.randomUUID();
+        assertThat(save(event, new GameModels.SaveRequest("Тест", 0L, List.of(stage("Космос", "astronomy"))))
+            .getResponse().getStatus()).isEqualTo(200);
+        publishedVersion(event, 1);
+        assertThat(db.queryForList("SELECT answer_rule FROM event_version_questions ORDER BY position", String.class))
+            .containsExactly("ANY", "ALL");
+        assertThat(db.queryForList("""
+            SELECT q.position || ':' || o.position || ':' || o.text || ':' || o.correct
+            FROM event_version_questions q JOIN event_version_options o ON o.question_id=q.id
+            ORDER BY q.position, o.position
+            """, String.class)).containsExactly("0:0:Венера:false", "0:1:Марс:true",
+                "1:0:Венера:false", "1:1:Марс:true");
     }
 
     @Test
@@ -232,6 +267,8 @@ class GameConstructorPostgresTest {
         publishedVersion(event, 1);
         assertThat(db.queryForObject("SELECT lead_threshold_percent FROM event_version_dynamic_balance", Long.class)).isEqualTo(80);
         assertThat(db.queryForObject("SELECT trailing_bonus FROM event_version_rank_modifiers WHERE position=1", Integer.class)).isEqualTo(50);
+        assertThat(db.queryForList("SELECT leader_penalty FROM event_version_rank_modifiers ORDER BY position", Integer.class)).containsExactly(15, 10, 5);
+        assertThat(db.queryForList("SELECT trailing_bonus FROM event_version_rank_modifiers ORDER BY position", Integer.class)).containsExactly(50, 25, 15);
         // An older client omitting dynamicBalance must preserve existing settings.
         assertThat(save(event, new GameModels.SaveRequest("Игра", 1L, stages)).getResponse().getStatus()).isEqualTo(200);
         mvc.perform(get("/api/events/{id}", event)).andExpect(jsonPath("$.dynamicBalance.enabled").value(true));
@@ -280,9 +317,50 @@ class GameConstructorPostgresTest {
         UUID event = UUID.randomUUID(); var request = new GameModels.SaveRequest("Игра", 0L, List.of(stage));
         assertThat(save(event, request).getResponse().getStatus()).isEqualTo(200);
         assertThat(save(event, request).getResponse().getStatus()).isEqualTo(200);
+        assertThat(db.queryForList("SELECT weight FROM event_draft_roulette_sectors ORDER BY number", Integer.class))
+            .containsExactlyElementsOf(weights);
+        assertThat(db.queryForList("SELECT kind || ':' || multiplier::text FROM event_draft_roulette_multipliers ORDER BY kind", String.class))
+            .containsExactly("BLACK:2.00", "EVEN:2.00", "NUMBER:36.00", "ODD:2.00", "RED:1.50");
         mvc.perform(get("/api/events/{id}", event)).andExpect(status().isOk()).andExpect(jsonPath("$.stages[0].roulette.weights[7]").value(8)).andExpect(jsonPath("$.stages[0].roulette.multipliers[1]").value(1.5));
         publishedVersion(event, 1);
         assertThat(db.queryForObject("SELECT weight FROM event_version_roulette_sectors WHERE number=7", Integer.class)).isEqualTo(8);
+        assertThat(db.queryForList("SELECT weight FROM event_version_roulette_sectors ORDER BY number", Integer.class))
+            .containsExactlyElementsOf(weights);
+        assertThat(db.queryForList("SELECT kind || ':' || multiplier::text FROM event_version_roulette_multipliers ORDER BY kind", String.class))
+            .containsExactly("BLACK:2.00", "EVEN:2.00", "NUMBER:36.00", "ODD:2.00", "RED:1.50");
+    }
+
+    @Test
+    void publishesAllHundredAuctionLotsInOrder() throws Exception {
+        var lots = java.util.stream.IntStream.range(0, 100)
+            .mapToObj(i -> new GameModels.AuctionLot(UUID.randomUUID(), "Лот " + i, "Описание", "Награда", i))
+            .toList();
+        var auction = new GameModels.AuctionSettings(30, 1, 0, lots);
+        var stage = new GameModels.Stage(UUID.randomUUID(), "AUCTION", "Аукцион", null, null, null, null, auction);
+        UUID event = UUID.randomUUID();
+        assertThat(save(event, new GameModels.SaveRequest("Игра", 0L, List.of(stage))).getResponse().getStatus()).isEqualTo(200);
+        publishedVersion(event, 1);
+        var expected = java.util.stream.IntStream.range(0, 100).mapToObj(i -> "Лот " + i).toList();
+        assertThat(db.queryForList("SELECT title FROM event_draft_auction_lots ORDER BY position", String.class)).containsExactlyElementsOf(expected);
+        assertThat(db.queryForList("SELECT title FROM event_version_auction_lots ORDER BY position", String.class)).containsExactlyElementsOf(expected);
+        assertThat(db.queryForList("SELECT id FROM event_draft_auction_lots ORDER BY position", UUID.class))
+            .containsExactlyElementsOf(lots.stream().map(GameModels.AuctionLot::id).toList());
+        assertThat(db.queryForObject("SELECT count(*) FROM event_version_auction_lots v JOIN event_draft_auction_lots d ON d.id=v.id", Integer.class)).isZero();
+    }
+
+    @Test
+    void publishesAllFiftyCaseSectorsInOrder() throws Exception {
+        var sectors = java.util.stream.IntStream.range(0, 50)
+            .mapToObj(i -> new GameModels.CaseSector(UUID.randomUUID(), "Сектор " + i, 1, "POINTS", (long) i, null, null))
+            .toList();
+        var stage = new GameModels.Stage(UUID.randomUUID(), "CASE", "Кейс", null, null, null, null, null, null, new GameModels.CaseSettings("AUTO", sectors));
+        UUID event = UUID.randomUUID();
+        assertThat(save(event, new GameModels.SaveRequest("Игра", 0L, List.of(stage))).getResponse().getStatus()).isEqualTo(200);
+        publishedVersion(event, 1);
+        var expected = java.util.stream.IntStream.range(0, 50).mapToObj(i -> "Сектор " + i).toList();
+        assertThat(db.queryForList("SELECT title FROM event_draft_case_sectors ORDER BY position", String.class)).containsExactlyElementsOf(expected);
+        assertThat(db.queryForList("SELECT title FROM event_version_case_sectors ORDER BY position", String.class)).containsExactlyElementsOf(expected);
+        assertThat(db.queryForObject("SELECT count(*) FROM event_version_case_sectors v JOIN event_draft_case_sectors d ON d.id=v.id", Integer.class)).isZero();
     }
 
     @Test
@@ -294,6 +372,8 @@ class GameConstructorPostgresTest {
         UUID event = UUID.randomUUID(); var request = new GameModels.SaveRequest("Игра", 0L, List.of(stage));
         assertThat(save(event, request).getResponse().getStatus()).isEqualTo(200);
         assertThat(save(event, request).getResponse().getStatus()).isEqualTo(200);
+        assertThat(db.queryForList("SELECT id FROM event_draft_case_sectors ORDER BY position", UUID.class))
+            .containsExactly(sectors.get(0).id(), sectors.get(1).id());
         mvc.perform(get("/api/events/{id}", event)).andExpect(status().isOk())
             .andExpect(jsonPath("$.stages[0].caseSettings.launchMode").value("HOST"))
             .andExpect(jsonPath("$.stages[0].caseSettings.sectors[0].title").value("Плюс"))
@@ -443,11 +523,11 @@ class GameConstructorPostgresTest {
         return JSON.readTree(response.getContentAsString()).path("publishedVersionId").asString();
     }
 
-    private long insertUser(String email) {
+    private long insertUser(String email, String username) {
         return db.queryForObject("""
             INSERT INTO users (email, username, password_hash, role, created_at)
-            VALUES (?, 'Игрок', 'hash', 'USER', now()) RETURNING id
-            """, Long.class, email);
+            VALUES (?, ?, 'hash', 'USER', now()) RETURNING id
+            """, Long.class, email, username);
     }
 
     private void provideCards(String deckId, List<Card> contents) {

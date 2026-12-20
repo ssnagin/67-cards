@@ -65,9 +65,7 @@ onMounted(load)
       <NuxtLink to="/cards" class="link inline-flex min-h-11 items-center text-sm">← Мои карточки</NuxtLink>
 
       <header class="mt-2">
-        <p class="eyebrow">Профиль</p>
-        <h1 class="heading-display mt-1 text-3xl leading-tight sm:text-[40px] sm:leading-[1.1]">Настройки профиля</h1>
-        <p class="mt-2 max-w-2xl text-[15px] leading-6 text-muted">Имя и рассказ о себе видны другим игрокам. Почту и пароль меняйте только при необходимости — для этого понадобится текущий пароль.</p>
+        <h1 class="heading-display text-3xl leading-tight sm:text-[40px] sm:leading-[1.1]">Настройки профиля</h1>
       </header>
 
       <div v-if="loading" class="retro-panel mt-8 space-y-4 !shadow-retro" role="status" aria-label="Загружаем профиль">
@@ -91,13 +89,11 @@ onMounted(load)
       <form v-if="!loading && savedEmail" class="mt-6 space-y-6" @submit.prevent="save">
         <section class="retro-panel" aria-labelledby="profile-main-title">
           <h2 id="profile-main-title" class="heading-display text-xl">Основное</h2>
-          <p class="mt-1.5 text-sm leading-5 text-muted">Так вас увидят в списке игроков и в лобби.</p>
 
           <div class="mt-5 space-y-5">
             <div>
               <label for="profile-username" class="mb-1.5 block text-sm font-semibold text-content">Имя пользователя</label>
               <input id="profile-username" v-model="username" required maxlength="100" autocomplete="nickname" :disabled="saving" class="retro-field">
-              <p class="mt-1.5 text-sm text-muted">До 100 символов. Можно изменить в любой момент.</p>
             </div>
             <div>
               <label for="profile-description" class="mb-1.5 block text-sm font-semibold text-content">О себе</label>
@@ -109,7 +105,6 @@ onMounted(load)
 
         <section class="retro-panel" aria-labelledby="profile-security-title">
           <h2 id="profile-security-title" class="heading-display text-xl">Почта и пароль</h2>
-          <p class="mt-1.5 text-sm leading-5 text-muted">Если меняете почту или пароль, подтвердите изменение текущим паролем. При сохранении почты или пароля вы остаётесь в аккаунте.</p>
 
           <div class="mt-5 space-y-5">
             <div>
@@ -120,19 +115,16 @@ onMounted(load)
               <div>
                 <label for="profile-password" class="mb-1.5 block text-sm font-semibold text-content">Новый пароль</label>
                 <input id="profile-password" v-model="password" type="password" minlength="8" maxlength="72" autocomplete="new-password" :disabled="saving" class="retro-field" placeholder="Оставьте пустым, если не меняете">
-                <p class="mt-1.5 text-sm text-muted">От 8 до 72 символов</p>
               </div>
               <div>
                 <label for="profile-current-password" class="mb-1.5 block text-sm font-semibold text-content">Текущий пароль</label>
                 <input id="profile-current-password" v-model="currentPassword" type="password" autocomplete="current-password" :disabled="saving" class="retro-field" placeholder="Нужен для смены почты или пароля">
-                <p class="mt-1.5 text-sm text-muted">Нужен только при изменении почты или пароля</p>
               </div>
             </div>
           </div>
 
           <div class="mt-6 flex flex-wrap items-center gap-3 border-t-2 border-dashed border-divider pt-5">
             <button type="submit" class="btn-primary min-h-12" :disabled="saving">{{ saving ? 'Сохраняем…' : 'Сохранить изменения' }}</button>
-            <p class="text-sm text-muted">Изменения вступят в силу сразу после сохранения.</p>
           </div>
         </section>
       </form>

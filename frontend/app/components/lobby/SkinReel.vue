@@ -45,16 +45,16 @@ onBeforeUnmount(() => { cancelAnimationFrame(frame); clearTimeout(timer); if (im
 </template>
 
 <style scoped>
-.skin-reel { --tile: 8rem; --gap: 0.5rem; position: relative; height: 11rem; overflow: hidden; border: 2px solid var(--color-divider); border-radius: 0.8rem; background: #111827; perspective: 700px; }
+.skin-reel { --tile: 8rem; --gap: 0.5rem; position: relative; height: 11rem; overflow: hidden; border: 2px solid var(--color-divider); border-radius: 0.8rem; background: var(--color-canvas); perspective: 700px; }
 .skin-reel--display { --tile: 12rem; height: 16rem; }
 .skin-reel__track { position: absolute; top: 0.75rem; bottom: 0.75rem; left: 50%; display: flex; gap: var(--gap); width: max-content; transform-style: preserve-3d; }
 .skin-reel__track--moving { transition: transform 4200ms cubic-bezier(0.12, 0.68, 0.12, 1); }
-.skin-reel__card { display: flex; width: var(--tile); flex: 0 0 var(--tile); flex-direction: column; align-items: center; justify-content: center; gap: 0.25rem; overflow: hidden; border: 1px solid #718096; border-bottom: 4px solid #e8a34c; border-radius: 0.5rem; background: linear-gradient(150deg, #34435b, #1d293a); padding: 0.5rem; color: white; text-align: center; box-shadow: inset 0 0 1.5rem #0005; }
+.skin-reel__card { display: flex; width: var(--tile); flex: 0 0 var(--tile); flex-direction: column; align-items: center; justify-content: center; gap: 0.25rem; overflow: hidden; border: 1px solid var(--color-divider); border-bottom: 4px solid var(--color-primary); border-radius: 0.5rem; background: var(--color-surface); padding: 0.5rem; color: var(--color-text); text-align: center; box-shadow: inset 0 0 1.2rem color-mix(in srgb, var(--color-divider) 35%, transparent); }
 .skin-reel__image { width: 100%; min-height: 0; flex: 1 1 auto; background-image: url('~/assets/case/skins-sprite.png'); background-repeat: no-repeat; background-size: 300% 200%; }
-.skin-reel__placeholder { display: grid; flex: 1 1 auto; place-items: center; font-size: 2.5rem; color: #e8a34c; }
+.skin-reel__placeholder { display: grid; flex: 1 1 auto; place-items: center; font-size: 2.5rem; color: var(--color-primary); }
 .skin-reel__title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 700; }
-.skin-reel__effect { color: #e8c788; font-size: 0.8rem; }
-.skin-reel__marker { position: absolute; z-index: 1; top: 0; bottom: 0; left: 50%; width: 3px; transform: translateX(-50%); background: #ffcd67; box-shadow: 0 0 0.7rem #ffcd67; }
-.skin-reel__empty { display: grid; height: 100%; place-items: center; color: white; }
+.skin-reel__effect { color: var(--color-muted); font-size: 0.8rem; }
+.skin-reel__marker { position: absolute; z-index: 1; top: 0; bottom: 0; left: 50%; width: 3px; transform: translateX(-50%); background: var(--color-primary); box-shadow: 0 0 0.7rem color-mix(in srgb, var(--color-primary) 40%, transparent); }
+.skin-reel__empty { display: grid; height: 100%; place-items: center; color: var(--color-muted); }
 @media (prefers-reduced-motion: reduce) { .skin-reel__track--moving { transition: none; } }
 </style>

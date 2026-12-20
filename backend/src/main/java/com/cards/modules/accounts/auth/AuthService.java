@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 @AllArgsConstructor
 public class AuthService {
   private static final String EMAIL_ALREADY_REGISTERED = "Этот адрес уже зарегистрирован";
+  private static final String USERNAME_ALREADY_REGISTERED = "Этот никнейм уже зарегистрирован";
   private static final String UNIQUE_VIOLATION_SQL_STATE = "23505";
 
   private final UserRepository userRepository;
@@ -33,13 +34,22 @@ public class AuthService {
   private final RefreshTokenService refreshTokens;
   private final CustomUserDetailsService userDetailsService;
 
+  private void checkEmailAndUsernameUnique(String email, String username, Throwable cause) {
+    // Сначала проверяем email
+    if (userRepository.existsByEmail(email)) {
+      throw new IllegalArgumentException(EMAIL_ALREADY_REGISTERED, cause);
+    }
+    
+    // Затем проверяем username
+    if (userRepository.existsByUsername(username)) {
+      throw new IllegalArgumentException(USERNAME_ALREADY_REGISTERED, cause);
+    }
+  }
+
   public StatusResponse register(RegisterRequest request){
 
-    // проверка на почту
-
-    if (userRepository.existsByEmail(request.email())){
-      throw new IllegalArgumentException(EMAIL_ALREADY_REGISTERED);
-    }
+    // проверка на уникальность email и username
+    checkEmailAndUsernameUnique(request.email(), request.username().strip(), null);
 
     //
     String passwordHash = passwordEncoder.encode(request.password());
@@ -52,9 +62,9 @@ public class AuthService {
       // The repository transaction has rolled back, so this lookup can see a concurrent winner.
 
       if (exception.getMostSpecificCause() instanceof SQLException sqlException
-          && UNIQUE_VIOLATION_SQL_STATE.equals(sqlException.getSQLState())
-          && userRepository.existsByEmail(request.email())) {
-        throw new IllegalArgumentException(EMAIL_ALREADY_REGISTERED, exception);
+          && UNIQUE_VIOLATION_SQL_STATE.equals(sqlException.getSQLState())) {
+        // Проверяем, какой из двух атрибутов (email или username) уже занят
+        checkEmailAndUsernameUnique(request.email(), request.username().strip(), exception);
       }
       throw exception;
     }
@@ -64,12 +74,14 @@ public class AuthService {
 
   @Transactional
   public LoginResponse login(LoginRequest request){
+    // Сначала пытаемся аутентифицировать пользователя с использованием username или email
     Authentication authentication = authenticationManager.authenticate(
-      new UsernamePasswordAuthenticationToken(request.email(), request.password())
+      new UsernamePasswordAuthenticationToken(request.username(), request.password())
     );
-    UserDetails userDetails = (UserDetails) authentication.getPrincipal();
-    Users user = userRepository.findByEmail(userDetails.getUsername())
-      .orElseThrow(() -> new UsernameNotFoundException("Пользователь не найден: " + userDetails.getUsername()));
+    var userDetails = (CustomUserDetailsService.AccountPrincipal) authentication.getPrincipal();
+    Users user = userRepository.findById(userDetails.userId)
+        .orElseThrow(() -> new UsernameNotFoundException("Пользователь не найден"));
+
     String token = jwtService.generateAccessToken(userDetails, user.getId());
     String refreshToken = refreshTokens.issue(user.getId());
     return new LoginResponse(token, "Bearer", refreshToken);
@@ -80,7 +92,7 @@ public class AuthService {
     RefreshTokenService.Rotation rotation = refreshTokens.rotate(refreshToken);
     Users user = userRepository.findById(rotation.userId())
       .orElseThrow(InvalidRefreshTokenException::new);
-    UserDetails details = userDetailsService.loadUserByUsername(user.getEmail());
+    UserDetails details = userDetailsService.principal(user);
     String accessToken = jwtService.generateAccessToken(details, user.getId());
     return new LoginResponse(accessToken, "Bearer", rotation.refreshToken());
   }

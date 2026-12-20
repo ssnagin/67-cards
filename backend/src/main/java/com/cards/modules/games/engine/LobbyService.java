@@ -228,11 +228,15 @@ public class LobbyService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public LobbyModels.GuestSession guest(UUID sessionId, String token) {
         if (decodeToken(token) == null) throw invalidToken();
-        Boolean kicked = db.query("SELECT kicked_at IS NOT NULL FROM session_players WHERE session_id=? AND token_hash=? AND left_at IS NULL", (rs, row) -> rs.getBoolean(1), sessionId, hash(token)).stream().findFirst().orElse(null);
-        if (Boolean.TRUE.equals(kicked)) return new LobbyModels.GuestSession(sessionId, List.of(), LobbyModels.Status.KICKED);
-        Room room = room("""
-            FROM game_sessions s JOIN session_players p ON p.session_id=s.id WHERE s.id=? AND p.token_hash=? AND p.left_at IS NULL
-            """, sessionId, hash(token)).orElseThrow(LobbyService::invalidToken);
+        byte[] tokenHash = hash(token);
+        // Read the room and kick marker together; kicked status still takes precedence over room status.
+        record GuestRoom(Room room, boolean kicked) {}
+        var membership = db.query("SELECT " + SESSION_COLUMNS + ", p.kicked_at IS NOT NULL AS kicked "
+            + "FROM game_sessions s JOIN session_players p ON p.session_id=s.id WHERE s.id=? AND p.token_hash=? AND p.left_at IS NULL",
+            (rs, row) -> new GuestRoom(ROOM_MAPPER.mapRow(rs, row), rs.getBoolean("kicked")),
+            sessionId, tokenHash).stream().findFirst().orElseThrow(LobbyService::invalidToken);
+        if (membership.kicked()) return new LobbyModels.GuestSession(sessionId, List.of(), LobbyModels.Status.KICKED);
+        Room room = membership.room();
         LobbyModels.Status status = room.statusAt(Instant.now());
         if (status == LobbyModels.Status.EXPIRED) throw new LobbyException(HttpStatus.GONE, "Приглашение в лобби истекло");
         // A closed room only exposes its terminal status, not the former participant list.

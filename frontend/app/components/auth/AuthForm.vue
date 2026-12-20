@@ -63,13 +63,9 @@ async function submit() {
   <main class="grid min-h-[calc(100dvh-72px)] place-items-center px-4 py-8 sm:px-6 sm:py-12">
     <section class="w-full max-w-[460px] animate-fade-up" aria-labelledby="auth-title">
       <div class="retro-panel !p-6 !shadow-retro-lg sm:!p-8">
-        <p class="eyebrow">{{ isRegistration ? 'Новый аккаунт' : 'Личный кабинет' }}</p>
-        <h1 id="auth-title" class="heading-display mt-1 text-3xl leading-tight sm:text-[34px]">
+        <h1 id="auth-title" class="heading-display text-3xl leading-tight sm:text-[34px]">
           {{ isRegistration ? 'Регистрация' : 'Вход' }}
         </h1>
-        <p class="mt-2 text-sm leading-6 text-muted">
-          {{ isRegistration ? 'Создайте аккаунт, чтобы собирать коллекции карточек и проводить игры.' : 'Войдите, чтобы открыть свои коллекции карточек и игры.' }}
-        </p>
 
         <div v-if="sessionExpired && !error && !notice" class="mt-5 flex items-start gap-2.5 rounded-control border-2 border-orange-300 bg-orange-50 px-3.5 py-3 text-sm font-medium leading-5 text-orange-800" role="status">
           <span class="grid h-5 w-5 shrink-0 place-items-center rounded-full border border-current text-[11px] font-bold" aria-hidden="true">!</span>
@@ -84,8 +80,8 @@ async function submit() {
             </div>
 
             <div class="mb-5">
-              <label for="auth-email" class="mb-1.5 block text-sm font-semibold text-content">Почта</label>
-              <BaseInput id="auth-email" v-model="email" name="email" type="email" autocomplete="email" placeholder="anton@example.com" required maxlength="254" :readonly="registered" />
+              <label for="auth-email" class="mb-1.5 block text-sm font-semibold text-content">{{ isRegistration ? 'Почта' : 'Имя пользователя или почта' }}</label>
+              <BaseInput id="auth-email" v-model="email" name="email" :type="isRegistration ? 'email' : 'text'" :autocomplete="isRegistration ? 'email' : 'username'" :placeholder="isRegistration ? 'anton@example.com' : 'Введите имя пользователя или почту'" required maxlength="254" :readonly="registered" />
             </div>
 
             <div class="mb-5">
@@ -97,7 +93,7 @@ async function submit() {
                   </button>
                 </template>
               </BaseInput>
-              <p v-if="isRegistration" id="password-hint" class="mt-2 text-sm text-muted">От 8 до 72 символов</p>
+
             </div>
 
             <div v-if="error" class="mb-5 flex items-start gap-2.5 rounded-control border-2 border-danger bg-red-50 px-3.5 py-3 text-sm font-medium leading-5 text-danger" role="alert">

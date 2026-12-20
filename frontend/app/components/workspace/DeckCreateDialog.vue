@@ -91,8 +91,7 @@ function onKey(event: KeyboardEvent) {
       <form role="dialog" aria-modal="true" aria-labelledby="create-deck-heading" class="retro-panel w-full max-w-2xl !shadow-retro-lg animate-pop-in" @submit.prevent="submit">
         <div class="flex items-start justify-between gap-3">
           <div>
-            <p class="eyebrow">Новая коллекция</p>
-            <h2 id="create-deck-heading" class="heading-display mt-1 text-2xl">Создать коллекцию</h2>
+            <h2 id="create-deck-heading" class="heading-display text-2xl">Создать коллекцию</h2>
           </div>
           <button type="button" class="icon-btn" aria-label="Закрыть" :disabled="saving" @click="emit('close')">
             <AppIcon name="xmark" :size="16" />
@@ -102,7 +101,7 @@ function onKey(event: KeyboardEvent) {
         <label for="new-deck-title" class="mb-1.5 mt-5 block text-sm font-semibold">Название</label>
         <input id="new-deck-title" ref="titleInput" v-model="newTitle" type="text" maxlength="200" class="retro-field" placeholder="Например, История Санкт-Петербурга" :disabled="saving">
 
-        <label for="new-deck-description" class="mb-1.5 mt-4 block text-sm font-semibold">Описание <span class="font-normal text-muted">— необязательно</span></label>
+        <label for="new-deck-description" class="mb-1.5 mt-4 block text-sm font-semibold">Описание</label>
         <textarea id="new-deck-description" v-model="newDescription" rows="2" maxlength="2000" class="retro-field resize-y" placeholder="Для чего эта коллекция" :disabled="saving" />
 
         <fieldset class="mt-5">
@@ -146,8 +145,8 @@ function onKey(event: KeyboardEvent) {
         <p v-if="error" class="mt-4 text-sm font-semibold text-danger" role="alert"><span aria-hidden="true">✕ </span>{{ error }}</p>
 
         <div class="mt-6 flex flex-wrap items-center gap-2 border-t-2 border-dashed border-divider pt-4">
-          <button type="submit" class="btn-primary" :disabled="saving || !newTitle.trim()">
-            <AppIcon name="plus" :size="16" /> {{ saving ? 'Создаём…' : 'Создать коллекцию' }}
+          <button type="submit" class="btn-primary !px-3" :disabled="saving || !newTitle.trim()" :aria-label="saving ? 'Создаём…' : 'Создать коллекцию'" :title="saving ? 'Создаём…' : 'Создать коллекцию'">
+            <AppIcon name="plus" :size="16" />
           </button>
           <button type="button" class="btn-ghost" :disabled="saving" @click="emit('close')">Отмена</button>
         </div>

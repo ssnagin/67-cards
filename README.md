@@ -7,6 +7,8 @@
 
 Полный разбор проекта (продукт, архитектура, данные, дизайн) — в [docs/HANDBOOK.md](docs/HANDBOOK.md).
 
+Подробная архитектурная документация по главам — в [docs/architecture/README.md](docs/architecture/README.md).
+
 ---
 
 ## Локальная разработка

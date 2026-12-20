@@ -113,8 +113,8 @@ async function judge() {
 </script>
 
 <template>
-  <section class="retro-panel !p-3 sm:!p-6" aria-label="Своя игра">
-    <div class="flex flex-wrap items-center justify-between gap-2">
+  <section class="retro-panel !p-3 max-sm:text-center sm:!p-6" aria-label="Своя игра">
+    <div class="flex flex-wrap items-center justify-between gap-2 max-sm:justify-center">
       <h2 class="heading-display text-xl">{{ game.stageTitle }} · Своя игра</h2>
       <StatusBadge tone="terracotta">{{ state?.phase === 'BOARD' ? 'Поле' : state?.phase === 'RESULT' ? 'Итог вопроса' : state?.phase === 'PREPARING' ? 'Отсчёт' : 'Вопрос' }}</StatusBadge>
     </div>
@@ -167,7 +167,7 @@ async function judge() {
         </div>
       </div>
       <template v-else>
-        <div class="mt-4 rounded-control border-2 border-divider bg-raised p-4">
+        <div class="mt-4 rounded-control border-2 border-divider bg-raised p-4 max-sm:text-center">
           <BlocksView v-if="matchingGame && Array.isArray(game.question)" :blocks="game.question as ContentBlock[]" emphasis />
           <p v-if="!matchingGame" class="text-muted" role="status">Обновляем вопрос…</p>
           <MediaImage v-if="matchingGame && state.phase === 'RESULT' && game.image" class="mt-3" :path="host ? `/api/sessions/${sessionId}/game/images/${game.image.id}` : `/api/lobby/${sessionId}/game/images/${game.image.id}`" :player-token="host ? undefined : token" alt="Изображение ответа" />

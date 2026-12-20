@@ -191,8 +191,8 @@ async function close() {
 </script>
 
 <template>
-  <section class="retro-panel" aria-label="Аукцион">
-    <div class="flex flex-wrap items-center justify-between gap-2">
+  <section class="retro-panel max-sm:text-center" aria-label="Аукцион">
+    <div class="flex flex-wrap items-center justify-between gap-2 max-sm:justify-center">
       <h2 class="heading-display text-xl">Аукцион</h2>
       <StatusBadge tone="navy">{{ auction?.phase === 'RESULT' ? 'Итог лота' : auction?.phase === 'PREPARING' ? 'Отсчёт' : 'Торги' }}</StatusBadge>
     </div>
@@ -211,7 +211,7 @@ async function close() {
       <p v-if="auction.phase === 'PREPARING'" class="mt-3 text-sm font-semibold text-teal-700" role="status">Приготовьтесь: торги откроются через {{ opensIn }} сек.</p>
       <p v-else-if="auction.phase === 'OPEN' && auction.closeMode === 'TIMED' && remainingMs > 0" class="mt-3 text-sm font-semibold text-teal-700" aria-live="off">До завершения торгов: примерно {{ remainingSeconds }} сек.</p>
       <p v-else-if="auction.phase === 'OPEN' && auction.closeMode === 'TIMED'" class="mt-3 text-sm font-semibold text-orange-700" role="status">Время вышло. Ожидаем подтверждения сервера.</p>
-      <p v-else-if="auction.phase === 'OPEN' && host" class="mt-3 text-sm text-muted" role="status">Торги идут. Завершите их, когда будете готовы.</p>
+
 
       <dl class="mt-4 grid gap-2 text-sm sm:grid-cols-3">
         <div class="rounded-control border-2 border-divider bg-surface px-3 py-2"><dt class="text-xs font-semibold uppercase tracking-wider text-muted">Начальная цена</dt><dd class="mt-0.5 text-lg font-bold tabular-nums">{{ auction.lot.startPrice }} баллов</dd></div>
@@ -224,7 +224,7 @@ async function close() {
           </dd>
         </div>
       </dl>
-      <p v-if="auction.phase !== 'RESULT' && auction.closeMode === 'TIMED'" class="mt-2 text-xs text-muted">Минимальную следующую ставку проверяет сервер.</p>
+
 
       <template v-if="!host">
         <div class="mt-4 flex flex-wrap gap-2 text-sm">
@@ -261,8 +261,7 @@ async function close() {
       <div v-if="host && openEnough" class="mt-4 space-y-3 border-t-2 border-dashed border-divider pt-4">
         <div v-if="auction.bids.length" class="space-y-2">
           <p class="font-bold">Принятые ставки</p>
-          <p class="text-sm text-muted">Побеждает наибольшая ставка.</p>
-          <ul class="max-h-64 space-y-1.5 overflow-y-auto">
+            <ul class="max-h-64 space-y-1.5 overflow-y-auto">
             <li v-for="entry in auction.bids" :key="entry.id" class="flex flex-wrap items-center justify-between gap-2 break-words rounded-control border-2 border-divider bg-surface px-3 py-2 text-sm">
               <span class="flex min-w-0 items-center gap-2 break-words font-semibold">
                 <PlayerAvatar :avatar="entry.playerAvatar" :name="entry.playerName" size="sm" />

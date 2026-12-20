@@ -199,4 +199,32 @@ class RegistrationHttpTest {
         String prefix = "a".repeat(64) + "@" + "b".repeat(63) + "." + "c".repeat(63) + ".";
         return prefix + "d".repeat(length - prefix.length() - ".com".length()) + ".com";
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"username", "email"})
+    void acceptsUsernameAndLegacyEmailPayloads(String field) throws Exception {
+        String identifier = field.equals("email") ? VALID.email() : VALID.username();
+        var request = new LoginRequest(identifier, VALID.password());
+        when(authService.login(request)).thenReturn(new LoginResponse("access", "Bearer", "refresh"));
+
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content(JSON.writeValueAsString(Map.of(field, identifier, "password", VALID.password()))))
+            .andExpect(status().isOk())
+            .andExpect(content().json("""
+                {"accessToken":"access","tokenType":"Bearer","refreshToken":"refresh"}
+                """, JsonCompareMode.STRICT));
+        verify(authService).login(request);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{}", "{\"password\":\"Abcdef12\"}", "{\"username\":\"Мария\"}",
+        "{\"username\":\"  \",\"password\":\"Abcdef12\"}",
+        "{\"username\":\"Мария\",\"password\":\"  \"}"
+    })
+    void rejectsIncompleteLoginBeforeAuthentication(String body) throws Exception {
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isBadRequest());
+        verifyNoInteractions(authService);
+    }
 }

@@ -6,6 +6,12 @@ handle_path /67-cards/* {
     encode zstd gzip
 
     handle /_nuxt/* {
+        # Nuxt's builds/latest.json is mutable; cache only content-hashed asset names.
+        @hashed path_regexp ^/_nuxt/([A-Za-z0-9_-]{8}|[^/]+[.][A-Za-z0-9_-]{8})[.][A-Za-z0-9]+$
+        header @hashed Cache-Control "public, max-age=31536000, immutable" {
+            match status 2xx 304
+        }
+        header /_nuxt/builds/* Cache-Control "no-cache"
         file_server
     }
 

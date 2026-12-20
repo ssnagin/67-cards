@@ -165,8 +165,8 @@ class RegistrationPostgresTest {
     @Test
     void saltsTheSamePasswordDifferentlyForTwoAccounts() throws Exception {
         String password = "я".repeat(72);
-        var first = new RegisterRequest("first@example.com", "Мария", password);
-        var second = new RegisterRequest("second@example.com", "Иван", password);
+        var first = new RegisterRequest("first@example.com", "Анна", password);
+        var second = new RegisterRequest("second@example.com", "Пётр", password);
 
         assertThat(register(first).getResponse().getStatus()).isEqualTo(201);
         assertThat(register(second).getResponse().getStatus()).isEqualTo(201);
@@ -180,8 +180,8 @@ class RegistrationPostgresTest {
 
     @Test
     void duplicateRequestDoesNotOverwriteAccount() throws Exception {
-        var original = new RegisterRequest("duplicate@example.com", "Мария", PASSWORD);
-        var duplicate = new RegisterRequest(original.email(), "Иван", "Changed123");
+        var original = new RegisterRequest("duplicate@example.com", "Вера", PASSWORD);
+        var duplicate = new RegisterRequest(original.email(), "Олег", "Changed123");
         assertThat(register(original).getResponse().getStatus()).isEqualTo(201);
         Users before = userRepository.findByEmail(original.email()).orElseThrow();
 
@@ -196,7 +196,21 @@ class RegistrationPostgresTest {
 
     @Test
     void concurrentRegistrationsReturnCreatedAndConflict() throws Exception {
-        var request = new RegisterRequest("concurrent@example.com", "Мария", PASSWORD);
+        var request = new RegisterRequest("concurrent@example.com", "Софья", PASSWORD);
+        assertConcurrentConflict(request, new RegisterRequest(request.email(), "Алина", PASSWORD));
+        assertSingleAccount(request.email());
+    }
+
+    @Test
+    void concurrentRegistrationsCannotShareTrimmedUsername() throws Exception {
+        var first = new RegisterRequest("one@example.com", "  Елена  ", PASSWORD);
+        var second = new RegisterRequest("two@example.com", "Елена", PASSWORD);
+        assertConcurrentConflict(first, second);
+        assertThat(userRepository.findAll()).filteredOn(u -> u.getUsername().strip().equals("Елена"))
+            .singleElement().satisfies(u -> assertThat(u.getUsername()).isEqualTo("Елена"));
+    }
+
+    private void assertConcurrentConflict(RegisterRequest request, RegisterRequest competing) throws Exception {
         var bothCheckedEmail = new CyclicBarrier(2);
         // Encoding starts only after the email lookup has reported that the address is free.
         doAnswer(invocation -> {
@@ -206,12 +220,10 @@ class RegistrationPostgresTest {
 
         try (var executor = Executors.newFixedThreadPool(2)) {
             var first = executor.submit(() -> register(request).getResponse().getStatus());
-            var second = executor.submit(() -> register(request).getResponse().getStatus());
+            var second = executor.submit(() -> register(competing).getResponse().getStatus());
             assertThat(new Integer[] {first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS)})
                 .containsExactlyInAnyOrder(201, 409);
         }
-
-        assertSingleAccount(request.email());
     }
 
     private MvcResult register(RegisterRequest request) throws Exception {

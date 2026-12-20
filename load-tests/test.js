@@ -12,7 +12,7 @@ const fixture = JSON.parse(open(__ENV.FIXTURE || './fixture.json'));
 const errors = new Rate('operation_errors');
 const answers = new Counter('quiz_answers');
 const edits = new Counter('card_updates');
-if (!['game', 'edit', 'mixed'].includes(profile) || ![1, 30, 100].includes(users)) fail('PROFILE must be game, edit or mixed; USERS must be 1, 30 or 100');
+if (!['game', 'edit', 'mixed'].includes(profile) || ![1, 10, 30, 100].includes(users)) fail('PROFILE must be game, edit or mixed; USERS must be 1, 10, 30 or 100');
 const editorCount = profile === 'edit' ? users : profile === 'mixed' ? Math.max(1, Math.floor(users * 0.2)) : 0;
 const playerCount = users - editorCount;
 export const options = {

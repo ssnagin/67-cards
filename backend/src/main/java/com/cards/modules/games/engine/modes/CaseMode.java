@@ -49,20 +49,45 @@ public final class CaseMode {
         if (sectors.isEmpty() || total <= 0) throw new IllegalStateException("Invalid case sector weights");
         var weights = sectors.stream().map(Sector::weight).toList();
         var dynamic = new DynamicBalance(db);
+        record Roll(UUID player, UUID sector, Integer percent, long base) {}
+        var rolls = new java.util.ArrayList<Roll>();
+        var amounts = new java.util.LinkedHashMap<UUID, Long>();
+        java.util.Map<UUID, Long> balances = null;
         for (UUID player : repository.activePlayerIds(session)) {
             Sector sector = sectors.get(CaseRules.pick(CASE_RANDOM.nextLong(total), weights));
             Integer percent = null;
             long base;
             if ("PERCENT".equals(sector.kind())) {
                 percent = CaseRules.percent(sector.minPercent(), sector.maxPercent(), CASE_RANDOM.nextInt(sector.maxPercent() - sector.minPercent() + 1));
-                base = CaseRules.percentDelta(repository.balance(session, player), percent);
+                if (balances == null) balances = repository.activeBalances(session);
+                base = CaseRules.percentDelta(balances.getOrDefault(player, 0L), percent);
             } else {
                 base = sector.amount();
             }
-            long change = dynamic.reward(session, round.id(), player, base);
-            int inserted = db.update("INSERT INTO game_case_results(round_id,player_id,sector_id,percent,base_amount,amount) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING", round.id(), player, sector.id(), percent, base, change);
-            if (inserted == 1) repository.score(session, player, round.id(), "CASE", change);
+            rolls.add(new Roll(player, sector.id(), percent, base));
+            amounts.put(player, base);
         }
+        // Each player has a separate balance; rank modifiers are immutable for this round.
+        var rewards = dynamic.rewards(session, round.id(), amounts);
+        var insertedPlayers = new java.util.HashSet<UUID>();
+        for (int start = 0; start < rolls.size(); start += 500) {
+            int end = Math.min(start + 500, rolls.size());
+            var values = String.join(",", java.util.Collections.nCopies(end - start, "(?,?,?,?,?,?)"));
+            var params = new java.util.ArrayList<Object>();
+            for (int i = start; i < end; i++) {
+                var roll = rolls.get(i);
+                params.add(round.id()); params.add(roll.player()); params.add(roll.sector());
+                params.add(roll.percent()); params.add(roll.base()); params.add(rewards.get(roll.player()));
+            }
+            // RETURNING identifies only new results; conflicts must never create credits.
+            insertedPlayers.addAll(db.query("INSERT INTO game_case_results(round_id,player_id,sector_id,percent,base_amount,amount) VALUES "
+                + values + " ON CONFLICT DO NOTHING RETURNING player_id", (rs, row) -> rs.getObject(1, UUID.class), params.toArray()));
+        }
+        var insertedScores = new java.util.LinkedHashMap<UUID, Long>();
+        for (var roll : rolls) {
+            if (insertedPlayers.contains(roll.player())) insertedScores.put(roll.player(), rewards.get(roll.player()));
+        }
+        repository.caseScores(session, round.id(), insertedScores);
         dynamic.draw(session, round.id());
         db.update("UPDATE game_rounds SET phase='RESULT', result_at=clock_timestamp() WHERE id=?", round.id());
     }
@@ -106,16 +131,20 @@ public final class CaseMode {
         CaseResult myResult = null;
         if (round.phase().equals("RESULT")) {
             String sql = """
-                SELECT r.player_id, p.name, r.sector_id, s.title, s.kind, s.amount, s.min_percent, s.max_percent, r.percent, r.base_amount, r.amount
+                SELECT r.player_id, p.name, r.sector_id, s.title, s.kind, s.amount, s.min_percent, s.max_percent, r.percent, r.base_amount, r.amount, balance.total
                 FROM game_case_results r
                 JOIN session_players p ON p.id=r.player_id
                 JOIN event_version_case_sectors s ON s.id=r.sector_id
+                LEFT JOIN LATERAL (
+                    SELECT coalesce(sum(e.amount),0) AS total
+                    FROM game_score_entries e WHERE e.session_id=? AND e.player_id=p.id
+                ) balance ON true
                 WHERE r.round_id=?
                 """ + (viewer == null ? "" : " AND r.player_id=?") + " ORDER BY p.seat";
-            Object[] args = viewer == null ? new Object[]{round.id()} : new Object[]{round.id(), viewer};
+            Object[] args = viewer == null ? new Object[]{session, round.id()} : new Object[]{session, round.id(), viewer};
             var rows = db.query(sql, (rs, row) -> {
                 UUID playerId = rs.getObject(1, UUID.class);
-                return new CaseResult(playerId, rs.getString(2), AvatarRegistry.get(playerId), rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5), rs.getObject(6, Long.class), rs.getObject(7, Integer.class), rs.getObject(8, Integer.class), rs.getObject(9, Integer.class), rs.getLong(10), rs.getLong(11), repository.balance(session, playerId));
+                return new CaseResult(playerId, rs.getString(2), AvatarRegistry.get(playerId), rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5), rs.getObject(6, Long.class), rs.getObject(7, Integer.class), rs.getObject(8, Integer.class), rs.getObject(9, Integer.class), rs.getLong(10), rs.getLong(11), rs.getLong(12));
             }, args);
             if (viewer == null) results = rows;
             else myResult = rows.stream().findFirst().orElse(null);

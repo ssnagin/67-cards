@@ -69,8 +69,8 @@ onMounted(() => { try { pending.value = JSON.parse(sessionStorage.getItem(pendin
 onBeforeUnmount(() => { stopped = true; generation++; clearTimeout(timer); clearTimeout(revealTimer); clearInterval(clock); emit('revealed', false) })
 </script>
 <template>
-  <section class="retro-panel" aria-label="Рулетка">
-    <div class="flex flex-wrap items-center justify-between gap-2">
+  <section class="retro-panel max-sm:text-center" aria-label="Рулетка">
+    <div class="flex flex-wrap items-center justify-between gap-2 max-sm:justify-center">
       <h2 class="heading-display text-xl">Рулетка</h2>
       <StatusBadge tone="sage">{{ state?.phase === 'RESULT' ? 'Результат' : state?.phase === 'PREPARING' ? 'Отсчёт' : 'Приём ставок' }}</StatusBadge>
     </div>
@@ -115,7 +115,7 @@ onBeforeUnmount(() => { stopped = true; generation++; clearTimeout(timer); clear
             @click="kind = item.id; number = null"
           >{{ item.label }}{{ kind === item.id ? ' ✓' : '' }}</button>
         </div>
-        <form class="mt-4 flex flex-wrap items-end gap-3" @submit.prevent="submit">
+        <form class="mt-4 flex flex-wrap items-end gap-3 max-sm:items-center max-sm:justify-center" @submit.prevent="submit">
           <label class="text-sm font-semibold">Сумма<NumberInput v-model.number="amount" class="mt-1" :min="state.minBet" :max="state.availableBalance ?? undefined" required :disabled="busy || !!pending" /></label>
           <button type="submit" class="btn-primary" :disabled="busy || disconnected">{{ pending ? 'Повторить отправку' : 'Поставить' }}</button>
         </form>

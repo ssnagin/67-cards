@@ -1,12 +1,12 @@
 package com.cards.modules.accounts.auth;
 
-import jakarta.validation.constraints.Email;
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.NotBlank;
 
 public record LoginRequest(
+  @JsonAlias("email")
   @NotBlank 
-  @Email 
-  String email,
+  String username,
 
   @NotBlank 
   String password

@@ -14,6 +14,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /** Builds role-aware game views from the current transaction's database snapshot. */
 public final class PlayViewReader {
+    private record SelectedAnswer(int option, List<Integer> options) {}
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private final PlayRepository repository;
@@ -53,22 +54,34 @@ public final class PlayViewReader {
         // The shared countdown is public, but the question is withheld until the start time.
         if (round.phase().equals("PREPARING")) return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), round.opened(), round.deadline(), null, null, 0, 0, 0, 0, null, false, 0, 0, scores, repository.dbNow(), player == null ? null : repository.balance(sessionId, player), null, leaderDraw, null, List.of(), List.of(), null, false, false, false, null);
         if (round.questionId() != null) {
-            Supplier<PublishedQuestionCache.Question> loadQuestion = () -> new PublishedQuestionCache.Question(
-                db.queryForObject("SELECT question::text FROM event_version_questions WHERE id=?", String.class, round.questionId()),
-                db.query("SELECT position, text FROM event_version_options WHERE question_id=? ORDER BY position", (rs, row) -> new Option(rs.getInt(1), rs.getString(2)), round.questionId()),
-                db.queryForObject("SELECT answer_rule FROM event_version_questions WHERE id=?", String.class, round.questionId()));
+            Supplier<PublishedQuestionCache.Question> loadQuestion = () -> {
+                // Immutable question fields share a row and can be read together on a cache miss.
+                var question = db.queryForObject("SELECT question::text, answer_rule FROM event_version_questions WHERE id=?",
+                    (rs, row) -> new String[] {rs.getString(1), rs.getString(2)}, round.questionId());
+                var options = db.query("SELECT position, text FROM event_version_options WHERE question_id=? ORDER BY position",
+                    (rs, row) -> new Option(rs.getInt(1), rs.getString(2)), round.questionId());
+                return new PublishedQuestionCache.Question(question[0], options, question[1]);
+            };
             var question = questionCache == null ? loadQuestion.get() : questionCache.get(round.questionId(), loadQuestion);
             Object blocks = json.readValue(question.blocks(), Object.class);
             List<Option> options = question.options();
             // Oral questions do not disclose the source card’s quiz options to players.
             if (stage.type().equals("JEOPARDY")) options = List.of();
-            Integer correct = round.phase().equals("RESULT") ? db.query("SELECT position FROM event_version_options WHERE question_id=? AND correct", (rs, row) -> rs.getInt(1), round.questionId()).stream().findFirst().orElse(null) : null;
-            Integer selected = player == null ? null : db.query("SELECT option_position FROM game_quiz_answers WHERE round_id=? AND player_id=?", (rs, row) -> rs.getInt(1), round.id(), player).stream().findFirst().orElse(null);
+            // Preserve the legacy first option and the separately sorted list from one read.
+            List<Integer> correctPositions = round.phase().equals("RESULT")
+                ? db.query("SELECT position FROM event_version_options WHERE question_id=? AND correct", (rs, row) -> rs.getInt(1), round.questionId())
+                : List.of();
+            Integer correct = correctPositions.stream().findFirst().orElse(null);
+            // Both representations belong to the same player's answer in this snapshot.
+            SelectedAnswer selected = player == null ? null : db.query(
+                "SELECT option_position, coalesce(option_positions, ARRAY[option_position]) FROM game_quiz_answers WHERE round_id=? AND player_id=?",
+                (rs, row) -> new SelectedAnswer(rs.getInt(1), java.util.Arrays.asList((Integer[]) rs.getArray(2).getArray())),
+                round.id(), player).stream().findFirst().orElse(null);
             // An answer image must never be disclosed before the result is revealed.
             ImageRef image = round.phase().equals("RESULT") ? db.query("SELECT image_id, source_deck_id FROM event_version_questions WHERE id=? AND image_id IS NOT NULL AND source_deck_id IS NOT NULL", (rs, row) -> new ImageRef("decks/" + rs.getString(2), rs.getObject(1, UUID.class)), round.questionId()).stream().findFirst().orElse(null) : null;
-            return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), blocks, options, round.opened(), round.deadline(), correct, selected, 0, 0, 0, 0, null, false, 0, 0, scores, repository.dbNow(), player == null ? null : repository.balance(sessionId, player), image, leaderDraw, question.answerRule(),
-                round.phase().equals("RESULT") ? db.query("SELECT position FROM event_version_options WHERE question_id=? AND correct ORDER BY position", (rs, row) -> rs.getInt(1), round.questionId()) : List.of(),
-                player == null ? List.of() : db.query("SELECT coalesce(option_positions, ARRAY[option_position]) FROM game_quiz_answers WHERE round_id=? AND player_id=?", (rs, row) -> java.util.Arrays.asList((Integer[])rs.getArray(1).getArray()), round.id(), player).stream().findFirst().orElse(List.of()), null, false, false, false, null);
+            return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), blocks, options, round.opened(), round.deadline(), correct, selected == null ? null : selected.option(), 0, 0, 0, 0, null, false, 0, 0, scores, repository.dbNow(), player == null ? null : repository.balance(sessionId, player), image, leaderDraw, question.answerRule(),
+                correctPositions.stream().sorted().toList(),
+                selected == null ? List.of() : selected.options(), null, false, false, false, null);
         }
         if (stage.type().equals("ROULETTE")) return new View(session.status(), round.id(), round.phase(), stage.type(), stage.title(), null, List.of(), round.opened(), round.deadline(), null, null, 0, 0, 0, 0, null, false, 0, 0, scores, repository.dbNow(), player == null ? null : repository.balance(sessionId, player), null, leaderDraw, null, List.of(), List.of(), null, false, false, false, null);
         Market m = repository.market(stage.stageId());

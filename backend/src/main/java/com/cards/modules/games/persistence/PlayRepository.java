@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Database access shared by the live-game workflows; callers own the transaction. */
 public final class PlayRepository {
+    private enum BatchedScoreKind { QUIZ, MARKET, ROULETTE, CASE }
     private final JdbcTemplate db;
     private final EntityManager entityManager;
     public PlayRepository(JdbcTemplate db, EntityManager entityManager) { this.db = db; this.entityManager = entityManager; }
@@ -58,9 +59,13 @@ public final class PlayRepository {
         return session;
     }
     public Session hostSession(UUID id, long owner) {
-        Session session = session(id, false);
-        if (!ownsGame(id, owner)) throw new LobbyException(HttpStatus.NOT_FOUND, "Игра не найдена");
-        return session;
+        // Read session and ownership together without taking the mutation lock.
+        return db.query("""
+            SELECT s.event_version_id, s.status, s.expires_at
+            FROM game_sessions s JOIN events e ON e.id=s.event_id
+            WHERE s.id=? AND e.owner_id=?
+            """, (rs, row) -> new Session(rs.getObject(1, UUID.class), rs.getString(2), rs.getTimestamp(3).toInstant()), id, owner)
+            .stream().findFirst().orElseThrow(() -> new LobbyException(HttpStatus.NOT_FOUND, "Игра не найдена"));
     }
     public boolean ownsGame(UUID id, long owner) {
         return db.queryForObject("SELECT count(*)::integer FROM game_sessions s JOIN events e ON e.id=s.event_id WHERE s.id=? AND e.owner_id=?", Integer.class, id, owner) > 0;
@@ -79,8 +84,49 @@ public final class PlayRepository {
     }
     public List<UUID> playerIds(UUID session) { return db.query("SELECT id FROM session_players WHERE session_id=? AND kicked_at IS NULL ORDER BY seat", (rs, row) -> rs.getObject(1, UUID.class), session); }
     public List<UUID> activePlayerIds(UUID session) { return db.query("SELECT id FROM session_players WHERE session_id=? AND kicked_at IS NULL AND left_at IS NULL ORDER BY seat", (rs, row) -> rs.getObject(1, UUID.class), session); }
+    /** A locked case round can reuse this snapshot for all percentage rolls. */
+    public java.util.Map<UUID, Long> activeBalances(UUID session) {
+        var balances = new java.util.HashMap<UUID, Long>();
+        db.query("""
+            SELECT p.id, coalesce(sum(e.amount),0) FROM session_players p
+            LEFT JOIN game_score_entries e ON e.session_id=p.session_id AND e.player_id=p.id
+            WHERE p.session_id=? AND p.kicked_at IS NULL AND p.left_at IS NULL GROUP BY p.id
+            """, rs -> { balances.put(rs.getObject(1, UUID.class), rs.getLong(2)); }, session);
+        return balances;
+    }
     public long balance(UUID session, UUID player) { return db.queryForObject("SELECT coalesce(sum(amount),0) FROM game_score_entries WHERE session_id=? AND player_id=?", Long.class, session, player); }
     public void score(UUID session, UUID player, UUID round, String kind, long amount) { db.update("INSERT INTO game_score_entries (session_id, player_id, round_id, kind, amount) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING", session, player, round, kind, amount); }
+    /** Quiz settlement already owns the session lock; preserve idempotency in one insert. */
+    public void quizScores(UUID session, UUID round, java.util.Map<UUID, Long> amounts) {
+        batchScores(session, round, amounts, BatchedScoreKind.QUIZ);
+    }
+    /** Market settlement uses the same bounded, idempotent ledger writes. */
+    public void marketScores(UUID session, UUID round, java.util.Map<UUID, Long> amounts) {
+        batchScores(session, round, amounts, BatchedScoreKind.MARKET);
+    }
+    /** Roulette settlement uses the same bounded, idempotent ledger writes. */
+    public void rouletteScores(UUID session, UUID round, java.util.Map<UUID, Long> amounts) {
+        batchScores(session, round, amounts, BatchedScoreKind.ROULETTE);
+    }
+    /** Only newly inserted case results may be credited. */
+    public void caseScores(UUID session, UUID round, java.util.Map<UUID, Long> amounts) {
+        batchScores(session, round, amounts, BatchedScoreKind.CASE);
+    }
+    private void batchScores(UUID session, UUID round, java.util.Map<UUID, Long> amounts, BatchedScoreKind kind) {
+        if (amounts.isEmpty()) return;
+        var args = new java.util.ArrayList<Object>();
+        for (var entry : amounts.entrySet()) {
+            args.add(session); args.add(entry.getKey()); args.add(round); args.add(entry.getValue());
+            if (args.size() == 2_000) { insertScores(args, kind); args.clear(); }
+        }
+        if (!args.isEmpty()) insertScores(args, kind);
+    }
+    private void insertScores(java.util.List<Object> args, BatchedScoreKind kind) {
+        // kind is a closed internal enum; keep parameter counts bounded for imported rounds.
+        db.update("INSERT INTO game_score_entries (session_id, player_id, round_id, kind, amount) VALUES "
+            + String.join(",", java.util.Collections.nCopies(args.size() / 4, "(?,?,?,'" + kind + "',?)"))
+            + " ON CONFLICT DO NOTHING", args.toArray());
+    }
     public Instant dbNow() { return db.queryForObject("SELECT clock_timestamp()", Timestamp.class).toInstant(); }
     public Round current(UUID session) { return db.query("SELECT id,stage_id,question_id,sequence_no,phase,opened_at,deadline,result FROM game_rounds WHERE session_id=? ORDER BY sequence_no DESC LIMIT 1", (rs, row) -> new Round(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getInt(4), rs.getString(5), rs.getTimestamp(6).toInstant(), rs.getTimestamp(7) == null ? null : rs.getTimestamp(7).toInstant(), rs.getObject(8, Integer.class)), session).stream().findFirst().orElse(null); }
     public Market market(UUID id) { return db.queryForObject("SELECT question,outcome_a,outcome_b,min_bet,max_bet,allow_change,show_pool,no_winners,no_winners_amount,no_bets,no_bets_amount FROM event_version_market_settings WHERE stage_id=?", (rs, row) -> new Market(rs.getString(1),rs.getString(2),rs.getString(3),rs.getInt(4),rs.getInt(5),rs.getBoolean(6),rs.getBoolean(7),rs.getString(8),rs.getInt(9),rs.getString(10),rs.getInt(11)), id); }
