@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
 import AppIcon from '~/components/base/AppIcon.vue'
-import type { Card } from '~/types/content/card'
 import AppHeader from '~/components/workspace/AppHeader.vue'
 import GameGeneralSettings from '~/components/workspace/GameGeneralSettings.vue'
 import GameEditorHeader from '~/components/workspace/game-editor/GameEditorHeader.vue'
@@ -11,19 +11,24 @@ import GameStageEditor from '~/components/workspace/game-editor/GameStageEditor.
 import JeopardyCategoryEditor from '~/components/workspace/game-editor/stages/JeopardyCategoryEditor.vue'
 import EmptyState from '~/components/ui/EmptyState.vue'
 import InlineAlert from '~/components/ui/InlineAlert.vue'
-import { useApi } from '~/composables/api/useApi'
 import { useOpenLobby } from '~/composables/content/useOpenLobby'
 import { gameError, useGameDrafts } from '~/composables/content/useGameDrafts'
-import { apiEndpoints } from '~/utils/apiEndpoints'
-import type { Deck } from '~/types/content/deck'
-import type { GameDraft, LegacyGame, GameStage } from '~/types/content/game'
+import type { GameStage, DynamicBalance } from '~/types/content/game'
 import auth from '~/middleware/auth/auth'
-import { createAuctionStage, createCaseStage, createJeopardyCategory, createJeopardyStage, createMarketStage, createQuizStage, createRouletteStage, defaultDynamicBalance } from '~/utils/game-editor/stageFactories'
-import { moveItem, moveItemBy } from '~/utils/game-editor/stageOrder'
-import { LEGACY_EXTRA_FIELDS, LEGACY_INVALID_FORMAT, LEGACY_UNSUPPORTED_STAGE, legacyTransferBlock, legacyTransferPayload, validStages } from '~/utils/game-editor/legacyGame'
-import { normalizeStageForSave } from '~/utils/game-editor/stageNormalization'
+import { createAuctionStage, createCaseStage, createJeopardyStage, createMarketStage, createQuizStage, createRouletteStage, defaultDynamicBalance } from '~/utils/game-editor/stageFactories'
+import { moveItem } from '~/utils/game-editor/stageOrder'
+import { validStages } from '~/utils/game-editor/legacyGame'
+import { deepEqualJson, normalizeStageForSave } from '~/utils/game-editor/stageNormalization'
 import { validateStageSettings } from '~/utils/game-editor/validation/index'
 import { validateDynamicBalance, validateGeneralNumbers } from '~/utils/game-editor/gameValidation'
+import { useGameDocument } from '~/composables/content/game-editor/useGameDocument'
+import { useGameAutosave, type PreparedSave } from '~/composables/content/game-editor/useGameAutosave'
+import { useGameCollections } from '~/composables/content/game-editor/useGameCollections'
+import { useJeopardyCategories } from '~/composables/content/game-editor/useJeopardyCategories'
+import { useGameStageEditor } from '~/composables/content/game-editor/useGameStageEditor'
+import { useGameStageOrder } from '~/composables/content/game-editor/useGameStageOrder'
+import { useGameLegacyTransfer } from '~/composables/content/game-editor/useGameLegacyTransfer'
+import { useGameNavigationGuard } from '~/composables/content/game-editor/useGameNavigationGuard'
 
 definePageMeta({ middleware: auth })
 useHead({ title: '67 Cards — Редактор игры' })
@@ -31,508 +36,447 @@ useHead({ title: '67 Cards — Редактор игры' })
 const route = useRoute()
 const openLobbyWithConfirmation = useOpenLobby()
 const { legacy, legacyLoaded, error: listError, removeTransferred, storageKey } = useGameDrafts({ list: false })
-let requestGeneration = 0
-const serverGame = ref<GameDraft>()
-const error = ref('')
-const pending = ref(false)
-let leavingForLobby = false
 const localMode = computed(() => route.query.local === '1')
 const localGame = computed(() => legacy.value.find(item => item.id === route.params.id))
-const game = computed(() => localMode.value ? localGame.value : serverGame.value)
-async function loadGame() {
-  const generation = ++requestGeneration
-  const key = storageKey.value
-  const id = String(route.params.id)
-  serverGame.value = undefined
-  error.value = ''
-  pending.value = false
-  ready.value = false
-  if (!key || !legacyLoaded.value) return
-  if (localMode.value) { ready.value = true; return }
-  pending.value = true
-  try {
-    const result = await api.request(apiEndpoints.events.get(id))
-    if (generation === requestGeneration && key === storageKey.value) serverGame.value = result
-  } catch (failure) {
-    if (generation !== requestGeneration || key !== storageKey.value) return
-    if ((failure as { statusCode?: number }).statusCode === 404 && legacy.value.some(item => item.id === id)) {
-      leavingForLobby = true
-      try { await navigateTo({ path: route.path, query: { local: '1' } }, { replace: true }) } finally { leavingForLobby = false }
-    } else error.value = gameError(failure)
-  } finally {
-    if (generation === requestGeneration && key === storageKey.value) { pending.value = false; ready.value = true }
-  }
-}
-function discardAndReload() {
-  clearTimeout(renameTimer)
-  clearTimeout(settingsTimer)
-  renaming.value = false
-  title.value = ''
-  editingStage.value = undefined
-  stageForm.value = undefined
-  gameSettingsOpen.value = false
-  void loadGame()
-}
-async function save(draft: LegacyGame & { initialBalance?: number; transition?: GameDraft['transition']; dynamicBalance?: GameDraft['dynamicBalance'] }) {
-  if (!serverGame.value || pending.value || localMode.value) return false
-  const generation = requestGeneration
-  const key = storageKey.value
-  pending.value = true
-  error.value = ''
-  try {
-    const result = await api.request(apiEndpoints.events.save(draft.id), { body: { title: draft.title, revision: serverGame.value.revision, stages: draft.stages, initialBalance: draft.initialBalance ?? serverGame.value.initialBalance, transition: draft.transition ?? serverGame.value.transition, dynamicBalance: draft.dynamicBalance ?? serverGame.value.dynamicBalance } })
-    if (generation !== requestGeneration || key !== storageKey.value) return false
-    serverGame.value = result
-    return true
-  } catch (failure) { if (generation === requestGeneration && key === storageKey.value) error.value = gameError(failure); return false }
-  finally { if (generation === requestGeneration && key === storageKey.value) pending.value = false }
-}
-async function transfer() {
-  const source = localGame.value
-  const key = storageKey.value
-  if (!source || !key || pending.value) return
-  const blocker = legacyTransferBlock(source)
-  if (blocker) {
-    error.value = blocker === 'format' ? LEGACY_INVALID_FORMAT : blocker === 'stage' ? LEGACY_UNSUPPORTED_STAGE : LEGACY_EXTRA_FIELDS
-    return
-  }
-  const { snapshot, stages } = legacyTransferPayload(source)
-  const generation = requestGeneration
-  pending.value = true
-  error.value = ''
-  try {
-    const result = await api.request(apiEndpoints.events.save(snapshot.id), { body: { title: snapshot.title, revision: 0, stages } })
-    if (generation !== requestGeneration || key !== storageKey.value) return
-    const returned = result.stages.map(stage => ({ id: stage.id, type: stage.type, title: stage.title, deckId: stage.deckId ?? null }))
-    if (result.id !== snapshot.id || result.title !== snapshot.title || JSON.stringify(returned) !== JSON.stringify(stages)) throw new Error('mismatch')
-    if (!removeTransferred(snapshot, key)) throw new Error('local changed')
-    serverGame.value = result
-    leavingForLobby = true
-    try { await navigateTo(`/games/${result.id}`, { replace: true }) } finally { leavingForLobby = false }
-  } catch (failure) {
-    if (generation !== requestGeneration || key !== storageKey.value) return
-    error.value = failure instanceof Error && ['mismatch', 'local changed'].includes(failure.message) ? 'Перенос не подтверждён: локальные или серверные данные отличаются. Локальная запись сохранена.' : `Перенос не выполнен. ${gameError(failure)}`
-  } finally { if (generation === requestGeneration && key === storageKey.value) pending.value = false }
-}
-async function openLobby() {
-  if (!serverGame.value || pending.value) return
-  if (!await flushSettings()) return
-  clearTimeout(renameTimer)
-  if (renaming.value && title.value.trim() !== serverGame.value.title) {
-    if (!title.value.trim()) { error.value = 'Введите название игры.'; return }
-    if (!await save({ ...serverGame.value, title: title.value.trim() })) return
-  }
-  pending.value = true
-  error.value = ''
-  const generation = requestGeneration
-  const key = storageKey.value
-  try {
-    const session = await openLobbyWithConfirmation(serverGame.value.id)
-    if (session && generation === requestGeneration && key === storageKey.value) { leavingForLobby = true; await navigateTo(`/sessions/${session.id}`) }
-  } catch (failure) {
-    if (generation === requestGeneration && key === storageKey.value) error.value = `Не удалось открыть лобби. ${gameError(failure)} Повторное открытие того же мероприятия возвращает уже созданное лобби с прежней опубликованной версией.`
-  } finally { leavingForLobby = false; if (generation === requestGeneration && key === storageKey.value) pending.value = false }
-}
-const ready = ref(false)
-const renaming = ref(false)
-const title = ref('')
-let renameTimer: ReturnType<typeof setTimeout> | undefined
-const adding = ref(false)
-const api = useApi()
-const collections = ref<Deck[]>([])
-const loadingCollections = ref(false)
-const loadedCollections = ref(false)
-const collectionsError = ref('')
-const editingStage = ref<string>()
-const stageForm = ref<GameStage>()
-const stageToRemove = ref<GameStage>()
+const validationError = ref('')
+const lobbyError = ref('')
+const lobbyPending = ref(false)
+
+const gameDocument = useGameDocument({
+  gameId: () => String(route.params.id),
+  localMode: () => localMode.value,
+  storageKey,
+  legacyLoaded,
+  hasLegacyDraft: id => legacy.value.some(item => item.id === id),
+  onRecoverLegacy: () => recoverLegacyNavigation(),
+})
+
+const autosave = useGameAutosave({
+  getConfirmed: () => gameDocument.serverGame.value,
+  write: payload => gameDocument.write(payload),
+})
+
+const game = computed(() => localMode.value ? localGame.value : gameDocument.serverGame.value)
+const ready = gameDocument.ready
+const stages = computed(() => validStages(game.value?.stages) ? game.value.stages : [])
+
+const {
+  collections, collectionsById, availableCollections, deckStatuses,
+  loadingCollections, collectionsError, adding, loadCollections, toggleCollections,
+} = useGameCollections({ stages: () => stages.value, storageKey })
+
+const {
+  stageForm, stageToRemove, editRevision, editingStage, stageDirty,
+  editStage, resetStageForm: resetEditorStageForm, closeStageSettings: closeEditorStage,
+  requestRemoveStage, cancelRemoveStage, clearForRemovedStage, setForm: setStageForm, resetState: resetStageState,
+} = useGameStageEditor({
+  getStages: () => gameDocument.serverGame.value?.stages ?? [],
+  onError: message => { validationError.value = message },
+  onOpenJeopardy: () => { void loadCollections() },
+})
+
+const {
+  categoryDeck, categoryPickerOpen, categorySearch, categoryCards, categoryCardErrors, categoryLoading,
+  moveCategory, removeCategory, addCategory, openCategoryPicker, chooseCategoryDeck,
+} = useJeopardyCategories({
+  stageForm,
+  collectionsById,
+  onError: message => { validationError.value = message },
+})
+
 const gameSettingsOpen = ref(false)
 const initialBalance = ref(0)
 const transitionEnabled = ref(false)
 const transitionDelay = ref(10)
-const dynamicBalance = ref(defaultDynamicBalance())
-let settingsTimer: ReturnType<typeof setTimeout> | undefined
-const gameSettingsDirty = computed(() => gameSettingsOpen.value && !!serverGame.value && (initialBalance.value !== serverGame.value.initialBalance || transitionEnabled.value !== (serverGame.value.transition?.enabled ?? false) || transitionDelay.value !== (serverGame.value.transition?.delay ?? 10) || JSON.stringify(dynamicBalance.value) !== JSON.stringify(serverGame.value.dynamicBalance ?? defaultDynamicBalance())))
+const dynamicBalance = ref<DynamicBalance>(defaultDynamicBalance())
+
+type SettingsSnapshot = { initialBalance: number; enabled: boolean; delay: number; dynamicBalance: DynamicBalance }
+function currentSettingsSnapshot(): SettingsSnapshot {
+  return {
+    initialBalance: initialBalance.value,
+    enabled: transitionEnabled.value,
+    delay: transitionDelay.value,
+    dynamicBalance: JSON.parse(JSON.stringify(dynamicBalance.value)) as DynamicBalance,
+  }
+}
+function settingsMatch(snapshot: SettingsSnapshot) {
+  return initialBalance.value === snapshot.initialBalance
+    && transitionEnabled.value === snapshot.enabled
+    && transitionDelay.value === snapshot.delay
+    && deepEqualJson(dynamicBalance.value, snapshot.dynamicBalance)
+}
+const gameSettingsDirty = computed(() => {
+  const current = gameDocument.serverGame.value
+  if (!current) return false
+  return initialBalance.value !== current.initialBalance
+    || transitionEnabled.value !== (current.transition?.enabled ?? false)
+    || transitionDelay.value !== (current.transition?.delay ?? 10)
+    || !deepEqualJson(dynamicBalance.value, current.dynamicBalance ?? defaultDynamicBalance())
+})
+
+function loadSettingsFromServer() {
+  const current = gameDocument.serverGame.value
+  if (!current) return
+  initialBalance.value = current.initialBalance
+  transitionEnabled.value = current.transition?.enabled ?? false
+  transitionDelay.value = current.transition?.delay ?? 10
+  dynamicBalance.value = JSON.parse(JSON.stringify(current.dynamicBalance ?? defaultDynamicBalance())) as DynamicBalance
+}
+
 function showGameSettings() {
-  if (!serverGame.value) return
-  if (gameSettingsDirty.value) { error.value = 'Сначала сохраните общие настройки.'; return }
-  if (stageDirty.value) { error.value = 'Сначала сохраните настройки этапа.'; return }
-  initialBalance.value = serverGame.value.initialBalance
-  transitionEnabled.value = serverGame.value.transition?.enabled ?? false
-  transitionDelay.value = serverGame.value.transition?.delay ?? 10
-  dynamicBalance.value = JSON.parse(JSON.stringify(serverGame.value.dynamicBalance ?? defaultDynamicBalance()))
+  if (!gameDocument.serverGame.value) return
+  if (gameSettingsDirty.value) { validationError.value = 'Сначала сохраните общие настройки.'; return }
+  if (stageDirty.value) { validationError.value = 'Сначала сохраните настройки этапа.'; return }
+  loadSettingsFromServer()
   gameSettingsOpen.value = !gameSettingsOpen.value
 }
-async function saveGameSettings(close = true) {
-  if (!serverGame.value || pending.value) return
-  const numbers = validateGeneralNumbers(initialBalance.value, transitionDelay.value)
-  if (!numbers.valid) { if (close) error.value = numbers.issues[0]!.message; return }
-  const d = dynamicBalance.value
-  const balance = validateDynamicBalance(d)
-  if (!balance.valid) { if (close) error.value = balance.issues[0]!.message; return }
-  if (await save({ ...serverGame.value, dynamicBalance: JSON.parse(JSON.stringify(d)), initialBalance: initialBalance.value, transition: { enabled: transitionEnabled.value, delay: transitionDelay.value } }) && close) gameSettingsOpen.value = false
-}
-const stageDirty = computed(() => {
-  if (!stageForm.value) return false
-  const saved = serverGame.value?.stages.find(stage => stage.id === stageForm.value?.id)
-  return !!saved && JSON.stringify(saved) !== JSON.stringify(stageForm.value)
-})
-const dragging = ref<string>()
-const dropTarget = ref<string>()
-const stages = computed(() => validStages(game.value?.stages) ? game.value.stages : [])
-const availableCollections = computed(() => {
-  const selectedIds = new Set(stages.value.map(stage => stage.deckId))
-  return collections.value.filter(deck => !selectedIds.has(deck.id))
-})
-const collectionsById = computed(() => new Map(collections.value.map(deck => [deck.id, deck])))
-const deckStatuses = ref<Record<string, 'checking' | 'available' | 'unavailable' | 'unknown'>>({})
-let deckCheckGeneration = 0
-// Список автора не включает чужие публичные коллекции; доступ проверяем отдельно.
-watch([() => game.value?.stages, storageKey], async () => {
-  const generation = ++deckCheckGeneration
-  const key = storageKey.value
-  const ids = [...new Set(stages.value.map(stage => stage.deckId).filter((id): id is string => !!id))]
-  deckStatuses.value = Object.fromEntries(ids.map(id => [id, 'checking']))
-  await Promise.all(ids.map(async id => {
-    try {
-      const deck = await api.request(apiEndpoints.decks.get(id))
-      if (generation === deckCheckGeneration && key === storageKey.value) deckStatuses.value[id] = deck.type === 'QUIZ' ? 'available' : 'unavailable'
-    } catch (failure) {
-      if (generation === deckCheckGeneration && key === storageKey.value) {
-        const status = (failure as { statusCode?: number }).statusCode
-        deckStatuses.value[id] = status === 403 || status === 404 ? 'unavailable' : 'unknown'
+
+function prepareSettingsSave(close: boolean): PreparedSave | null {
+  if (!gameDocument.serverGame.value) return null
+  if (!gameSettingsDirty.value) {
+    return { build: () => null, onSaved: (_game, fresh) => { if (fresh && close) gameSettingsOpen.value = false } }
+  }
+  const snapshot = currentSettingsSnapshot()
+  const numbers = validateGeneralNumbers(snapshot.initialBalance, snapshot.delay)
+  if (!numbers.valid) { validationError.value = numbers.issues[0]!.message; return null }
+  const balance = validateDynamicBalance(snapshot.dynamicBalance)
+  if (!balance.valid) { validationError.value = balance.issues[0]!.message; return null }
+  return {
+    build: base => mergeSavePayload(base, {
+      initialBalance: snapshot.initialBalance,
+      transition: { enabled: snapshot.enabled, delay: snapshot.delay },
+      dynamicBalance: JSON.parse(JSON.stringify(snapshot.dynamicBalance)) as DynamicBalance,
+    }),
+    onSaved: (_game, fresh) => {
+      if (!fresh) return
+      if (settingsMatch(snapshot)) {
+        validationError.value = ''
+        if (close) gameSettingsOpen.value = false
       }
-    }
-  }))
-}, { immediate: true })
-
-async function changeCollection(stageId: string, deckId: string) {
-  if (!game.value) return
-  if (!deckId) return
-  await save({ ...game.value, stages: game.value.stages.map(stage => stage.id === stageId ? { ...stage, deckId } : stage) })
-  const updated = serverGame.value?.stages.find(stage => stage.id === stageId)
-  if (updated && editingStage.value === stageId) stageForm.value = JSON.parse(JSON.stringify(updated)) as GameStage
-}
-
-onMounted(() => {
-  watch([() => route.params.id, storageKey], () => {
-    clearTimeout(settingsTimer)
-    renaming.value = false
-    title.value = ''
-    adding.value = false
-    editingStage.value = undefined
-    stageForm.value = undefined
-    gameSettingsOpen.value = false
-    initialBalance.value = 0
-    endDrag()
-  }, { flush: 'sync' })
-  watch([() => route.fullPath, storageKey, legacyLoaded], () => { void loadGame() }, { immediate: true, flush: 'sync' })
-  watch(storageKey, () => { collections.value = []; loadedCollections.value = false; loadingCollections.value = false; void loadCollections() }, { immediate: true, flush: 'sync' })
-})
-
-async function loadCollections() {
-  if (loadingCollections.value || !storageKey.value) return
-  const key = storageKey.value
-  loadingCollections.value = true
-  collectionsError.value = ''
-  try {
-    const all: Deck[] = []
-    let pageNumber = 0
-    let totalPages: number
-    do {
-      const page = await api.request(apiEndpoints.decks.list, {
-        query: { page: pageNumber, size: 100, sort: ['title,asc', 'id,asc'] },
-      })
-      all.push(...page.content.filter(deck => deck.type === 'QUIZ' || deck.type === 'JEOPARDY'))
-      totalPages = page.totalPages
-      pageNumber++
-    } while (pageNumber < totalPages)
-    if (key !== storageKey.value) return
-    collections.value = [...new Map(all.map(deck => [deck.id, deck])).values()]
-    loadedCollections.value = true
-  } catch {
-    if (key === storageKey.value) collectionsError.value = 'Не удалось загрузить коллекции.'
-  } finally {
-    if (key === storageKey.value) loadingCollections.value = false
+    },
   }
 }
 
-function toggleCollections() {
-  adding.value = !adding.value
-  if (adding.value) void loadCollections()
+async function saveGameSettings(close = true): Promise<boolean> {
+  if (!gameDocument.serverGame.value) return false
+  return await autosave.saveNow('settings', () => prepareSettingsSave(close))
+}
+
+async function closeGameSettings() {
+  if (!gameSettingsOpen.value) return
+  if (gameSettingsDirty.value) {
+    const ok = await saveGameSettings(false)
+    if (!ok || gameSettingsDirty.value) return
+  }
+  gameSettingsOpen.value = false
+}
+
+function resetGameSettings() {
+  autosave.cancelScheduled('settings')
+  loadSettingsFromServer()
+}
+
+const renaming = ref(false)
+const title = ref('')
+const titleDirty = computed(() => renaming.value && !!gameDocument.serverGame.value && title.value.trim() !== gameDocument.serverGame.value.title)
+
+function prepareTitleSave(closeRename: boolean): PreparedSave | null {
+  const base = gameDocument.serverGame.value
+  if (!base) return null
+  const trimmed = title.value.trim()
+  if (!trimmed) {
+    if (closeRename) { validationError.value = 'Введите название игры.'; return null }
+    return { build: () => null }
+  }
+  if (trimmed === base.title) {
+    return { build: () => null, onSaved: (_game, fresh) => { if (fresh && closeRename) renaming.value = false } }
+  }
+  const target = trimmed
+  return {
+    build: baseDoc => baseDoc.title === target ? null : mergeSavePayload(baseDoc, { title: target }),
+    onSaved: (saved, fresh) => {
+      if (!fresh) return
+      if (closeRename) renaming.value = false
+      if (title.value.trim() === target) title.value = saved.title
+      validationError.value = ''
+    },
+  }
 }
 
 async function renameGame() {
-  if (!game.value || !title.value.trim()) return
-  clearTimeout(renameTimer)
-  if (title.value.trim() === game.value.title) { renaming.value = false; return }
-  if (await save({ ...game.value, title: title.value.trim() })) renaming.value = false
+  if (!gameDocument.serverGame.value || !title.value.trim()) return
+  if (title.value.trim() === gameDocument.serverGame.value.title) { renaming.value = false; return }
+  await autosave.saveNow('title', () => prepareTitleSave(true))
 }
 async function toggleRename() {
-  if (!game.value) return
+  if (!gameDocument.serverGame.value) return
   if (renaming.value) { await renameGame(); return }
-  title.value = game.value.title
+  title.value = gameDocument.serverGame.value.title
   renaming.value = true
 }
 function scheduleRename() {
-  clearTimeout(renameTimer)
-  renameTimer = setTimeout(() => {
-    if (serverGame.value && title.value.trim() && title.value.trim() !== serverGame.value.title && !pending.value) {
-      void save({ ...serverGame.value, title: title.value.trim() })
-    }
-  }, 700)
+  if (!gameDocument.serverGame.value) return
+  autosave.schedule('title', 700, () => prepareTitleSave(false))
 }
-watch(pending, (busy) => {
-  if (!busy && renaming.value && serverGame.value && title.value.trim() && title.value.trim() !== serverGame.value.title && !error.value) scheduleRename()
-  if (!busy && !error.value) scheduleSettingsSave()
+function cancelRename() {
+  autosave.cancelScheduled('title')
+  renaming.value = false
+  if (gameDocument.serverGame.value) title.value = gameDocument.serverGame.value.title
+}
+
+const basePending = computed(() => gameDocument.loading.value || gameDocument.saving.value || autosave.saving.value || lobbyPending.value)
+const guard = useGameNavigationGuard({
+  isDirty: () => stageDirty.value || gameSettingsDirty.value || titleDirty.value || autosave.hasDirty.value,
+  isBusy: () => basePending.value || legacyTransfer.transferPending.value,
+  flush: () => flushAll(true),
 })
-function scheduleSettingsSave() {
-  clearTimeout(settingsTimer)
-  if (pending.value) return
-  settingsTimer = setTimeout(() => {
-    if (pending.value) return
-    if (stageDirty.value) void saveStageSettings(false)
-    else if (gameSettingsDirty.value) void saveGameSettings(false)
-  }, 900)
-}
-watch(stageForm, () => {
-  // Новая правка формы снимает прошлую ошибку валидации/сохранения и запускает повторное автосохранение.
-  if (error.value && stageDirty.value) error.value = ''
-  scheduleSettingsSave()
-}, { deep: true })
-watch(initialBalance, scheduleSettingsSave)
-watch([transitionEnabled, transitionDelay], scheduleSettingsSave)
-watch(dynamicBalance, scheduleSettingsSave, { deep: true })
-function warnUnsaved(event: BeforeUnloadEvent) {
-  if (pending.value || stageDirty.value || gameSettingsDirty.value || (renaming.value && serverGame.value && title.value.trim() !== serverGame.value.title)) {
-    event.preventDefault()
-    event.returnValue = ''
+
+const legacyTransfer = useGameLegacyTransfer({
+  localGame,
+  storageKey,
+  isBusy: () => basePending.value || legacyTransfer.transferPending.value,
+  captureContext: gameDocument.captureContext,
+  isCurrent: gameDocument.isCurrent,
+  removeTransferred,
+  setConfirmed: gameDocument.setConfirmed,
+  navigateToGame: async id => { await navigateTo(`/games/${id}`, { replace: true }) },
+  runWithoutGuard: guard.runWithoutGuard,
+})
+const { transfer, transferPending, transferError } = legacyTransfer
+const pending = computed(() => basePending.value || transferPending.value)
+const error = computed(() => gameDocument.loadError.value || gameDocument.saveError.value || transferError.value || lobbyError.value || validationError.value)
+
+const stageOrder = useGameStageOrder({
+  getStages: () => stages.value,
+  canDrag: () => !(pending.value || localMode.value || stageDirty.value),
+  onReorder: (id, targetId) => { void reorderStage(id, targetId) },
+})
+const { dragging, dropTarget, startDrag, dragOver, endDrag, drop, moveStage } = stageOrder
+
+function prepareStageSave(close: boolean): PreparedSave | null {
+  const form = stageForm.value
+  if (!form || !stageDirty.value) {
+    return { build: () => null, onSaved: (_game, fresh) => { if (fresh && close) closeEditorStage() } }
+  }
+  const snapshot = normalizeStageForSave(form)
+  const issues = validateStageSettings(snapshot)
+  if (issues.length) { validationError.value = issues[0]!.message; return null }
+  const revisionAtPrepare = editRevision.value
+  return {
+    build: base => {
+      if (!base.stages.some(stage => stage.id === snapshot.id)) return null
+      return mergeSavePayload(base, { stages: base.stages.map(stage => stage.id === snapshot.id ? snapshot : stage) })
+    },
+    onSaved: (savedGame, fresh) => {
+      if (!fresh || revisionAtPrepare !== editRevision.value) return
+      const saved = savedGame.stages.find(stage => stage.id === snapshot.id)
+      if (!saved) return
+      validationError.value = ''
+      if (close) closeEditorStage()
+      else setStageForm(saved)
+    },
   }
 }
-onMounted(() => window.addEventListener('beforeunload', warnUnsaved))
-onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnsaved))
-onBeforeUnmount(() => { clearTimeout(renameTimer); clearTimeout(settingsTimer) })
-async function guardUnsaved() {
-  if (leavingForLobby) return
-  clearTimeout(renameTimer)
-  clearTimeout(settingsTimer)
-  if (pending.value) return false
-  if (!await flushSettings()) return false
-  if (renaming.value && serverGame.value && title.value.trim() !== serverGame.value.title) {
-    if (!title.value.trim()) { error.value = 'Введите название игры перед выходом.'; return false }
-    return await save({ ...serverGame.value, title: title.value.trim() })
-  }
+
+async function saveStageSettings(close = true): Promise<boolean> {
+  if (!gameDocument.serverGame.value || !stageForm.value) return false
+  return await autosave.saveNow('stage', () => prepareStageSave(close))
 }
-async function flushSettings() {
-  clearTimeout(settingsTimer)
-  if (stageDirty.value) await saveStageSettings(false)
-  if (!stageDirty.value && gameSettingsDirty.value) await saveGameSettings(false)
-  if (stageDirty.value || gameSettingsDirty.value) {
-    if (!error.value) error.value = 'Проверьте и сохраните настройки игры и этапа.'
-    return false
-  }
-  return true
+
+function resetStageForm(stage: GameStage) {
+  autosave.cancelScheduled('stage')
+  resetEditorStageForm(stage)
+  validationError.value = ''
 }
-onBeforeRouteLeave(guardUnsaved)
-onBeforeRouteUpdate(guardUnsaved)
+
+async function closeStageSettings() {
+  if (!stageForm.value) return
+  if (stageDirty.value) {
+    const ok = await saveStageSettings(false)
+    if (!ok || stageDirty.value) return
+  }
+  closeEditorStage()
+}
+
+async function removeStage(id: string) {
+  if (!gameDocument.serverGame.value || pending.value) return
+  // Удаляемый этап можно не сохранять: его несохранённые правки отбрасываются вместе с ним.
+  if (stageDirty.value && stageForm.value?.id !== id) {
+    if (!await saveStageSettings(false) || stageDirty.value) return
+  }
+  if (stageForm.value?.id === id) autosave.cancelScheduled('stage')
+  const ok = await autosave.saveNow('stages', () => ({
+    build: base => mergeSavePayload(base, { stages: base.stages.filter(stage => stage.id !== id) }),
+    onSaved: (saved, fresh) => {
+      if (fresh && !saved.stages.some(stage => stage.id === id)) clearForRemovedStage(id)
+    },
+  }))
+  if (ok) clearForRemovedStage(id)
+}
+
+async function changeCollection(stageId: string, deckId: string) {
+  if (!gameDocument.serverGame.value || !deckId) return
+  const revisionAtPrepare = editRevision.value
+  await autosave.saveNow('stages', () => ({
+    build: base => mergeSavePayload(base, {
+      stages: base.stages.map(stage => stage.id === stageId ? { ...stage, deckId } : stage),
+    }),
+    onSaved: (saved, fresh) => {
+      if (!fresh || editingStage.value !== stageId) return
+      const updated = saved.stages.find(stage => stage.id === stageId)
+      if (updated && revisionAtPrepare === editRevision.value) setStageForm(updated)
+    },
+  }))
+}
+
+async function reorderStage(id: string, targetId: string) {
+  if (!gameDocument.serverGame.value || id === targetId) return
+  await autosave.saveNow('stages', () => ({
+    build: base => {
+      const from = base.stages.findIndex(stage => stage.id === id)
+      const to = base.stages.findIndex(stage => stage.id === targetId)
+      if (from < 0 || to < 0) return null
+      return mergeSavePayload(base, { stages: moveItem(base.stages, from, to) })
+    },
+  }))
+}
+
+async function addNewStage(stage: GameStage, openEditor: boolean, fromCollection = false): Promise<boolean> {
+  if (!gameDocument.serverGame.value) return false
+  return await autosave.saveNow('stages', () => ({
+    build: base => mergeSavePayload(base, { stages: [...base.stages, stage] }),
+    onSaved: (saved, fresh) => {
+      if (!fresh) return
+      const savedStage = saved.stages.find(item => item.id === stage.id)
+      if (!savedStage) return
+      if (fromCollection) adding.value = false
+      if (openEditor) setStageForm(savedStage)
+    },
+  }))
+}
 
 async function addCollection(deckId: string) {
   const deck = availableCollections.value.find(item => item.id === deckId)
   if (!game.value || !deck || pending.value || categoryLoading.value || loadingCollections.value || collectionsError.value) return
   const stage = deck.type === 'JEOPARDY' ? createJeopardyStage(deck) : createQuizStage(deck)
-  if (await save({ ...game.value, stages: [...game.value.stages, stage] })) adding.value = false
-}
-
-const categoryDeck = ref('')
-const categoryPickerOpen = ref(false)
-const categorySearch = ref('')
-const categoryCards = ref<Record<string, Card[]>>({})
-const categoryCardErrors = ref<Record<string, boolean>>({})
-let categoryCardsGeneration = 0
-watch(() => stageForm.value?.jeopardy?.categories.map(category => category.deckId).join('|'), async () => {
-  const generation = ++categoryCardsGeneration
-  const ids = [...new Set(stageForm.value?.jeopardy?.categories.map(category => category.deckId) ?? [])]
-  categoryCards.value = {}
-  categoryCardErrors.value = {}
-  await Promise.all(ids.map(async deckId => {
-    try {
-      const cards = await api.request(apiEndpoints.cards(deckId).list)
-      if (generation === categoryCardsGeneration) categoryCards.value = { ...categoryCards.value, [deckId]: cards }
-    } catch { if (generation === categoryCardsGeneration) categoryCardErrors.value = { ...categoryCardErrors.value, [deckId]: true } }
-  }))
-}, { immediate: true })
-
-const categoryLoading = ref(false)
-function moveCategory(index: number, direction: number) {
-  const form = stageForm.value
-  if (!form?.jeopardy) return
-  form.jeopardy.categories = moveItemBy(form.jeopardy.categories, index, direction)
-}
-function removeCategory(index: number) {
-  stageForm.value?.jeopardy?.categories.splice(index, 1)
-}
-async function addCategory() {
-  if (!stageForm.value?.jeopardy || !categoryDeck.value || categoryLoading.value) return
-  const deckId = categoryDeck.value
-  const stageId = stageForm.value.id
-  categoryLoading.value = true
-  try {
-    const cards = await api.request(apiEndpoints.cards(deckId).list)
-    if (stageForm.value?.id !== stageId || !stageForm.value.jeopardy) return
-    if (!cards.length) { error.value = 'В коллекции нет карточек.'; return }
-    const deck = collectionsById.value.get(deckId)
-    stageForm.value.jeopardy.categories.push(createJeopardyCategory({ id: deckId, title: deck?.title ?? 'Категория' }, cards))
-    categoryDeck.value = ''
-  } catch { error.value = 'Не удалось загрузить карточки категории. Проверьте доступ и повторите.' }
-  finally { categoryLoading.value = false }
+  await addNewStage(stage, false, true)
 }
 async function addMarket() {
-  if (!game.value) return
-  const stage = createMarketStage()
-  if (await save({ ...game.value, stages: [...game.value.stages, stage] })) {
-    const saved = serverGame.value?.stages.find(item => item.id === stage.id)
-    if (saved) { editingStage.value = stage.id; stageForm.value = JSON.parse(JSON.stringify(saved)) as GameStage }
-  }
+  if (!gameDocument.serverGame.value || pending.value || stageDirty.value) return
+  await addNewStage(createMarketStage(), true)
 }
-
 async function addRoulette() {
-  if (!game.value) return
-  const stage = createRouletteStage()
-  if (await save({ ...game.value, stages: [...game.value.stages, stage] })) { const saved = serverGame.value?.stages.find(item => item.id === stage.id); if (saved) { editingStage.value = stage.id; stageForm.value = JSON.parse(JSON.stringify(saved)) as GameStage } }
+  if (!gameDocument.serverGame.value || pending.value || stageDirty.value) return
+  await addNewStage(createRouletteStage(), true)
 }
-// Default case set: fixed points and per-player percent ranges cover both effect kinds.
 async function addCase() {
-  if (!game.value || stageDirty.value) return
-  const stage = createCaseStage()
-  if (await save({ ...game.value, stages: [...game.value.stages, stage] })) {
-    const saved = serverGame.value?.stages.find(item => item.id === stage.id)
-    if (saved) { editingStage.value = stage.id; stageForm.value = JSON.parse(JSON.stringify(saved)) as GameStage }
-  }
+  if (!gameDocument.serverGame.value || pending.value || stageDirty.value) return
+  await addNewStage(createCaseStage(), true)
 }
 async function addAuction() {
-  if (!game.value || stageDirty.value) return
-  const stage = createAuctionStage()
-  if (await save({ ...game.value, stages: [...game.value.stages, stage] })) {
-    const saved = serverGame.value?.stages.find(item => item.id === stage.id)
-    if (saved) { editingStage.value = stage.id; stageForm.value = JSON.parse(JSON.stringify(saved)) as GameStage }
+  if (!gameDocument.serverGame.value || pending.value || stageDirty.value) return
+  await addNewStage(createAuctionStage(), true)
+}
+
+async function flushTitleIfNeeded(forExit: boolean): Promise<boolean> {
+  if (!renaming.value || !gameDocument.serverGame.value) return true
+  if (title.value.trim() === gameDocument.serverGame.value.title) return true
+  if (!title.value.trim()) {
+    validationError.value = forExit ? 'Введите название игры перед выходом.' : 'Введите название игры.'
+    return false
+  }
+  return await autosave.saveNow('title', () => prepareTitleSave(true))
+}
+
+async function flushAll(forExit = false): Promise<boolean> {
+  validationError.value = ''
+  if (!await flushTitleIfNeeded(forExit)) return false
+  if (stageDirty.value) autosave.schedule('stage', 900, () => prepareStageSave(false))
+  if (gameSettingsDirty.value) autosave.schedule('settings', 900, () => prepareSettingsSave(false))
+  const ok = await autosave.flush()
+  if (!ok) return false
+  if (stageDirty.value || gameSettingsDirty.value || titleDirty.value) {
+    if (!validationError.value) validationError.value = 'Проверьте и сохраните настройки игры и этапа.'
+    return false
+  }
+  return true
+}
+
+async function openLobby() {
+  if (!gameDocument.serverGame.value || pending.value) return
+  lobbyError.value = ''
+  if (!await flushAll()) return
+  const context = gameDocument.captureContext()
+  lobbyPending.value = true
+  try {
+    const session = await openLobbyWithConfirmation(gameDocument.serverGame.value.id)
+    if (session && gameDocument.isCurrent(context)) {
+      await guard.runWithoutGuard(async () => { await navigateTo(`/sessions/${session.id}`) })
+    }
+  } catch (failure) {
+    if (gameDocument.isCurrent(context)) lobbyError.value = `Не удалось открыть лобби. ${gameError(failure)} Повторное открытие того же мероприятия возвращает уже созданное лобби с прежней опубликованной версией.`
+  } finally {
+    lobbyPending.value = false
   }
 }
-function editStage(stage: GameStage) {
-  if (stageDirty.value) { error.value = 'Сначала сохраните настройки этапа.'; return }
-  if (editingStage.value === stage.id) { editingStage.value = undefined; stageForm.value = undefined; return }
-  editingStage.value = stage.id
-  if (stage.type === 'JEOPARDY') void loadCollections()
-  stageForm.value = JSON.parse(JSON.stringify(stage)) as GameStage
-}
-// Действия над состоянием редактирования вынесены в функции, чтобы шаблон оставался компактным.
-function resetStageForm(stage: GameStage) {
-  stageForm.value = JSON.parse(JSON.stringify(stage)) as GameStage
-}
-function closeStageSettings() {
-  editingStage.value = undefined
-  stageForm.value = undefined
-}
-function requestRemoveStage(stage: GameStage) {
-  stageToRemove.value = stage
-}
-function cancelRemoveStage() {
-  stageToRemove.value = undefined
-}
-function closeGameSettings() {
-  gameSettingsOpen.value = false
-}
-function cancelRename() {
+
+function discardAndReload() {
+  autosave.reset()
   renaming.value = false
-}
-function resetGameSettings() {
-  const game = serverGame.value
-  if (!game) return
-  initialBalance.value = game.initialBalance
-  transitionEnabled.value = game.transition?.enabled ?? false
-  transitionDelay.value = game.transition?.delay ?? 10
-  dynamicBalance.value = JSON.parse(JSON.stringify(game.dynamicBalance ?? defaultDynamicBalance()))
-}
-function openCategoryPicker() {
-  categoryPickerOpen.value = true
-}
-function chooseCategoryDeck(deckId: string) {
-  categoryDeck.value = deckId
-  categoryPickerOpen.value = false
-}
-async function saveStageSettings(close = true): Promise<boolean> {
-  if (!game.value || !stageForm.value) return false
-  const form = normalizeStageForSave(stageForm.value)
-  const issues = validateStageSettings(form)
-  // Ошибки валидации показываем и при автосохранении, иначе форма навсегда остаётся «грязной».
-  if (issues.length) { error.value = issues[0]!.message; return false }
-  if (await save({ ...game.value, stages: game.value.stages.map(stage => stage.id === form.id ? form : stage) })) {
-    const saved = serverGame.value?.stages.find(stage => stage.id === form.id)
-    if (close) { stageForm.value = undefined; editingStage.value = undefined }
-    else if (saved) stageForm.value = JSON.parse(JSON.stringify(saved)) as GameStage
-    return true
-  }
-  return false
+  title.value = ''
+  closeEditorStage()
+  stageToRemove.value = undefined
+  gameSettingsOpen.value = false
+  validationError.value = ''
+  lobbyError.value = ''
+  void gameDocument.loadGame()
 }
 
-async function removeStage(id: string) {
-  if (!game.value || pending.value) return
-  // Удаляемый этап можно не сохранять: его несохранённые правки отбрасываются вместе с ним.
-  if (stageDirty.value && stageForm.value?.id !== id) {
-    if (!(await saveStageSettings(false)) || stageDirty.value) return
-  }
-  if (stageForm.value?.id === id) {
-    editingStage.value = undefined
-    stageForm.value = undefined
-  }
-  if (await save({ ...game.value, stages: game.value.stages.filter(stage => stage.id !== id) })) {
-    editingStage.value = undefined
-    stageForm.value = undefined
-    stageToRemove.value = undefined
-  }
+async function recoverLegacyNavigation() {
+  await guard.runWithoutGuard(async () => {
+    await navigateTo({ path: route.path, query: { local: '1' } }, { replace: true })
+  })
 }
 
-function moveStage(id: string, targetId?: string) {
-  if (!game.value || !targetId || id === targetId) return
-  const from = game.value.stages.findIndex(stage => stage.id === id)
-  const to = game.value.stages.findIndex(stage => stage.id === targetId)
-  if (from < 0 || to < 0) return
-  void save({ ...game.value, stages: moveItem(game.value.stages, from, to) })
-}
+watch(stageForm, () => {
+  if (!stageForm.value) { autosave.cancelScheduled('stage'); return }
+  if (!stageDirty.value) { autosave.cancelScheduled('stage'); return }
+  if (validationError.value) validationError.value = ''
+  autosave.schedule('stage', 900, () => prepareStageSave(false))
+}, { deep: true })
 
-function startDrag(id: string, event: DragEvent) {
-  if (pending.value || localMode.value || stageDirty.value) { event.preventDefault(); return }
-  dragging.value = id
-  if (event.dataTransfer) {
-    event.dataTransfer.setData('text/plain', id)
-    event.dataTransfer.effectAllowed = 'move'
-    const row = (event.currentTarget as HTMLElement).closest('li')
-    if (row) event.dataTransfer.setDragImage(row, 20, 20)
-  }
+function scheduleSettingsSave() {
+  if (!gameDocument.serverGame.value || localMode.value) return
+  if (!gameSettingsDirty.value) { autosave.cancelScheduled('settings'); return }
+  if (validationError.value) validationError.value = ''
+  autosave.schedule('settings', 900, () => prepareSettingsSave(false))
 }
+watch(initialBalance, scheduleSettingsSave)
+watch([transitionEnabled, transitionDelay], scheduleSettingsSave)
+watch(dynamicBalance, scheduleSettingsSave, { deep: true })
 
-function dragOver(id: string, event: DragEvent) {
-  if (!dragging.value) return
-  event.preventDefault()
-  dropTarget.value = dragging.value === id ? undefined : id
-}
-
-function endDrag() {
-  dragging.value = undefined
-  dropTarget.value = undefined
-}
-
-function drop(id: string, event: DragEvent) {
-  if (!dragging.value) return
-  event.preventDefault()
-  moveStage(dragging.value, id)
-  endDrag()
-}
+onMounted(() => {
+  watch([() => route.params.id, storageKey], () => {
+    autosave.reset()
+    renaming.value = false
+    title.value = ''
+    adding.value = false
+    resetStageState()
+    gameSettingsOpen.value = false
+    initialBalance.value = 0
+    lobbyPending.value = false
+    validationError.value = ''
+    lobbyError.value = ''
+    endDrag()
+  }, { flush: 'sync' })
+  watch([() => route.fullPath, storageKey, legacyLoaded], () => { void gameDocument.loadGame() }, { immediate: true, flush: 'sync' })
+})
 
 const saveStatus = computed(() => {
   if (localMode.value) return { text: 'Локальный черновик — доступен только в этом браузере', tone: 'warning' as const }
   if (pending.value) return { text: 'Сохраняем изменения…', tone: 'info' as const }
-  if (stageDirty.value || gameSettingsDirty.value || (renaming.value && serverGame.value && title.value.trim() !== serverGame.value.title)) return { text: 'Есть несохранённые изменения', tone: 'warning' as const }
-  if (error.value) return { text: 'Ошибка сохранения', tone: 'error' as const }
+  if (stageDirty.value || gameSettingsDirty.value || titleDirty.value || autosave.state.value === 'dirty') return { text: 'Есть несохранённые изменения', tone: 'warning' as const }
+  if (gameDocument.saveError.value || autosave.state.value === 'error' || autosave.state.value === 'conflict') return { text: 'Ошибка сохранения', tone: 'error' as const }
   return { text: 'Все изменения сохранены', tone: 'success' as const }
 })
 </script>
@@ -662,7 +606,7 @@ const saveStatus = computed(() => {
                 :deck-statuses="deckStatuses"
                 :loading-collections="loadingCollections"
                 :collections-error="collectionsError"
-                :error="error"
+                :error="validationError"
                 :event-id="String(route.params.id)"
                 @change-collection="changeCollection"
                 @save="saveStageSettings()"

@@ -8,6 +8,7 @@ import {
 } from '../app/utils/game-editor/stageFactories.ts'
 import { stageDeckWarning, stageDisplayTitle, stageSubtitle, stageTypeCaption } from '../app/utils/game-editor/stagePresentation.ts'
 import { moveItem, moveItemBy } from '../app/utils/game-editor/stageOrder.ts'
+import { deepEqualJson, mergeSavePayload } from '../app/utils/game-editor/stageNormalization.ts'
 import { LEGACY_EXTRA_FIELDS, LEGACY_INVALID_FORMAT, LEGACY_UNSUPPORTED_STAGE, legacyTransferBlock, legacyTransferPayload, validLegacyLocal, validStages } from '../app/utils/game-editor/legacyGame.ts'
 
 test('stage metadata returns labels and safely describes unknown types', () => {
@@ -121,4 +122,13 @@ test('legacy draft validation and transfer payload preserve old rules', () => {
   assert.deepEqual(payload.stages, [{ id: 's1', type: 'QUIZ', title: 'Тема', deckId: null }])
   assert.notEqual(payload.snapshot, draft)
   assert.equal(payload.snapshot.stages[0].type, 'Викторина')
+})
+
+test('deep equality and save payload merge handle stable keys and defaults', () => {
+  assert.equal(deepEqualJson({ a: 1, b: undefined }, { a: 1 }), true)
+  assert.equal(deepEqualJson({ a: 1, b: [2, 3] }, { b: [2, 3], a: 1 }), true)
+  assert.equal(deepEqualJson({ a: 1 }, { a: 2 }), false)
+  assert.equal(deepEqualJson([1, 2], [2, 1]), false)
+  const base = { id: 'g', title: 'Старое', revision: 2, stages: [], initialBalance: 10, transition: { enabled: false, delay: 10 }, dynamicBalance: { enabled: false, leaderPenalties: [], trailingBonuses: [], reductionEnabled: false, leadThresholdPercent: null, reductionFaces: 1 } }
+  assert.deepEqual(mergeSavePayload(base, { title: 'Новое' }), { title: 'Новое', stages: [], initialBalance: 10, transition: base.transition, dynamicBalance: base.dynamicBalance })
 })
