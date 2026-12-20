@@ -99,8 +99,8 @@ class GameConstructorPostgresTest {
         Flyway.configure().dataSource(dataSource).schemas(schema).load().migrate();
         dataSource.setSchema(schema);
         db = new JdbcTemplate(dataSource);
-        owner = insertUser("owner@example.com");
-        other = insertUser("other@example.com");
+        owner = insertUser("owner@example.com", "Автор");
+        other = insertUser("other@example.com", "Игрок");
 
         access = mock(AccessService.class);
         cards = mock(CardService.class);
@@ -443,11 +443,11 @@ class GameConstructorPostgresTest {
         return JSON.readTree(response.getContentAsString()).path("publishedVersionId").asString();
     }
 
-    private long insertUser(String email) {
+    private long insertUser(String email, String username) {
         return db.queryForObject("""
             INSERT INTO users (email, username, password_hash, role, created_at)
-            VALUES (?, 'Игрок', 'hash', 'USER', now()) RETURNING id
-            """, Long.class, email);
+            VALUES (?, ?, 'hash', 'USER', now()) RETURNING id
+            """, Long.class, email, username);
     }
 
     private void provideCards(String deckId, List<Card> contents) {

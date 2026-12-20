@@ -379,7 +379,7 @@ flowchart LR
 
 ### Блокировки и транзакции
 
-- Все изменяющие игровые команды проходят через блокировку строки сессии: `PlayRepository.lockRunning`/`hostLock`/`hostSession` (`SELECT ... FOR UPDATE`) либо `LobbyService` (`FOR UPDATE`). Это сериализует команды одной комнаты, не блокируя другие комнаты; `LobbyPostgresTest` содержит тесты одновременных ставок, ответов, нажатий «Готов» и корректировок.
+- Все изменяющие игровые команды проходят через блокировку строки сессии: `PlayRepository.lockRunning`/`hostLock`/`hostSession` (`SELECT ... FOR UPDATE`) либо `LobbyService` (`FOR UPDATE`). Это сериализует команды одной комнаты, не блокируя другие комнаты; `LobbyModesPostgresTest` и `LobbyScoresPostgresTest` покрывают одновременные ставки, ответы, нажатия «Готов» и корректировки.
 - Обычные GET-состояния (`hostView`, `guestView`, `rouletteHost`, `caseHost` и т.д.) читают в транзакции `REPEATABLE READ` без ожидания блокировки сессии, если расчёт просрочки не требуется; `needsSettlement` проверяется отдельно. Просроченные раунды досчитываются:
   - при чтении/команде («лениво») через `settleDue`/`settleLocked`;
   - фоновым `PlayDeadlineScheduler` (`@Scheduled(fixedDelay = 1000)`): выбирает до 200 просроченных сессий пачками со смещением, обрабатывает до 50 за проход, для каждой вызывает `PlayService.settleTimed` с `SET LOCAL lock_timeout = '250ms'`, чтобы занятая комната не задерживала остальные; при ошибке сессия пропускается на 30 секунд (`retryAfter`).
@@ -448,7 +448,7 @@ flowchart LR
 | Чужие колоды и мероприятия | Приватные колоды недоступны другим аккаунтам (403/404), чужие мероприятия и игры — 404; публичные колоды доступны только аутентифицированным | `AccessService`, `GameService`, `PlayRepository` |
 | Секреты в ответах | `passwordHash` не сериализуется в `UserResponse`; `refreshToken` возвращается только в `LoginResponse`; `uid`/`role` — в JWT; `X-Join-Request-Secret` никогда не возвращается | `UserResponse`, `AuthService` |
 
-Анимации (рулетка, кейс, кубик лидера) проигрывают уже сохранённый серверный результат и не меняют баланс при повторном показе; это следует из `PlayViewReader`/`RouletteMode`/`CaseMode`/`DynamicBalance` и покрыто `LobbyPostgresTest` (в т.ч. «settles/rolls once», «resultExposesServerRecordedNegativeChange»).
+Анимации (рулетка, кейс, кубик лидера) проигрывают уже сохранённый серверный результат и не меняют баланс при повторном показе; это следует из `PlayViewReader`/`RouletteMode`/`CaseMode`/`DynamicBalance` и покрыто `LobbyModesPostgresTest` и `LobbyScoresPostgresTest`.
 
 ### 6.5.7. Логи и секреты
 

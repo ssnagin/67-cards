@@ -796,7 +796,7 @@ Frontend (`GamePanel.vue`, только ведущий): раскрывающи�
 | Frontend: пульт ведущего | `frontend/app/pages/sessions/[id].vue`, `components/lobby/GamePanel.vue`, `AutoAdvanceSettings.vue`, `InviteQr.vue` |
 | Frontend: панели режимов | `frontend/app/components/lobby/JeopardyPanel.vue`, `AuctionPanel.vue`, `CasePanel.vue`, `CaseBox.vue` (декоративный, не подключён), `SkinReel.vue`, `RoulettePanel.vue`, `RouletteWheel.vue`, `MarketScale.vue`, `MarketRevealVideo.vue`, `AnimatedBalance.vue` |
 | Frontend: общий экран | `frontend/app/pages/sessions/[id]/display.vue`, `utils/content/case-reel.mjs`, `utils/content/jeopardy-board.mjs`, `utils/roulette-scene/*` |
-| Тесты игрового движка | `backend/src/test/java/com/cards/modules/games/engine/LobbyPostgresTest.java` (более 50 сценариев: гонки, идемпотентность, все режимы, видео, корректировки, кубик), `EconomyRulesTest.java`, `AuctionRulesTest.java`, `CaseRulesTest.java`, `PublishedQuestionCacheTest.java`, `JeopardyOralQuestionTest.java`, `PlayRequestValidationTest.java` |
+| Тесты игрового движка | `backend/src/test/java/com/cards/modules/games/engine/Lobby*PostgresTest.java` (55 сценариев: лобби, режимы, подсчёт баллов), `EconomyRulesTest.java`, `AuctionRulesTest.java`, `CaseRulesTest.java`, `PublishedQuestionCacheTest.java`, `JeopardyOralQuestionTest.java`, `PlayRequestValidationTest.java` |
 
 ---
 

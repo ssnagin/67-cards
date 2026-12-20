@@ -85,7 +85,7 @@
 - настройки динамического баланса сохраняются и не меняются в опубликованной версии;
 - публикация «Своей игры»: смешанные карточки в одной категории, категории из коллекции, устный ответ без вариантов, независимость вопроса и защиты ответа, откат при ошибке публикации, отказ при нулевом весе сектора кейса, удаление только данных владельца.
 
-**`LobbyPostgresTest`** (55 аннотаций, 1518 строк; тот же паттерн standalone PostgreSQL) — основной регрессионный набор живых игр:
+**`LobbyPostgresTest`**, **`LobbyModesPostgresTest`** и **`LobbyScoresPostgresTest`** — 55 сценариев жизненного цикла лобби, игровых режимов и подсчёта баллов. Общая `LobbyPostgresFixture` запускает PostgreSQL и создаёт отдельную схему для каждого теста:
 
 - лобби: удаление мероприятия только владельцем; открытие только опубликованного/валидного черновика; переиспользование текущей версии комнаты; закрытие и открытие другого мероприятия; конкурентное открытие двух мероприятий создаёт одну комнату; явная замена старой комнаты; повторный join с тем же `requestId` и область действия токена одной комнатой; отклонение чужого `inviteId`; конкурентная борьба за 30-е место; kick без потери места; явный `leave` и освобождение места; попытка покинуть идущую игру не блокирует других;
 - вход аккаунта: использование имени профиля, переподключение без дубля, повторный вход во время игры без потери счёта, гость и аккаунт с одинаковым именем различаются;
@@ -123,7 +123,7 @@ cd backend
 ```bash
 cd backend
 ./gradlew test --tests 'com.cards.modules.accounts.auth.*'
-./gradlew test --tests 'com.cards.modules.games.engine.LobbyPostgresTest'
+./gradlew test --tests 'com.cards.modules.games.engine.Lobby*PostgresTest'
 ./gradlew test --tests 'com.cards.modules.content.deck.DeckHttpTest'
 ```
 
@@ -169,7 +169,7 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
 $env:CARDS_GAME_TEST_JDBC_URL = 'jdbc:postgresql://127.0.0.1:5432/cards_test'
 $env:CARDS_GAME_TEST_DB_PASSWORD = '<пароль тестовой БД>'
 cd backend
-.\gradlew.bat test --tests 'com.cards.modules.games.engine.LobbyPostgresTest'
+.\gradlew.bat test --tests 'com.cards.modules.games.engine.Lobby*PostgresTest'
 ```
 
 ```bash
@@ -190,7 +190,7 @@ CARDS_GAME_TEST_DB_PASSWORD='<пароль тестовой БД>' \
 
 - Standalone-тесты не поднимают Spring-контекст: создают `DriverManagerDataSource` на контейнер/внешний URL, вызывают `Flyway.configure().dataSource(dataSource).schemas(schema).load().migrate()`, затем `dataSource.setSchema(schema)` и `JdbcTemplate`. Это одновременно проверка миграции `V1__baseline.sql` на чистой схеме и изоляция данных между тестами.
 - `GameConstructorPostgresTest` собирает сервис вручную, оборачивая его `ProxyFactory` + `TransactionInterceptor`/`JdbcTransactionManager` (`@Transactional` работает как в приложении).
-- `LobbyPostgresTest` дополнительно поднимает `LocalContainerEntityManagerFactoryBean` с пакетами `com.cards.modules.games.persistence`, `hibernate.hbm2ddl.auto=validate` и `JpaTransactionManager`, проверяя соответствие JPA-сущностей (`PublishedStage`, `RankingPlayer`) схеме Flyway; `PlayService` использует этот же менеджер транзакций, что и JDBC-операции.
+- `LobbyPostgresFixture` дополнительно поднимает `LocalContainerEntityManagerFactoryBean` с пакетами `com.cards.modules.games.persistence`, `hibernate.hbm2ddl.auto=validate` и `JpaTransactionManager`, проверяя соответствие JPA-сущностей (`PublishedStage`, `RankingPlayer`) схеме Flyway; `PlayService` использует этот же менеджер транзакций, что и JDBC-операции.
 - `AuthenticatedApiTest` использует `@SpringBootTest(classes = App.class, properties = { "spring.jpa.hibernate.ddl-auto=create-drop", "logging.file.name=", "app.jwt.secret=<тестовый ключ>" })`, оба контейнера через `@Container`, `@DynamicPropertySource` для URL/логина/пароля и `@DirtiesContext`; MockMvc собирается из `WebApplicationContext` с полным `FilterChainProxy` (Security). Тесты создают пользователей и колоды helper-методами (`createUser`, `bearer`, `saveDeck`, `saveCard`).
 
 ## 8.4. Frontend-тесты и проверки
@@ -393,7 +393,7 @@ NUXT_APP_BASE_URL=/67-cards/ NUXT_PUBLIC_API_BASE=https://backend-ssnagin.ssngn.
 - **Узкие места backend-покрытия:**
   - нет HTTP-тестов `/api/auth/refresh`, `/api/auth/logout` как контроллеров (login частично проверяется в `RegistrationPostgresTest`, refresh/logout — только сервис `RefreshTokenPostgresTest`); нет тестов на rate limit (`LobbyJoinLimiter`) и на заголовок `Retry-After`;
   - нет тестов CORS/preflight, CSRF/заголовков безопасности и `Cache-Control` большинства контроллеров (проверяется только `no-store` у `/api/users/me` в `ProfileHttpTest`);
-  - нет HTTP-тестов `ImageController` (загрузка/чтение изображений колод и мероприятий), `MarketVideoController` (загрузка/поток видео): есть только юнит-тесты валидации `ImageStorageTest`/`MarketVideoStorageTest`, замоканный `GameImageControllerTest`, условный `GarageIntegrationTest` (изображения) и сценарии рынка с видео в `LobbyPostgresTest` без реальной загрузки MP4/ffprobe; успешный путь `ffprobe` и `cwebp` без Garage не проверяется;
+  - нет HTTP-тестов `ImageController` (загрузка/чтение изображений колод и мероприятий), `MarketVideoController` (загрузка/поток видео): есть только юнит-тесты валидации `ImageStorageTest`/`MarketVideoStorageTest`, замоканный `GameImageControllerTest`, условный `GarageIntegrationTest` (изображения) и сценарии рынка с видео в `LobbyModesPostgresTest` без реальной загрузки MP4/ffprobe; успешный путь `ffprobe` и `cwebp` без Garage не проверяется;
   - нет тестов на фронтенд-плагин Tuna, прокси Nuxt и production-сборку (кроме curl-проверки в workflow), нет тестов на `DELETE /api/users/me` в части каскадного удаления refresh-токенов;
   - `AuctionMigrationPostgresTest` не удаляет созданную схему после теста; при внешнем PostgreSQL это оставляет схемы в тестовой БД;
   - `LobbyPostgresTest` и `GameConstructorPostgresTest` используют mock `AccessService`/`CardService` в части сценариев, поэтому связка «редактор → публикация → лобби» с реальным MongoDB проверяется только косвенно (`DemoIntegrationTest` условный, `DeckHttpTest`/`CardHttpTest` без мероприятий).
@@ -409,7 +409,7 @@ cd backend
 
 # Backend: точечно
 ./gradlew test --tests 'com.cards.modules.accounts.auth.*'
-./gradlew test --tests 'com.cards.modules.games.engine.LobbyPostgresTest'
+./gradlew test --tests 'com.cards.modules.games.engine.Lobby*PostgresTest'
 ./gradlew test --tests 'com.cards.modules.games.engine.GameConstructorPostgresTest'
 ./gradlew test --tests 'com.cards.modules.content.*'
 ./gradlew test --tests 'com.cards.modules.media.*'
