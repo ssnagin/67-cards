@@ -190,11 +190,7 @@ public class GameService {
             } else if (stage.type().equals("CASE")) {
                 var c = stage.caseSettings();
                 db.update("INSERT INTO event_draft_case_settings(event_id, stage_id, launch_mode) VALUES (?,?,?)", id, stage.id(), c.launchMode());
-                for (int i = 0; i < c.sectors().size(); i++) {
-                    var s = c.sectors().get(i);
-                    db.update("INSERT INTO event_draft_case_sectors(event_id,stage_id,id,position,title,weight,kind,amount,min_percent,max_percent) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                        id, stage.id(), s.id(), i, s.title(), s.weight(), s.kind(), s.amount(), s.minPercent(), s.maxPercent());
-                }
+                CaseSectorWriter.draft(db, id, stage.id(), c.sectors());
             } else if (stage.type().equals("ROULETTE")) {
                 var r = stage.roulette();
                 db.update("INSERT INTO event_draft_roulette_settings VALUES (?,?,?,?,?)", id, stage.id(), r.seconds(), r.minBet(), r.maxBet());

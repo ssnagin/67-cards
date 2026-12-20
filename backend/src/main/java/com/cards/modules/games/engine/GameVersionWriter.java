@@ -98,11 +98,7 @@ final class GameVersionWriter {
         // The stage table requires positive seconds; CASE uses the shared six-second countdown instead.
         db.update("INSERT INTO event_version_stages(id,version_id,position,title,type,seconds,points) VALUES (?,?,?,?, 'CASE', 60, 0)", stageId, version, position, stage.title());
         db.update("INSERT INTO event_version_case_settings(stage_id,launch_mode) VALUES (?,?)", stageId, c.launchMode());
-        for (int i = 0; i < c.sectors().size(); i++) {
-            var s = c.sectors().get(i);
-            db.update("INSERT INTO event_version_case_sectors(id,stage_id,position,title,weight,kind,amount,min_percent,max_percent) VALUES (?,?,?,?,?,?,?,?,?)",
-                UUID.randomUUID(), stageId, i, s.title(), s.weight(), s.kind(), s.amount(), s.minPercent(), s.maxPercent());
-        }
+        CaseSectorWriter.published(db, stageId, c.sectors());
     }
 
     private void publishRoulette(UUID version, int position, Stage stage) {

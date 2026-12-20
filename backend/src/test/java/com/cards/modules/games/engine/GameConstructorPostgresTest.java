@@ -316,6 +316,21 @@ class GameConstructorPostgresTest {
     }
 
     @Test
+    void publishesAllFiftyCaseSectorsInOrder() throws Exception {
+        var sectors = java.util.stream.IntStream.range(0, 50)
+            .mapToObj(i -> new GameModels.CaseSector(UUID.randomUUID(), "Сектор " + i, 1, "POINTS", (long) i, null, null))
+            .toList();
+        var stage = new GameModels.Stage(UUID.randomUUID(), "CASE", "Кейс", null, null, null, null, null, null, new GameModels.CaseSettings("AUTO", sectors));
+        UUID event = UUID.randomUUID();
+        assertThat(save(event, new GameModels.SaveRequest("Игра", 0L, List.of(stage))).getResponse().getStatus()).isEqualTo(200);
+        publishedVersion(event, 1);
+        var expected = java.util.stream.IntStream.range(0, 50).mapToObj(i -> "Сектор " + i).toList();
+        assertThat(db.queryForList("SELECT title FROM event_draft_case_sectors ORDER BY position", String.class)).containsExactlyElementsOf(expected);
+        assertThat(db.queryForList("SELECT title FROM event_version_case_sectors ORDER BY position", String.class)).containsExactlyElementsOf(expected);
+        assertThat(db.queryForObject("SELECT count(*) FROM event_version_case_sectors v JOIN event_draft_case_sectors d ON d.id=v.id", Integer.class)).isZero();
+    }
+
+    @Test
     void caseSettingsRoundTripCopyIntoSessionsAndRejectZeroWeight() throws Exception {
         var sectors = List.of(
             new GameModels.CaseSector(UUID.randomUUID(), "Плюс", 30, "POINTS", 500L, null, null),
@@ -324,6 +339,8 @@ class GameConstructorPostgresTest {
         UUID event = UUID.randomUUID(); var request = new GameModels.SaveRequest("Игра", 0L, List.of(stage));
         assertThat(save(event, request).getResponse().getStatus()).isEqualTo(200);
         assertThat(save(event, request).getResponse().getStatus()).isEqualTo(200);
+        assertThat(db.queryForList("SELECT id FROM event_draft_case_sectors ORDER BY position", UUID.class))
+            .containsExactly(sectors.get(0).id(), sectors.get(1).id());
         mvc.perform(get("/api/events/{id}", event)).andExpect(status().isOk())
             .andExpect(jsonPath("$.stages[0].caseSettings.launchMode").value("HOST"))
             .andExpect(jsonPath("$.stages[0].caseSettings.sectors[0].title").value("Плюс"))
