@@ -49,6 +49,9 @@ public final class CaseMode {
         if (sectors.isEmpty() || total <= 0) throw new IllegalStateException("Invalid case sector weights");
         var weights = sectors.stream().map(Sector::weight).toList();
         var dynamic = new DynamicBalance(db);
+        record Roll(UUID player, UUID sector, Integer percent, long base) {}
+        var rolls = new java.util.ArrayList<Roll>();
+        var amounts = new java.util.LinkedHashMap<UUID, Long>();
         for (UUID player : repository.activePlayerIds(session)) {
             Sector sector = sectors.get(CaseRules.pick(CASE_RANDOM.nextLong(total), weights));
             Integer percent = null;
@@ -59,9 +62,15 @@ public final class CaseMode {
             } else {
                 base = sector.amount();
             }
-            long change = dynamic.reward(session, round.id(), player, base);
-            int inserted = db.update("INSERT INTO game_case_results(round_id,player_id,sector_id,percent,base_amount,amount) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING", round.id(), player, sector.id(), percent, base, change);
-            if (inserted == 1) repository.score(session, player, round.id(), "CASE", change);
+            rolls.add(new Roll(player, sector.id(), percent, base));
+            amounts.put(player, base);
+        }
+        // Each player has a separate balance; rank modifiers are immutable for this round.
+        var rewards = dynamic.rewards(session, round.id(), amounts);
+        for (var roll : rolls) {
+            long change = rewards.get(roll.player());
+            int inserted = db.update("INSERT INTO game_case_results(round_id,player_id,sector_id,percent,base_amount,amount) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING", round.id(), roll.player(), roll.sector(), roll.percent(), roll.base(), change);
+            if (inserted == 1) repository.score(session, roll.player(), round.id(), "CASE", change);
         }
         dynamic.draw(session, round.id());
         db.update("UPDATE game_rounds SET phase='RESULT', result_at=clock_timestamp() WHERE id=?", round.id());
