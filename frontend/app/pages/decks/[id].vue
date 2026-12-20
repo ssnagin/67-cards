@@ -485,7 +485,7 @@ onBeforeUnmount(() => {
         </form>
       </div>
     </Teleport>
-    <main class="mx-auto grid min-w-0 w-full max-w-[860px] grid-cols-[minmax(1.25rem,max-content)_minmax(0,1fr)] gap-x-11 px-1 pb-20 pt-6 sm:px-3 sm:pt-8">
+    <main class="mx-auto grid min-w-0 w-full max-w-[860px] grid-cols-[2.75rem_minmax(0,1fr)] gap-x-11 px-1 pb-20 pt-6 sm:px-3 sm:pt-8">
       <div v-if="deck" class="col-start-2 mb-2 flex flex-wrap items-center gap-2.5">
         <span v-if="!(canSwitchMode && canEdit)" class="badge" :class="deckTypeInfo.tone">{{ deckTypeInfo.label }}</span>
         <div v-if="canSwitchMode && canEdit" class="inline-flex rounded-full border-2 border-divider bg-raised p-1" role="group" aria-label="Режим коллекции">
@@ -556,13 +556,13 @@ onBeforeUnmount(() => {
               class="pointer-events-none absolute left-0 right-0 z-10 h-1 rounded-full bg-link"
               :class="cards.findIndex(item => item.id === draggingId) < index ? '-bottom-2' : '-top-2'"
             />
-            <div class="relative pt-[17px] text-right font-display text-sm leading-6 tabular-nums text-navy-500">
+            <div class="flex flex-col items-center justify-center gap-1.5 pt-4 text-center font-display text-sm leading-6 tabular-nums text-navy-500" :class="{ 'opacity-40': draggingId === card.id }">
               <span aria-hidden="true">{{ index + 1 }}</span>
               <button
                 v-if="!isReadOnly(card)"
                 type="button"
                 draggable="true"
-                class="absolute left-full top-2 grid h-11 w-11 cursor-grab place-items-center rounded-control text-muted transition-colors hover:bg-raised hover:text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus active:cursor-grabbing"
+                class="grid h-11 w-11 cursor-grab place-items-center rounded-control text-muted transition-colors hover:bg-raised hover:text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus active:cursor-grabbing"
                 :aria-label="`Переместить карточку ${index + 1}`"
                 title="Перетащите или используйте Alt и стрелки"
                 aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
