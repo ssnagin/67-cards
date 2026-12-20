@@ -3,6 +3,9 @@ import AppIcon from '~/components/base/AppIcon.vue'
 import type { Card } from '~/types/content/card'
 import AppHeader from '~/components/workspace/AppHeader.vue'
 import GameGeneralSettings from '~/components/workspace/GameGeneralSettings.vue'
+import GameEditorHeader from '~/components/workspace/game-editor/GameEditorHeader.vue'
+import GameLegacyNotice from '~/components/workspace/game-editor/GameLegacyNotice.vue'
+import GameStagePicker from '~/components/workspace/game-editor/GameStagePicker.vue'
 import QuizSettings from '~/components/workspace/game-editor/stages/QuizSettings.vue'
 import JeopardySettings from '~/components/workspace/game-editor/stages/JeopardySettings.vue'
 import JeopardyCategoryEditor from '~/components/workspace/game-editor/stages/JeopardyCategoryEditor.vue'
@@ -12,7 +15,6 @@ import AuctionSettings from '~/components/workspace/game-editor/stages/AuctionSe
 import ConfirmInline from '~/components/ui/ConfirmInline.vue'
 import EmptyState from '~/components/ui/EmptyState.vue'
 import InlineAlert from '~/components/ui/InlineAlert.vue'
-import StatusBadge from '~/components/ui/StatusBadge.vue'
 import NumberInput from '~/components/ui/NumberInput.vue'
 import { useApi } from '~/composables/api/useApi'
 import { useOpenLobby } from '~/composables/content/useOpenLobby'
@@ -586,60 +588,32 @@ const saveStatus = computed(() => {
 
       <section v-if="game" class="mt-4" aria-labelledby="game-title">
         <!-- Шапка игры -->
-        <div class="retro-panel">
-          <div class="flex flex-wrap items-start justify-between gap-4">
-            <div class="min-w-0 flex-1">
-              <h1 id="game-title" class="mt-1 min-w-0">
-                <UInput
-                  v-if="renaming"
-                  v-model="title"
-                  autofocus
-                  maxlength="200"
-                  aria-label="Название игры"
-                  class="settings-input !text-xl font-bold sm:!text-2xl"
-                  @update:model-value="scheduleRename"
-                  @blur="renameGame"
-                  @keydown.enter.prevent="renameGame"
-                  @keydown.esc="cancelRename"
-                />
-                <button
-                  v-else-if="!localMode"
-                  type="button"
-                  class="heading-display min-h-11 max-w-full cursor-text break-words rounded-control text-left text-2xl leading-tight transition-colors hover:text-brand-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus sm:text-3xl"
-                  :aria-label="`Изменить название игры «${game.title}»`"
-                  title="Нажмите на название, чтобы изменить его"
-                  @click="toggleRename"
-                >
-                  {{ game.title }}
-                </button>
-                <span v-else class="heading-display break-words text-2xl leading-tight sm:text-3xl">{{ game.title }}</span>
-              </h1>
-              <div class="mt-3 flex flex-wrap items-center gap-2">
-                <StatusBadge :tone="saveStatus.tone === 'success' ? 'sage' : saveStatus.tone === 'error' ? 'danger' : saveStatus.tone === 'warning' ? 'orange' : 'teal'">
-                  <span aria-hidden="true">{{ saveStatus.tone === 'success' ? '✓' : saveStatus.tone === 'warning' ? '!' : saveStatus.tone === 'error' ? '✕' : '…' }}</span>
-                  {{ saveStatus.text }}
-                </StatusBadge>
-                <StatusBadge v-if="!localMode" tone="navy">{{ stages.length }} {{ stages.length === 1 ? 'этап' : (stages.length >= 2 && stages.length <= 4) ? 'этапа' : 'этапов' }}</StatusBadge>
-              </div>
-            </div>
-            <div v-if="!localMode" class="flex flex-wrap items-center gap-2">
-              <button type="button" class="icon-btn" :disabled="pending" :aria-expanded="gameSettingsOpen" aria-label="Общие настройки" title="Общие настройки" @click="showGameSettings">
-                <AppIcon name="settings" :size="16" />
-              </button>
-              <button type="button" class="btn-primary play-cta min-h-12 px-5 gap-2.5 text-base rounded-control" :disabled="pending" aria-label="Играть" title="Играть" @click="openLobby">
-                <AppIcon name="play" :size="16" />
-                <span class="font-bold">Играть</span>
-              </button>
-            </div>
-          </div>
-          <div v-if="localMode" class="mt-4 rounded-control border-2 border-orange-300 bg-orange-50 p-4">
-            <p class="text-sm font-semibold text-orange-800">Локальный черновик доступен только в этом браузере.</p>
-            <p class="mt-1 text-sm leading-5 text-orange-800">После переноса на сервер запись удалится из браузера. Недоступные коллекции сохранятся как ссылки — их можно заменить после переноса.</p>
-            <button type="button" class="btn-primary mt-3" :disabled="pending || loadingCollections" @click="transfer">
-              Перенести на сервер
-            </button>
-          </div>
-        </div>
+        <GameEditorHeader
+          v-model:title="title"
+          :game-title="game.title"
+          :local-mode="localMode"
+          :renaming="renaming"
+          :pending="pending"
+          :game-settings-open="gameSettingsOpen"
+          :save-status="saveStatus"
+          :stage-count="stages.length"
+          @title-input="scheduleRename"
+          @rename="renameGame"
+          @cancel-rename="cancelRename"
+          @toggle-rename="toggleRename"
+          @toggle-settings="showGameSettings"
+          @play="openLobby"
+        >
+          <template #notice>
+            <GameLegacyNotice
+              v-if="localMode"
+              :local-game="localGame"
+              :pending="pending"
+              :loading-collections="loadingCollections"
+              @transfer="transfer"
+            />
+          </template>
+        </GameEditorHeader>
 
         <!-- Общие настройки -->
         <GameGeneralSettings
@@ -655,11 +629,6 @@ const saveStatus = computed(() => {
           @reset="resetGameSettings"
           @save="saveGameSettings()"
         />
-
-        <details v-if="localMode" class="retro-panel mt-4">
-          <summary class="min-h-11 cursor-pointer py-2 text-sm font-semibold">Показать исходные данные черновика</summary>
-          <pre class="mt-2 whitespace-pre-wrap break-all rounded-control bg-raised p-3 text-xs">{{ JSON.stringify(localGame, null, 2) }}</pre>
-        </details>
 
         <!-- Этапы -->
         <div class="mt-8 flex flex-wrap items-end justify-between gap-3">
@@ -850,117 +819,25 @@ const saveStatus = computed(() => {
         </fieldset>
 
         <!-- Добавление этапа -->
-        <section v-if="!localMode" class="retro-panel mt-6" aria-labelledby="add-stage-heading">
-          <h2 id="add-stage-heading" class="heading-display text-xl">Добавить этап</h2>
-
-          <div class="mt-4 rounded-control border-2 border-dashed border-divider bg-canvas p-4">
-            <button
-              type="button"
-              class="btn-secondary w-full !justify-between"
-              :disabled="pending || stageDirty"
-              :aria-expanded="adding"
-              @click="toggleCollections"
-            >
-              <span class="inline-flex items-center gap-2"><AppIcon name="cards" :size="16" /> Из коллекции: викторина или «Своя игра»</span>
-              <AppIcon :name="adding ? 'chevron-up' : 'chevron-down'" :size="15" />
-            </button>
-            <div v-if="adding" class="mt-3">
-              <p v-if="loadingCollections" class="flex items-center gap-2 text-sm text-muted" role="status"><span class="skeleton h-4 w-4 !rounded-full" /> Загружаем коллекции…</p>
-              <div v-else-if="collectionsError" class="flex flex-wrap items-center gap-2 text-sm font-semibold text-danger" role="alert">
-                <span>{{ collectionsError }}</span>
-                <button type="button" class="btn-secondary !min-h-9 !px-3 !py-1.5" @click="loadCollections">Повторить</button>
-              </div>
-              <p v-else-if="!availableCollections.length" class="text-sm text-muted">{{ collections.length ? 'Все доступные игровые коллекции уже добавлены в сценарий.' : 'У вас пока нет игровых коллекций. Создайте коллекцию на вкладке «Мои карточки».' }}</p>
-              <ul v-else class="grid gap-2 sm:grid-cols-2" aria-label="Доступные игровые коллекции">
-                <li v-for="deck in availableCollections" :key="deck.id">
-                  <button
-                    type="button"
-                    class="flex min-h-11 w-full items-center gap-2.5 rounded-control border-2 border-divider bg-surface px-3 py-2.5 text-left text-sm font-semibold transition-all duration-150 hover:-translate-y-0.5 hover:border-teal-400 hover:bg-teal-50 hover:shadow-retro-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-50"
-                    :disabled="pending || categoryLoading"
-                    @click="addCollection(deck.id)"
-                  >
-                    <span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-raised text-teal-700" aria-hidden="true"><AppIcon name="plus" :size="14" /></span>
-                    <span class="min-w-0 flex-1 break-words">{{ deck.title }}</span>
-                    <StatusBadge :tone="deck.type === 'JEOPARDY' ? 'terracotta' : 'teal'">{{ deck.type === 'JEOPARDY' ? 'Своя игра' : 'Викторина' }}</StatusBadge>
-                  </button>
-                </li>
-              </ul>
-            </div>
-          </div>
-
-          <div class="mt-3 grid gap-3 sm:grid-cols-2">
-            <button type="button" class="group flex min-h-16 items-center gap-3 rounded-control border-2 border-divider bg-surface p-4 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-orange-400 hover:bg-orange-50 hover:shadow-retro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-50" :disabled="pending || stageDirty" @click="addMarket">
-              <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border-2 border-orange-200 bg-orange-50 text-orange-700 transition-transform group-hover:rotate-6" aria-hidden="true"><AppIcon name="chart" :size="18" /></span>
-              <span class="min-w-0"><span class="block font-bold">Рынок прогнозов</span></span>
-            </button>
-            <button type="button" class="group flex min-h-16 items-center gap-3 rounded-control border-2 border-divider bg-surface p-4 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-teal-400 hover:bg-teal-50 hover:shadow-retro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-50" :disabled="pending || stageDirty" @click="addAuction">
-              <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border-2 border-navy-200 bg-navy-50 text-navy-700 transition-transform group-hover:-rotate-6" aria-hidden="true"><AppIcon name="coins" :size="18" /></span>
-              <span class="min-w-0"><span class="block font-bold">Аукцион</span></span>
-            </button>
-            <button type="button" class="group flex min-h-16 items-center gap-3 rounded-control border-2 border-divider bg-surface p-4 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-sage-500 hover:bg-sage-50 hover:shadow-retro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-50" :disabled="pending || stageDirty" @click="addRoulette">
-              <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border-2 border-sage-300 bg-sage-50 text-sage-800 transition-transform group-hover:rotate-6" aria-hidden="true"><AppIcon name="sync" :size="18" /></span>
-              <span class="min-w-0"><span class="block font-bold">Рулетка</span></span>
-            </button>
-            <button type="button" class="group flex min-h-16 items-center gap-3 rounded-control border-2 border-divider bg-surface p-4 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-terracotta-400 hover:bg-terracotta-50 hover:shadow-retro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-50" :disabled="pending || stageDirty" @click="addCase">
-              <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl border-2 border-terracotta-200 bg-terracotta-50 text-terracotta-700 transition-transform group-hover:-rotate-6" aria-hidden="true"><AppIcon name="help" :size="18" /></span>
-              <span class="min-w-0"><span class="block font-bold">Кейс</span></span>
-            </button>
-          </div>
-        </section>
+        <GameStagePicker
+          v-if="!localMode"
+          :adding="adding"
+          :pending="pending"
+          :stage-dirty="stageDirty"
+          :loading-collections="loadingCollections"
+          :collections="collections"
+          :available-collections="availableCollections"
+          :collections-error="collectionsError"
+          :category-loading="categoryLoading"
+          @toggle-collections="toggleCollections"
+          @load-collections="loadCollections"
+          @add-collection="addCollection"
+          @add-market="addMarket"
+          @add-auction="addAuction"
+          @add-roulette="addRoulette"
+          @add-case="addCase"
+        />
       </section>
     </main>
   </div>
 </template>
-
-<style scoped>
-/* Анимации кнопки "Играть" */
-.play-cta {
-  position: relative;
-  overflow: hidden;
-}
-
-.play-cta::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: -100%;
-  width: 100%;
-  height: 100%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent);
-  transition: left 0.45s ease;
-}
-
-.play-cta:hover::after {
-  left: 100%;
-}
-
-@keyframes play-nudge {
-  0% { transform: translateX(0); }
-  50% { transform: translateX(2px); }
-  100% { transform: translateX(0); }
-}
-
-.play-cta:hover :deep(svg) {
-  animation: play-nudge 0.45s ease;
-}
-
-.play-cta:active {
-  transform: translateY(1px) scale(0.97);
-}
-
-.play-cta:active :deep(svg) {
-  transform: scale(0.95) rotate(2deg);
-}
-
-/* Отключение анимаций при предпочтениях пользователя */
-@media (prefers-reduced-motion: reduce) {
-  .play-cta::after,
-  .play-cta:hover :deep(svg),
-  .play-cta:active,
-  .play-cta:active :deep(svg) {
-    animation: none !important;
-    transition: none !important;
-    transform: none !important;
-  }
-}
-</style>
