@@ -88,13 +88,32 @@ final class GameDraftReader {
                 draft.stages().set(i, new GameModels.Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), stage.quiz(), stage.market(), new GameModels.JeopardySettings(categories, config.seconds(), config.penalty(), config.answerMode(), config.bonus(), config.selectionMode(), config.voteCloseMode())));
             }
         }
+        record AuctionKey(UUID event, UUID stage) {}
+        record AuctionConfig(int seconds, int step, int extension, String close, String stepType, String dispute, String noBid) {}
+        var auctionEvents = drafts.stream().filter(d -> d.stages().stream().anyMatch(s -> s.type().equals("AUCTION")))
+            .map(GameModels.Draft::id).distinct().toList();
+        var auctionLots = new java.util.HashMap<AuctionKey, List<GameModels.AuctionLot>>();
+        var auctionSettings = new java.util.HashMap<AuctionKey, AuctionConfig>();
+        for (int start = 0; start < auctionEvents.size(); start += 500) {
+            var events = auctionEvents.subList(start, Math.min(start + 500, auctionEvents.size()));
+            var placeholders = String.join(",", java.util.Collections.nCopies(events.size(), "?"));
+            // Events came from the owner-filtered draft query; the composite key isolates reused stage IDs.
+            db.query("SELECT event_id,stage_id,id,title,description,reward,start_price,image_id FROM event_draft_auction_lots WHERE event_id IN (" + placeholders + ") ORDER BY event_id,stage_id,position",
+                rs -> { var key = new AuctionKey(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class));
+                    auctionLots.computeIfAbsent(key, ignored -> new ArrayList<>()).add(new GameModels.AuctionLot(rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5), rs.getString(6), rs.getLong(7), rs.getObject(8, UUID.class))); },
+                events.toArray());
+            db.query("SELECT event_id,stage_id,seconds,minimum_step,extension_seconds,close_mode,step_type,dispute_method,no_bid_action FROM event_draft_auction_settings WHERE event_id IN (" + placeholders + ")",
+                rs -> { var key = new AuctionKey(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class));
+                    auctionSettings.put(key, new AuctionConfig(rs.getInt(3), rs.getInt(4), rs.getInt(5), rs.getString(6), rs.getString(7), rs.getString(8), rs.getString(9))); },
+                events.toArray());
+        }
         for (GameModels.Draft draft : drafts) for (int i = 0; i < draft.stages().size(); i++) {
             GameModels.Stage stage = draft.stages().get(i);
             if (!stage.type().equals("AUCTION")) continue;
-            var lots = db.query("SELECT id,title,description,reward,start_price,image_id FROM event_draft_auction_lots WHERE event_id=? AND stage_id=? ORDER BY position",
-                (rs, row) -> new GameModels.AuctionLot(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5), rs.getObject(6, UUID.class)), draft.id(), stage.id());
-            var settings = db.queryForObject("SELECT seconds,minimum_step,extension_seconds,close_mode,step_type,dispute_method,no_bid_action FROM event_draft_auction_settings WHERE event_id=? AND stage_id=?",
-                (rs, row) -> new GameModels.AuctionSettings(rs.getInt(1), rs.getInt(2), rs.getInt(3), rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7), lots), draft.id(), stage.id());
+            var key = new AuctionKey(draft.id(), stage.id());
+            var config = auctionSettings.get(key);
+            if (config == null) throw new org.springframework.dao.EmptyResultDataAccessException(1);
+            var settings = new GameModels.AuctionSettings(config.seconds(), config.step(), config.extension(), config.close(), config.stepType(), config.dispute(), config.noBid(), auctionLots.getOrDefault(key, List.of()));
             draft.stages().set(i, new GameModels.Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), null, null, null, settings));
         }
         for (GameModels.Draft draft : drafts) for (int i = 0; i < draft.stages().size(); i++) {
