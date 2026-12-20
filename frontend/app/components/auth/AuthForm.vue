@@ -81,8 +81,8 @@ async function submit() {
             </div>
 
             <div class="mb-5">
-              <label for="auth-email" class="mb-1.5 block text-sm font-semibold text-content">Почта</label>
-              <BaseInput id="auth-email" v-model="email" name="email" type="email" autocomplete="email" placeholder="anton@example.com" required maxlength="254" :readonly="registered" />
+              <label for="auth-email" class="mb-1.5 block text-sm font-semibold text-content">{{ isRegistration ? 'Почта' : 'Имя пользователя или почта' }}</label>
+              <BaseInput id="auth-email" v-model="email" name="email" :type="isRegistration ? 'email' : 'text'" :autocomplete="isRegistration ? 'email' : 'username'" :placeholder="isRegistration ? 'anton@example.com' : 'Введите имя пользователя или почту'" required maxlength="254" :readonly="registered" />
             </div>
 
             <div class="mb-5">

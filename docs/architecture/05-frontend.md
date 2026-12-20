@@ -258,7 +258,7 @@ Access-токен — JWT; клиент декодирует payload (`exp`) ф�
 
 [`frontend/app/composables/auth/useAppAuth.ts`](../../frontend/app/composables/auth/useAppAuth.ts):
 
-- `login(data)` — `auth.signIn(data, { redirect: false })`; если после этого `status !== 'authenticated'`, бросает `SessionConfirmationError('Не удалось получить данные пользователя после входа. Попробуйте ещё раз.')`.
+- `login(data)` — `auth.signIn(data, { redirect: false })`; если после этого `status !== 'authenticated'`, бросает `SessionConfirmationError('Не удалось получить данные пользователя после входа. Попробуйте ещё раз.')`. Форма отправляет имя пользователя или почту в существующем поле `email`. API также принимает `username` вместо `email`. Для регистрации обязательны оба поля и пароль.
 - `register(data)` — `auth.signUp(data, { preventLoginFlow: true, redirect: false })` (регистрация не выполняет вход автоматически).
 - `logout()` — `auth.signOut({ redirect: false })`.
 - `ensureInitialized()`:

@@ -17,15 +17,28 @@ public class CustomUserDetailsService  implements UserDetailsService{
     this.userRepository = userRepository;
   }
 
-  @Override 
-  public UserDetails loadUserByUsername(String email){
-    Users user = userRepository.findByEmail(email).orElseThrow(()->new UsernameNotFoundException("Пользователь не найден: " + email));
-    return org.springframework.security.core.userdetails.User
-    .withUsername(user.getEmail())
-    .password(user.getPasswordHash())
-    .roles(user.getRole().name())
-    .build();
+  @Override
+  public UserDetails loadUserByUsername(String identifier) {
+    // Preserve email login when another account has the same string as its username.
+    Users user = userRepository.findByEmail(identifier)
+        .or(() -> userRepository.findByUsername(identifier))
+        .orElseThrow(() -> new UsernameNotFoundException("Пользователь не найден"));
+    return principal(user);
   }
 
-  
+  UserDetails principal(Users user) {
+    return new AccountPrincipal(user);
+  }
+
+  // Carry the identity whose password Spring checked, even if a login changes.
+  static final class AccountPrincipal extends org.springframework.security.core.userdetails.User {
+    final Long userId;
+
+    AccountPrincipal(Users user) {
+      super(user.getEmail(), user.getPasswordHash(),
+          org.springframework.security.core.authority.AuthorityUtils.createAuthorityList(
+              "ROLE_" + user.getRole().name()));
+      userId = user.getId();
+    }
+  }
 }

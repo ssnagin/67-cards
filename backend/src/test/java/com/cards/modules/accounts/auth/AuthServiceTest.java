@@ -105,4 +105,19 @@ class AuthServiceTest {
         assertThatThrownBy(() -> authService.register(REQUEST)).isSameAs(failure);
         verify(userRepository).existsByEmail(REQUEST.email());
     }
+
+    @Test
+    void preservesNonSqlIntegrityErrors() {
+        var failure = new DataIntegrityViolationException("mapping failure");
+        when(userRepository.save(any(Users.class))).thenThrow(failure);
+        assertThatThrownBy(() -> authService.register(REQUEST)).isSameAs(failure);
+    }
+
+    @Test
+    void rejectsTakenTrimmedUsernameBeforeSaving() {
+        when(userRepository.existsByUsername("Мария")).thenReturn(true);
+        assertThatThrownBy(() -> authService.register(REQUEST))
+            .isInstanceOf(IllegalArgumentException.class);
+        verify(userRepository, never()).save(any(Users.class));
+    }
 }
