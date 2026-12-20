@@ -887,7 +887,7 @@ const saveStatus = computed(() => {
 
                 <form class="space-y-5" @submit.prevent="saveStageSettings()">
                   <!-- Викторина -->
-                  <fieldset v-if="stageForm.quiz" class="rounded-control border-2 border-divider bg-canvas p-4">
+                  <fieldset v-if="stageForm.quiz" class="min-w-0 rounded-control bg-canvas p-4">
                     <legend class="px-1.5 text-sm font-bold text-teal-700">Правила викторины</legend>
                     <div class="grid gap-4 sm:grid-cols-2">
                       <label class="block text-sm font-semibold">Время ответа, сек.<NumberInput v-model.number="stageForm.quiz.seconds" class="settings-input" min="1" max="3600" required /></label>
@@ -899,7 +899,7 @@ const saveStatus = computed(() => {
                   </fieldset>
 
                   <!-- Своя игра -->
-                  <fieldset v-if="stageForm.jeopardy" class="space-y-4 rounded-control border-2 border-divider bg-canvas p-4">
+                  <fieldset v-if="stageForm.jeopardy" class="min-w-0 space-y-4 rounded-control bg-canvas p-4">
                     <legend class="px-1.5 text-sm font-bold text-terracotta-700">Правила «Своей игры»</legend>
                     <p class="text-sm leading-6 text-muted">Категории и стоимость вопросов задаются в коллекции. Право ответа получает первый нажавший «Готов».</p>
                     <fieldset class="space-y-2 rounded-control border-2 border-divider bg-surface p-3">
@@ -965,7 +965,7 @@ const saveStatus = computed(() => {
                   </fieldset>
 
                   <!-- Рынок -->
-                  <fieldset v-if="stageForm.market" class="space-y-4 rounded-control border-2 border-divider bg-canvas p-4">
+                  <fieldset v-if="stageForm.market" class="min-w-0 space-y-4 rounded-control bg-canvas p-4">
                     <legend class="px-1.5 text-sm font-bold text-orange-700">Рынок прогнозов</legend>
                     <div class="grid gap-4 sm:grid-cols-2">
                       <label class="block text-sm font-semibold sm:col-span-2">Событие<UTextarea v-model="stageForm.market.question" class="settings-input" :maxlength="500" :rows="2" placeholder="Утонет ли Губка Боб?" /></label>
@@ -1001,7 +1001,7 @@ const saveStatus = computed(() => {
                   </fieldset>
 
                   <!-- Рулетка -->
-                  <fieldset v-if="stageForm.roulette" class="space-y-4 rounded-control border-2 border-divider bg-canvas p-4">
+                  <fieldset v-if="stageForm.roulette" class="min-w-0 space-y-4 rounded-control bg-canvas p-4">
                     <legend class="px-1.5 text-sm font-bold text-sage-700">Рулетка</legend>
                     <div class="grid gap-4 sm:grid-cols-3">
                       <label class="block text-sm font-semibold">Время ставок, сек.<NumberInput v-model.number="stageForm.roulette.seconds" class="settings-input" min="1" max="3600" required /></label>
@@ -1024,7 +1024,7 @@ const saveStatus = computed(() => {
                   </fieldset>
 
                   <!-- Кейс -->
-                  <fieldset v-if="stageForm.caseSettings" class="space-y-4 rounded-control border-2 border-divider bg-canvas p-4">
+                  <fieldset v-if="stageForm.caseSettings" class="min-w-0 space-y-4 rounded-control bg-canvas p-4">
                     <legend class="px-1.5 text-sm font-bold text-terracotta-700">Кейс</legend>
                     <label class="block max-w-xs text-sm font-semibold">Запуск этапа
                       <USelect
@@ -1063,7 +1063,7 @@ const saveStatus = computed(() => {
                   </fieldset>
 
                   <!-- Аукцион -->
-                  <fieldset v-if="stageForm.auction" class="space-y-4 rounded-control border-2 border-divider bg-canvas p-4">
+                  <fieldset v-if="stageForm.auction" class="min-w-0 space-y-4 rounded-control bg-canvas p-4">
                     <legend class="px-1.5 text-sm font-bold text-navy-700">Аукцион</legend>
                     <div class="grid gap-4 sm:grid-cols-2">
                       <label class="block text-sm font-semibold">Завершение торгов
