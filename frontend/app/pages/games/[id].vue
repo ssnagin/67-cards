@@ -717,10 +717,7 @@ const saveStatus = computed(() => {
         <!-- Общие настройки -->
         <form v-if="gameSettingsOpen" class="retro-panel mt-4 space-y-5" @submit.prevent="saveGameSettings()">
           <div class="flex items-start justify-between gap-3">
-            <div>
-              <p class="eyebrow">Весь сценарий</p>
-              <h2 class="heading-display mt-1 text-xl">Общие настройки</h2>
-            </div>
+            <h2 class="heading-display text-xl">Общие настройки</h2>
             <button type="button" class="icon-btn" aria-label="Закрыть общие настройки" @click="closeGameSettings">
               <AppIcon name="xmark" :size="16" />
             </button>
