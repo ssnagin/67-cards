@@ -42,7 +42,28 @@ class PlayViewQueryCountPostgresTest extends LobbyPostgresFixture {
         System.out.printf("Guest QUIZ OPEN view: %d JDBC queries%n", count);
         assertThat(view.phase()).isEqualTo("OPEN");
         assertThat(view.correctOption()).isNull();
+        assertThat(view.chosenOption()).isNull();
+        assertThat(view.chosenOptions()).isEmpty();
         // Guard the measured count so changes are explicitly reviewed.
-        assertThat(count).isEqualTo(13);
+        assertThat(count).isEqualTo(12);
+
+        play.answer(lobby.id(), first.token(), round.roundId(), 1);
+        db.update("UPDATE game_quiz_answers SET option_positions=NULL WHERE round_id=? AND player_id=?",
+            round.roundId(), first.playerId());
+        var legacy = reader.guestView(lobby.id(), first.token());
+        assertThat(legacy.chosenOption()).isEqualTo(1);
+        assertThat(legacy.chosenOptions()).containsExactly(1);
+        assertThat(legacy.correctOption()).isNull();
+        assertThat(reader.hostView(lobby.id(), owner).chosenOptions()).isEmpty();
+
+        db.update("UPDATE game_quiz_answers SET option_positions=ARRAY[0,1] WHERE round_id=? AND player_id=?",
+            round.roundId(), first.playerId());
+        var multiple = reader.guestView(lobby.id(), first.token());
+        assertThat(multiple.chosenOption()).isEqualTo(1);
+        assertThat(multiple.chosenOptions()).containsExactly(0, 1);
+
+        db.update("UPDATE game_quiz_answers SET option_positions=ARRAY[]::integer[] WHERE round_id=? AND player_id=?",
+            round.roundId(), first.playerId());
+        assertThat(reader.guestView(lobby.id(), first.token()).chosenOptions()).isEmpty();
     }
 }

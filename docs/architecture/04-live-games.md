@@ -362,6 +362,7 @@ stateDiagram-v2
 - Для `JEOPARDY` в фазе `BOARD` возвращается `View` с `type='JEOPARDY'`, `phase='BOARD'`, пустым вопросом; поле и ответ отдаёт `JeopardyViewReader`.
 - Вопросы кэшируются в `PublishedQuestionCache` по `questionId` (блоки, варианты, `answer_rule`), правильный ответ в кэш не входит и читается отдельным запросом только при `RESULT`.
 - При промахе кэша текст и правило вопроса загружаются одним SQL-запросом; варианты — отдельным запросом.
+- Единичный выбор и массив выбранных вариантов игрока читаются одной строкой; для старого `NULL`-массива используется единичный выбор. Ведущий не получает выборы игрока.
 - Изображения: `GameImageController` (`GET /api/sessions/{id}/game/images/{imageId}` для ведущего, `GET /api/lobby/{id}/game/images/{imageId}` для игрока с токеном) вызывает `PlayService.hostImage/guestImage` → `requireImage(id, imageId)` → `currentImage(sessionId)`:
   - `CLOSED/EXPIRED/FINISHED` → `null` → `404`;
   - `JEOPARDY`/`BOARD` и любая `PREPARING` → `null`;
