@@ -1,5 +1,11 @@
 package com.cards.modules.accounts.profile;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -16,6 +22,7 @@ import lombok.RequiredArgsConstructor;
 
 @RestController
 @RequestMapping("/api/users")
+@Tag(name = "Профиль", description = "Изменение профиля текущего пользователя")
 @RequiredArgsConstructor
 public class ProfileController {
     private final UserService userService;
@@ -30,6 +37,14 @@ public class ProfileController {
     // здесь остались только операции изменения профиля.
 
     @PatchMapping("/me")
+    @Operation(summary = "Обновить информацию о пользователе", description = "Эндпоинт позволяет обновить информацию о текущем пользователе. Вызывается клиентом для редактирования данных профиля. Возвращает обновленные данные пользователя. При успешном обновлении возвращает статус OK с обновленными данными пользователя.")
+    @ApiResponses({
+        @ApiResponse(responseCode = "200", description = "Информация о пользователе успешно обновлена"),
+        @ApiResponse(responseCode = "400", description = "Некорректные данные запроса или невалидные данные профиля"),
+        @ApiResponse(responseCode = "401", description = "Пользователь не авторизован"),
+        @ApiResponse(responseCode = "404", description = "Пользователь не найден")
+    })
+    @SecurityRequirement(name = "bearerAuth")
     public UserResponse update(@RequestBody UpdateProfileRequest request) {
         // Validate inside the cleanup boundary, including failed validation and authentication.
         try {
@@ -54,6 +69,14 @@ public class ProfileController {
     }
 
     @DeleteMapping("/me")
+    @Operation(summary = "Удалить аккаунт пользователя", description = "Эндпоинт позволяет удалить аккаунт текущего пользователя. Вызывается клиентом для завершения сессии и удаления данных. При успешном удалении возвращает статус NO CONTENT. Аккаунт полностью удаляется из системы.")
+    @ApiResponses({
+        @ApiResponse(responseCode = "204", description = "Аккаунт пользователя успешно удален"),
+        @ApiResponse(responseCode = "400", description = "Некорректные данные запроса"),
+        @ApiResponse(responseCode = "401", description = "Пользователь не авторизован"),
+        @ApiResponse(responseCode = "404", description = "Пользователь не найден")
+    })
+    @SecurityRequirement(name = "bearerAuth")
     public ResponseEntity<Void> delete() {
         userService.deleteAccount(currentUserService.getCurrentUserId());
         return ResponseEntity.noContent().build();
