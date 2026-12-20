@@ -19,6 +19,10 @@ import { apiEndpoints } from '~/utils/apiEndpoints'
 import type { Deck } from '~/types/content/deck'
 import type { GameDraft, LegacyGame, GameStage } from '~/types/content/game'
 import auth from '~/middleware/auth/auth'
+import { stageDeckWarning as formatStageDeckWarning, stageDisplayTitle as formatStageTitle, stageSubtitle as formatStageSubtitle, stageTypeCaption as formatStageTypeCaption } from '~/utils/game-editor/stagePresentation'
+import { createAuctionLot, createAuctionStage, createCaseSector, createCaseStage, createJeopardyCategory, createJeopardyStage, createMarketStage, createQuizStage, createRouletteStage, defaultDynamicBalance } from '~/utils/game-editor/stageFactories'
+import { moveItem, moveItemBy } from '~/utils/game-editor/stageOrder'
+import { LEGACY_EXTRA_FIELDS, LEGACY_INVALID_FORMAT, LEGACY_UNSUPPORTED_STAGE, legacyTransferBlock, legacyTransferPayload, validStages } from '~/utils/game-editor/legacyGame'
 
 definePageMeta({ middleware: auth })
 useHead({ title: '67 Cards — Редактор игры' })
@@ -33,8 +37,6 @@ const pending = ref(false)
 let leavingForLobby = false
 const localMode = computed(() => route.query.local === '1')
 const localGame = computed(() => legacy.value.find(item => item.id === route.params.id))
-const validStages = (value: unknown): value is LegacyGame['stages'] => Array.isArray(value) && value.every(stage => stage && typeof stage === 'object' && typeof stage.id === 'string' && typeof stage.type === 'string' && typeof stage.title === 'string' && (stage.deckId == null || typeof stage.deckId === 'string'))
-const validLocal = computed(() => !localGame.value || (typeof localGame.value.title === 'string' && validStages(localGame.value.stages)))
 const game = computed(() => localMode.value ? localGame.value : serverGame.value)
 async function loadGame() {
   const generation = ++requestGeneration
@@ -88,12 +90,12 @@ async function transfer() {
   const source = localGame.value
   const key = storageKey.value
   if (!source || !key || pending.value) return
-  if (!validLocal.value) { error.value = 'Перенос заблокирован: данные черновика имеют неверный формат. Данные сохранены в браузере.'; return }
-  if (source.stages.some(stage => stage.type !== 'QUIZ' && stage.type !== 'Викторина')) { error.value = 'Перенос заблокирован: в черновике есть нестандартный этап.'; return }
-  const extraFields = Object.keys(source).some(field => !['id', 'title', 'updatedAt', 'stages'].includes(field)) || source.stages.some(stage => Object.keys(stage).some(field => !['id', 'type', 'title', 'deckId'].includes(field)))
-  if (extraFields) { error.value = 'Перенос заблокирован: в черновике есть дополнительные данные, которые сервер пока не поддерживает.'; return }
-  const snapshot = JSON.parse(JSON.stringify(source)) as LegacyGame
-  const stages = snapshot.stages.map(stage => ({ id: stage.id, type: stage.type === 'Викторина' ? 'QUIZ' : stage.type, title: stage.title, deckId: stage.deckId ?? null }))
+  const blocker = legacyTransferBlock(source)
+  if (blocker) {
+    error.value = blocker === 'format' ? LEGACY_INVALID_FORMAT : blocker === 'stage' ? LEGACY_UNSUPPORTED_STAGE : LEGACY_EXTRA_FIELDS
+    return
+  }
+  const { snapshot, stages } = legacyTransferPayload(source)
   const generation = requestGeneration
   pending.value = true
   error.value = ''
@@ -147,7 +149,6 @@ const gameSettingsOpen = ref(false)
 const initialBalance = ref(0)
 const transitionEnabled = ref(false)
 const transitionDelay = ref(10)
-const defaultDynamicBalance = () => ({ enabled: false, leaderPenalties: [15, 10, 5], trailingBonuses: [50, 25, 15], reductionEnabled: false, leadThresholdPercent: null as number | null, reductionFaces: 1 })
 const dynamicBalance = ref(defaultDynamicBalance())
 let settingsTimer: ReturnType<typeof setTimeout> | undefined
 const gameSettingsDirty = computed(() => gameSettingsOpen.value && !!serverGame.value && (initialBalance.value !== serverGame.value.initialBalance || transitionEnabled.value !== (serverGame.value.transition?.enabled ?? false) || transitionDelay.value !== (serverGame.value.transition?.delay ?? 10) || JSON.stringify(dynamicBalance.value) !== JSON.stringify(serverGame.value.dynamicBalance ?? defaultDynamicBalance())))
@@ -334,10 +335,7 @@ onBeforeRouteUpdate(guardUnsaved)
 async function addCollection(deckId: string) {
   const deck = availableCollections.value.find(item => item.id === deckId)
   if (!game.value || !deck || pending.value || categoryLoading.value || loadingCollections.value || collectionsError.value) return
-  let stage: GameStage
-  if (deck.type === 'JEOPARDY') {
-    stage = { id: crypto.randomUUID(), type: 'JEOPARDY', title: deck.title, deckId, jeopardy: { seconds: 30, wrongPenalty: null, selectionMode: 'HOST', voteCloseMode: 'ALL', categories: [] } }
-  } else stage = { id: crypto.randomUUID(), type: 'QUIZ', title: deck.title, deckId, quiz: { seconds: 30, points: 500, speedBonus: 200, wrongPenalty: 0 } }
+  const stage = deck.type === 'JEOPARDY' ? createJeopardyStage(deck) : createQuizStage(deck)
   if (await save({ ...game.value, stages: [...game.value.stages, stage] })) adding.value = false
 }
 
@@ -375,10 +373,9 @@ function categoryQuestion(deckId: string, cardId: string): ContentBlock[] | null
 
 const categoryLoading = ref(false)
 function moveCategory(index: number, direction: number) {
-  const list = stageForm.value?.jeopardy?.categories
-  if (!list || index + direction < 0 || index + direction >= list.length) return
-  const item = list.splice(index, 1)[0]
-  if (item) list.splice(index + direction, 0, item)
+  const form = stageForm.value
+  if (!form?.jeopardy) return
+  form.jeopardy.categories = moveItemBy(form.jeopardy.categories, index, direction)
 }
 async function addCategory() {
   if (!stageForm.value?.jeopardy || !categoryDeck.value || categoryLoading.value) return
@@ -389,14 +386,15 @@ async function addCategory() {
     const cards = await api.request(apiEndpoints.cards(deckId).list)
     if (stageForm.value?.id !== stageId || !stageForm.value.jeopardy) return
     if (!cards.length) { error.value = 'В коллекции нет карточек.'; return }
-    stageForm.value.jeopardy.categories.push({ id: crypto.randomUUID(), title: collectionsById.value.get(deckId)?.title ?? 'Категория', deckId, prices: cards.map((card, index) => ({ cardId: card.id, points: Math.min((index + 1) * 100, 1000000) })) })
+    const deck = collectionsById.value.get(deckId)
+    stageForm.value.jeopardy.categories.push(createJeopardyCategory({ id: deckId, title: deck?.title ?? 'Категория' }, cards))
     categoryDeck.value = ''
   } catch { error.value = 'Не удалось загрузить карточки категории. Проверьте доступ и повторите.' }
   finally { categoryLoading.value = false }
 }
 async function addMarket() {
   if (!game.value) return
-  const stage: GameStage = { id: crypto.randomUUID(), type: 'MARKET', title: 'Рынок прогнозов', market: { question: '', outcomeA: 'Да', outcomeB: 'Нет', seconds: 60, minBet: 0, maxBet: 1000, allowChange: false, showPool: true, noWinners: 'NONE', noWinnersAmount: 0, noBets: 'NONE', noBetsAmount: 0, presetOutcome: null } }
+  const stage = createMarketStage()
   if (await save({ ...game.value, stages: [...game.value.stages, stage] })) {
     const saved = serverGame.value?.stages.find(item => item.id === stage.id)
     if (saved) { editingStage.value = stage.id; stageForm.value = JSON.parse(JSON.stringify(saved)) as GameStage }
@@ -405,33 +403,20 @@ async function addMarket() {
 
 async function addRoulette() {
   if (!game.value) return
-  const stage: GameStage = { id: crypto.randomUUID(), type: 'ROULETTE', title: 'Рулетка', roulette: { seconds: 30, minBet: 1, maxBet: 1000, weights: Array(37).fill(1), multipliers: [36, 2, 2, 2, 2] } }
+  const stage = createRouletteStage()
   if (await save({ ...game.value, stages: [...game.value.stages, stage] })) { const saved = serverGame.value?.stages.find(item => item.id === stage.id); if (saved) { editingStage.value = stage.id; stageForm.value = JSON.parse(JSON.stringify(saved)) as GameStage } }
 }
 // Default case set: fixed points and per-player percent ranges cover both effect kinds.
 async function addCase() {
   if (!game.value || stageDirty.value) return
-  const stage: GameStage = {
-    id: crypto.randomUUID(), type: 'CASE', title: 'Кейс',
-    caseSettings: {
-      launchMode: 'AUTO',
-      sectors: [
-        { id: crypto.randomUUID(), title: 'Небольшой плюс', weight: 30, kind: 'POINTS', amount: 500, minPercent: null, maxPercent: null },
-        { id: crypto.randomUUID(), title: 'Потеря', weight: 20, kind: 'POINTS', amount: -300, minPercent: null, maxPercent: null },
-        { id: crypto.randomUUID(), title: 'Крупный выигрыш', weight: 10, kind: 'POINTS', amount: 1000, minPercent: null, maxPercent: null },
-        { id: crypto.randomUUID(), title: 'Удача в процентах', weight: 20, kind: 'PERCENT', amount: null, minPercent: 10, maxPercent: 30 },
-        { id: crypto.randomUUID(), title: 'Риск в процентах', weight: 15, kind: 'PERCENT', amount: null, minPercent: -20, maxPercent: -5 },
-        { id: crypto.randomUUID(), title: 'Без изменений', weight: 5, kind: 'POINTS', amount: 0, minPercent: null, maxPercent: null },
-      ],
-    },
-  }
+  const stage = createCaseStage()
   if (await save({ ...game.value, stages: [...game.value.stages, stage] })) {
     const saved = serverGame.value?.stages.find(item => item.id === stage.id)
     if (saved) { editingStage.value = stage.id; stageForm.value = JSON.parse(JSON.stringify(saved)) as GameStage }
   }
 }
 function addCaseSector() {
-  stageForm.value?.caseSettings?.sectors.push({ id: crypto.randomUUID(), title: '', weight: 10, kind: 'POINTS', amount: 100, minPercent: null, maxPercent: null })
+  stageForm.value?.caseSettings?.sectors.push(createCaseSector())
 }
 function changeCaseKind(sector: NonNullable<NonNullable<GameStage['caseSettings']>['sectors']>[number], kind: string) {
   if (kind !== 'POINTS' && kind !== 'PERCENT') return
@@ -445,21 +430,20 @@ function setCaseNumber(sector: CaseSectorForm, field: 'amount' | 'minPercent' | 
   sector[field] = Number.isFinite(parsed) ? parsed : 0
 }
 function moveCaseSector(index: number, direction: number) {
-  const list = stageForm.value?.caseSettings?.sectors
-  if (!list || index + direction < 0 || index + direction >= list.length) return
-  const item = list.splice(index, 1)[0]
-  if (item) list.splice(index + direction, 0, item)
+  const form = stageForm.value
+  if (!form?.caseSettings) return
+  form.caseSettings.sectors = moveItemBy(form.caseSettings.sectors, index, direction)
 }
 async function addAuction() {
   if (!game.value || stageDirty.value) return
-  const stage: GameStage = { id: crypto.randomUUID(), type: 'AUCTION', title: 'Аукцион', auction: { seconds: 60, minimumStep: 10, extensionSeconds: 0, closeMode: 'TIMED', stepType: 'LINEAR', disputeMethod: 'HIGHEST_BID', noBidAction: 'SKIP', lots: [] } }
+  const stage = createAuctionStage()
   if (await save({ ...game.value, stages: [...game.value.stages, stage] })) {
     const saved = serverGame.value?.stages.find(item => item.id === stage.id)
     if (saved) { editingStage.value = stage.id; stageForm.value = JSON.parse(JSON.stringify(saved)) as GameStage }
   }
 }
 function addAuctionLot() {
-  stageForm.value?.auction?.lots.push({ id: crypto.randomUUID(), title: '', description: '', reward: '', startPrice: 100, imageId: null })
+  stageForm.value?.auction?.lots.push(createAuctionLot())
 }
 function editStage(stage: GameStage) {
   if (stageDirty.value) { error.value = 'Сначала сохраните настройки этапа.'; return }
@@ -544,15 +528,10 @@ async function removeStage(id: string) {
 
 function moveStage(id: string, targetId?: string) {
   if (!game.value || !targetId || id === targetId) return
-  const next = [...game.value.stages]
-  const from = next.findIndex(stage => stage.id === id)
-  const to = next.findIndex(stage => stage.id === targetId)
+  const from = game.value.stages.findIndex(stage => stage.id === id)
+  const to = game.value.stages.findIndex(stage => stage.id === targetId)
   if (from < 0 || to < 0) return
-  const [moved] = next.splice(from, 1)
-  if (moved) {
-    next.splice(to, 0, moved)
-    void save({ ...game.value, stages: next })
-  }
+  void save({ ...game.value, stages: moveItem(game.value.stages, from, to) })
 }
 
 function startDrag(id: string, event: DragEvent) {
@@ -584,41 +563,18 @@ function drop(id: string, event: DragEvent) {
   endDrag()
 }
 
-// Метаданные типов этапов для карточек конструктора.
-const stageTypeMeta: Record<string, { label: string; tone: 'teal' | 'orange' | 'terracotta' | 'navy' | 'sage' | 'neutral'; hint: string }> = {
-  QUIZ: { label: 'Викторина', tone: 'teal', hint: 'Вопросы с вариантами ответа' },
-  JEOPARDY: { label: 'Своя игра', tone: 'terracotta', hint: 'Категории, стоимости и «Готов»' },
-  MARKET: { label: 'Рынок прогнозов', tone: 'orange', hint: 'Ставки на два исхода' },
-  AUCTION: { label: 'Аукцион', tone: 'navy', hint: 'Лоты и повышение ставок' },
-  ROULETTE: { label: 'Рулетка', tone: 'sage', hint: 'Ставки и колесо 0–36' },
-  CASE: { label: 'Кейс', tone: 'terracotta', hint: 'Случайные секторы и эффекты' },
-}
-function stageMeta(type: string) {
-  return stageTypeMeta[type] ?? { label: `Неизвестный тип: ${type}`, tone: 'neutral' as const, hint: 'Этот тип этапа пока не поддерживается' }
-}
+// Обёртки над чистыми функциями представления: шаблон получает данные текущего редактора.
 function stageDisplayTitle(stage: GameStage) {
-  if (stage.type === 'MARKET') return stage.market?.question?.trim() || stage.title || 'Рынок прогнозов'
-  return collectionsById.value.get(stage.deckId ?? '')?.title ?? stage.title
+  return formatStageTitle(stage, collectionsById.value)
 }
 function stageTypeCaption(stage: GameStage) {
-  const label = stageMeta(stage.type).label
-  return stageDisplayTitle(stage).trim().toLowerCase() === label.toLowerCase() ? '' : label
+  return formatStageTypeCaption(stage, collectionsById.value)
 }
 function stageSubtitle(stage: GameStage) {
-  if (stage.type === 'QUIZ' || stage.type === 'JEOPARDY') {
-    if (!stage.deckId) return 'Коллекция не выбрана'
-    if (stage.deckId && collectionsById.value.has(stage.deckId)) return 'Коллекция: ' + collectionsById.value.get(stage.deckId)!.title
-    return 'Коллекция: ' + stage.title
-  }
-  return stageMeta(stage.type).hint
+  return formatStageSubtitle(stage, collectionsById.value)
 }
 function stageDeckWarning(stage: GameStage) {
-  if ((stage.type !== 'QUIZ' && stage.type !== 'JEOPARDY') || !stage.deckId) return ''
-  if (collectionsById.value.has(stage.deckId)) return ''
-  const status = deckStatuses.value[stage.deckId]
-  if (status === 'unavailable') return 'Коллекция недоступна. Выберите другую или уберите этап.'
-  if (status === 'unknown') return 'Не удалось проверить доступ к коллекции.'
-  return 'Коллекции нет в списке ваших коллекций или доступ не проверен.'
+  return formatStageDeckWarning(stage, collectionsById.value, deckStatuses.value)
 }
 const saveStatus = computed(() => {
   if (localMode.value) return { text: 'Локальный черновик — доступен только в этом браузере', tone: 'warning' as const }
@@ -719,13 +675,13 @@ const saveStatus = computed(() => {
         <!-- Общие настройки -->
         <GameGeneralSettings
           v-if="gameSettingsOpen"
-          class="retro-panel mt-4"
           v-model:initial-balance="initialBalance"
           v-model:transition-enabled="transitionEnabled"
           v-model:transition-delay="transitionDelay"
           v-model:dynamic-balance="dynamicBalance"
           :pending="pending"
           :dirty="gameSettingsDirty"
+          class="retro-panel mt-4"
           @close="closeGameSettings"
           @reset="resetGameSettings"
           @save="saveGameSettings()"
