@@ -51,8 +51,12 @@ public final class QuizMode {
     }
 
     public boolean checkSelection(UUID question, List<Integer> selected) {
-        var correct = db.query("SELECT position FROM event_version_options WHERE question_id=? AND correct ORDER BY position", (rs, row) -> rs.getInt(1), question);
-        var available = db.query("SELECT position FROM event_version_options WHERE question_id=?", (rs, row) -> rs.getInt(1), question);
+        record Choice(int position, boolean correct) {}
+        // Load the permitted and correct positions together without revealing them to the client.
+        var choices = db.query("SELECT position, correct FROM event_version_options WHERE question_id=? ORDER BY position",
+            (rs, row) -> new Choice(rs.getInt(1), rs.getBoolean(2)), question);
+        var correct = choices.stream().filter(Choice::correct).map(Choice::position).toList();
+        var available = choices.stream().map(Choice::position).toList();
         if (!available.containsAll(selected)) throw conflict("Вариант ответа не найден");
         String rule = db.queryForObject("SELECT answer_rule FROM event_version_questions WHERE id=?", String.class, question);
         if ("ANY".equals(rule) && selected.size() != 1) throw conflict("Выберите один вариант");
