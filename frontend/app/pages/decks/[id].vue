@@ -35,8 +35,6 @@ const {
 // @nuxt/ui v2: тема из app.config не переопределяет утилиты полей по умолчанию,
 // поэтому ретро-оформление UInput/USelect/UTextarea задаём явно (important-утилиты).
 const retroFieldClass = '!min-h-11 !rounded-control !border-2 !border-divider !bg-surface !pl-3.5 !pr-3.5 !py-2.5 !text-[15px] !leading-5 !text-content !shadow-none !ring-0 placeholder:!text-muted hover:!border-navy-300 focus:!border-teal-500 focus:!ring-2 focus:!ring-teal-500/35 disabled:!cursor-not-allowed disabled:!opacity-60'
-// Селекту нужен запас справа под стрелку, иначе длинный текст заходит под иконку.
-const retroSelectClass = retroFieldClass.replace('!pr-3.5', '!pr-10')
 const composerClass = '!min-h-8 !w-full !resize-none !border-0 !bg-transparent !px-1 !py-1 !text-[15px] !leading-6 !text-content !shadow-none !ring-0 placeholder:!text-muted focus:!outline-none'
 
 const deck = ref<Deck | null>(null)
@@ -48,17 +46,18 @@ async function deleteCategory(category: DeckCategory) {
 }
 const settingsOpen = ref(false)
 const settingsTitle = ref('')
+const settingsDescription = ref('')
 const settingsMode = ref<'QUIZ' | 'JEOPARDY'>('QUIZ')
 const settingsBusy = ref(false)
 const settingsError = ref('')
 let settingsSaveTimer: ReturnType<typeof setTimeout> | undefined
-const settingsDirty = computed(() => !!deck.value && (settingsTitle.value.trim() !== deck.value.title || ((deck.value.type === 'QUIZ' || deck.value.type === 'JEOPARDY') && settingsMode.value !== deck.value.type)))
+const settingsDirty = computed(() => !!deck.value && (settingsTitle.value.trim() !== deck.value.title || settingsDescription.value !== (deck.value.description ?? '') || ((deck.value.type === 'QUIZ' || deck.value.type === 'JEOPARDY') && settingsMode.value !== deck.value.type)))
 function scheduleSettingsSave() {
   clearTimeout(settingsSaveTimer)
   if (!settingsOpen.value || settingsBusy.value || !settingsDirty.value || !settingsTitle.value.trim()) return
   settingsSaveTimer = setTimeout(() => { void saveSettings(false) }, 800)
 }
-watch([settingsTitle, settingsMode, settingsOpen], scheduleSettingsSave)
+watch([settingsTitle, settingsDescription, settingsMode, settingsOpen], scheduleSettingsSave)
 watch(settingsBusy, busy => { if (!busy && !settingsError.value) scheduleSettingsSave() })
 const canEdit = ref(false)
 const loaded = ref(false)
@@ -151,6 +150,7 @@ async function setActive(cardId: string | null) {
 function openSettings() {
   if (!deck.value || titleStatus.value !== 'saved') return
   settingsTitle.value = deck.value.title
+  settingsDescription.value = deck.value.description ?? ''
   settingsMode.value = deck.value.type === 'JEOPARDY' ? 'JEOPARDY' : 'QUIZ'
   settingsError.value = ''
   settingsOpen.value = true
@@ -158,6 +158,7 @@ function openSettings() {
 async function saveSettings(close = true) {
   if (!deck.value || settingsBusy.value) return
   const title = settingsTitle.value.trim()
+  const description = settingsDescription.value
   if (!title) { settingsError.value = 'Укажите название коллекции.'; return }
   settingsBusy.value = true
   settingsError.value = ''
@@ -176,6 +177,9 @@ async function saveSettings(close = true) {
     } else if (title !== deck.value.title) {
       deck.value = await api.request(apiEndpoints.decks.update(deckId), { body: { title } })
     }
+    if (description !== (deck.value.description ?? '')) {
+      deck.value = await api.request(apiEndpoints.decks.updateDetails(deckId), { body: { title: deck.value.title, description, isPublic: deck.value.isPublic } })
+    }
     if (close && !settingsDirty.value) settingsOpen.value = false
   } catch {
     settingsError.value = 'Не удалось сохранить настройки. Повторите попытку.'
@@ -193,6 +197,7 @@ const canSwitchMode = computed(() => !!deck.value && (deck.value.type === 'QUIZ'
 async function switchMode(mode: 'QUIZ' | 'JEOPARDY') {
   if (!deck.value || settingsBusy.value || titleStatus.value !== 'saved' || deck.value.type === mode) return
   settingsTitle.value = deck.value.title
+  settingsDescription.value = deck.value.description ?? ''
   settingsMode.value = mode
   settingsError.value = ''
   await saveSettings(false)
@@ -335,9 +340,6 @@ onBeforeUnmount(() => {
     @preview="openTraining"
     @retry="retry"
   >
-    <template #tools>
-      <button v-if="canEdit" type="button" class="icon-btn" aria-label="Настройки коллекции" title="Настройки коллекции" :disabled="titleStatus !== 'saved'" @click="openSettings"><AppIcon name="settings" :size="20" /></button>
-    </template>
     <template #sidebar>
       <section aria-label="Последние отредактированные коллекции">
         <h2 class="eyebrow">Последние коллекции</h2>
@@ -352,15 +354,10 @@ onBeforeUnmount(() => {
     <Teleport to="body">
       <div v-if="settingsOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/55 p-4 backdrop-blur-sm" @click.self="saveSettings()" @keydown.esc="saveSettings()">
         <form role="dialog" aria-modal="true" aria-labelledby="deck-settings-title" class="retro-panel w-full max-w-md !shadow-retro-lg animate-pop-in" @submit.prevent="saveSettings()">
-          <h2 id="deck-settings-title" class="heading-display text-xl">Настройки коллекции</h2>
-          <label for="settings-title" class="mb-1.5 mt-5 block text-sm font-semibold">Название коллекции</label>
-          <UInput id="settings-title" v-model="settingsTitle" maxlength="200" :disabled="settingsBusy" class="w-full" :input-class="retroFieldClass" />
-          <template v-if="deck?.type === 'QUIZ' || deck?.type === 'JEOPARDY'">
-            <label for="settings-game" class="mb-1.5 mt-4 block text-sm font-semibold">Игровой режим</label>
-            <USelect id="settings-game" v-model="settingsMode" :disabled="settingsBusy" :options="[{ label: 'Викторина', value: 'QUIZ' }, { label: 'Своя игра', value: 'JEOPARDY' }]" class="w-full" :select-class="retroSelectClass" />
-            <p class="mt-2 text-sm leading-5 text-muted">Карточки сохраняются. Для «Своей игры» категории и стоимость задаются в этой коллекции.</p>
-            <p v-if="settingsMode !== deck.type" class="mt-2 rounded-control border-2 border-orange-300 bg-orange-50 px-3 py-2 text-sm leading-5 text-orange-800">Тип уже добавленных этапов игры не изменится. Для викторины понадобится коллекция режима «Викторина».</p>
-          </template>
+          <h2 id="deck-settings-title" class="heading-display text-xl">Описание коллекции</h2>
+          <label for="settings-description" class="mb-1.5 mt-5 block text-sm font-semibold">Описание</label>
+          <UTextarea id="settings-description" v-model="settingsDescription" maxlength="2000" :disabled="settingsBusy" class="w-full" :textarea-class="retroFieldClass" placeholder="Например, вопросы для игры с друзьями" />
+          <p class="mt-2 text-sm text-muted">Описание видно в списке коллекций. Изменения сохраняются автоматически.</p>
           <p v-if="!settingsTitle.trim()" class="mt-3 text-sm font-medium text-danger" role="alert">Введите название коллекции.</p>
           <p v-if="settingsError" class="mt-3 flex flex-wrap items-center gap-2 text-sm font-medium text-danger" role="alert">{{ settingsError }} <UButton type="button" variant="ghost" size="sm" @click="saveSettings(false)">Повторить</UButton></p>
           <div class="mt-5 flex flex-wrap items-center gap-3 border-t-2 border-dashed border-divider pt-4">
@@ -372,7 +369,7 @@ onBeforeUnmount(() => {
     </Teleport>
     <main class="mx-auto grid min-w-0 w-full max-w-[860px] grid-cols-[2.75rem_minmax(0,1fr)] gap-x-11 px-1 pb-20 pt-6 sm:px-3 sm:pt-8">
       <div v-if="deck" class="col-start-2 mb-2 flex flex-wrap items-center gap-2.5">
-        <span v-if="!(canSwitchMode && canEdit)" class="badge" :class="deckTypeInfo.tone">{{ deckTypeInfo.label }}</span>
+        <span v-if="!(canSwitchMode && canEdit)" class="text-xs font-bold uppercase tracking-wider text-muted">{{ deckTypeInfo.label }}</span>
         <div v-if="canSwitchMode && canEdit" class="inline-flex rounded-full border-2 border-divider bg-raised p-1" role="group" aria-label="Режим коллекции">
           <button
             type="button"
@@ -399,6 +396,10 @@ onBeforeUnmount(() => {
 
       <DeckTitleEditor v-if="deck && canEdit" ref="titleEditor" :deck="deck" class="col-start-2" @saved="deck = $event" @sync-status="titleStatus = $event" />
       <h1 v-else-if="deck" class="heading-display col-start-2 mb-3 break-words text-2xl leading-tight sm:text-[40px] sm:leading-[1.1]">{{ deck.title }}</h1>
+      <div v-if="deck" class="col-start-2 mb-3">
+        <button v-if="canEdit" type="button" class="min-h-11 max-w-full text-left text-sm leading-5 text-muted underline decoration-divider underline-offset-4 hover:text-brand-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" :disabled="titleStatus !== 'saved' || settingsBusy" @click="openSettings">{{ deck.description || 'Добавить описание коллекции' }}</button>
+        <p v-else-if="deck.description" class="break-words text-sm leading-5 text-muted">{{ deck.description }}</p>
+      </div>
 
       <div v-if="toast" class="retro-card fixed bottom-6 right-6 z-50 flex max-w-sm flex-wrap items-center gap-2 border-terracotta-300 bg-surface p-4 text-sm text-content !shadow-retro-lg" role="alert">
         <span class="break-words">{{ toast }}</span>

@@ -100,6 +100,7 @@ export const apiEndpoints = {
     decks: {
         get: (id: string) => ({ path: `/api/decks/${id}`, method: 'GET' } as EndpointConfig<undefined, Deck>),
         update: (id: string) => ({ path: `/api/decks/${id}/title`, method: 'PATCH' } as EndpointConfig<{ title: string }, Deck>),
+        updateDetails: (id: string) => ({ path: `/api/decks/${id}`, method: 'PUT' } as EndpointConfig<{ title: string; description: string | null; isPublic: boolean }, Deck>),
         gameMode: (id: string) => ({ path: `/api/decks/${id}/game-mode`, method: 'PATCH' } as EndpointConfig<{ title: string; type: 'QUIZ' | 'JEOPARDY' }, Deck>),
         list: {
             path: '/api/decks',
