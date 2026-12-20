@@ -60,8 +60,8 @@ onMounted(() => { void refresh() })
         :title="`Мои карточки`"
       >
         <template #actions>
-          <button type="button" class="btn-primary" @click="creating = true">
-            <AppIcon name="plus" :size="16" /> Создать коллекцию
+          <button type="button" class="btn-primary" :aria-label="`Создать коллекцию`" @click="creating = true">
+            <AppIcon name="plus" :size="16" />
           </button>
         </template>
       </PageHeader>
@@ -99,7 +99,7 @@ onMounted(() => { void refresh() })
         text="Создайте первую коллекцию: можно начать с готового шаблона или с пустого набора. Игровые коллекции потом используются в викторине и «Своей игре»."
         icon="cards"
       >
-        <button type="button" class="btn-primary" @click="creating = true"><AppIcon name="plus" :size="16" /> Создать коллекцию</button>
+        <button type="button" class="btn-primary" :aria-label="`Создать коллекцию`" @click="creating = true"><AppIcon name="plus" :size="16" /></button>
       </EmptyState>
 
       <EmptyState
