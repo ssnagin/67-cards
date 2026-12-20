@@ -67,11 +67,23 @@ public final class CaseMode {
         }
         // Each player has a separate balance; rank modifiers are immutable for this round.
         var rewards = dynamic.rewards(session, round.id(), amounts);
+        var insertedPlayers = new java.util.HashSet<UUID>();
+        for (int start = 0; start < rolls.size(); start += 500) {
+            int end = Math.min(start + 500, rolls.size());
+            var values = String.join(",", java.util.Collections.nCopies(end - start, "(?,?,?,?,?,?)"));
+            var params = new java.util.ArrayList<Object>();
+            for (int i = start; i < end; i++) {
+                var roll = rolls.get(i);
+                params.add(round.id()); params.add(roll.player()); params.add(roll.sector());
+                params.add(roll.percent()); params.add(roll.base()); params.add(rewards.get(roll.player()));
+            }
+            // RETURNING identifies only new results; conflicts must never create credits.
+            insertedPlayers.addAll(db.query("INSERT INTO game_case_results(round_id,player_id,sector_id,percent,base_amount,amount) VALUES "
+                + values + " ON CONFLICT DO NOTHING RETURNING player_id", (rs, row) -> rs.getObject(1, UUID.class), params.toArray()));
+        }
         var insertedScores = new java.util.LinkedHashMap<UUID, Long>();
         for (var roll : rolls) {
-            long change = rewards.get(roll.player());
-            int inserted = db.update("INSERT INTO game_case_results(round_id,player_id,sector_id,percent,base_amount,amount) VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING", round.id(), roll.player(), roll.sector(), roll.percent(), roll.base(), change);
-            if (inserted == 1) insertedScores.put(roll.player(), change);
+            if (insertedPlayers.contains(roll.player())) insertedScores.put(roll.player(), rewards.get(roll.player()));
         }
         repository.caseScores(session, round.id(), insertedScores);
         dynamic.draw(session, round.id());
