@@ -675,12 +675,12 @@ const saveStatus = computed(() => {
                 <button
                   v-else-if="!localMode"
                   type="button"
-                  class="heading-display group inline-flex max-w-full items-start gap-2 break-words rounded-control text-left text-2xl leading-tight transition-colors hover:text-brand-primary sm:text-3xl"
-                  aria-label="Изменить название игры"
+                  class="heading-display min-h-11 max-w-full cursor-text break-words rounded-control text-left text-2xl leading-tight transition-colors hover:text-brand-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus sm:text-3xl"
+                  :aria-label="`Изменить название игры «${game.title}»`"
+                  title="Нажмите на название, чтобы изменить его"
                   @click="toggleRename"
                 >
-                  <span class="min-w-0 break-words">{{ game.title }}</span>
-                  <AppIcon name="pen" :size="16" class="mt-2 shrink-0 text-muted transition-colors group-hover:text-brand-primary" />
+                  {{ game.title }}
                 </button>
                 <span v-else class="heading-display break-words text-2xl leading-tight sm:text-3xl">{{ game.title }}</span>
               </h1>
