@@ -5,6 +5,7 @@ import type { GameDraft, SaveGame } from '../types/content/game'
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH'
 
+/** Описание endpoint-а: путь, метод и типы запроса/ответа для вывода типов. */
 export interface EndpointConfig<Req = undefined, Res = undefined> {
   path: string
   method: HttpMethod
@@ -14,26 +15,44 @@ export interface EndpointConfig<Req = undefined, Res = undefined> {
   _res?: Res
 }
 
+/** Категория карточек внутри колоды. */
 export type DeckCategory = { id: string; deckId: string; title: string; position: number }
+/** Участник лобби. */
 export type LobbyPlayer = { id: string; name: string; avatar?: string | null }
+/** Состояние лобби для игрока/ведущего. */
 export type LobbySession = { id: string; players: LobbyPlayer[]; status: string }
+/** Лобби ведущего с кодом приглашения и inviteId. */
 export type HostLobbySession = LobbySession & { code: string; inviteId: string }
+/** Краткая информация об активном лобби ведущего. */
 export type ActiveLobby = { id: string; title: string; code: string; playerCount: number }
+/** Ответ на вход в лобби: сессия, id игрока и его токен. */
 export type JoinLobbyResponse = { session: LobbySession; playerId: string; token: string }
+/** Результат розыгрыша динамического баланса для лидера. */
 export type LeaderDraw = { playerId: string; playerName: string; playerAvatar?: string | null; face: number; sides: number; applied: boolean; balanceBefore: number; balanceAfter: number }
+/** Статистика ставок рынка прогнозов. */
 export type MarketStats = { playersA: number; playersB: number; amountA: number; amountB: number; visibleToPlayers: boolean }
+/** Ролевое состояние текущего раунда игры. */
 export type GameView = { answerRule?: 'ANY' | 'ALL' | null; correctOptions?: number[]; chosenOptions?: number[]; leaderDraw?: LeaderDraw | null; status: string; roundId: string | null; phase: string | null; type: string | null; stageTitle: string | null; question: unknown; options: { position: number; text: string }[]; opensAt: string | null; deadline: string | null; serverNow: string; correctOption: number | null; chosenOption: number | null; betA: number; betB: number; betRevisionA: number; betRevisionB: number; availableBalance: number | null; pool: number | null; marketStats?: MarketStats | null; presetOutcomeEnabled?: boolean; marketVideoAvailable?: boolean; marketVideoStarted?: boolean; marketVideoId?: string | null; allowChange: boolean; minBet: number; maxBet: number; scores: { id: string; name: string; avatar?: string | null; balance: number; change: number }[]; image?: { id: string; scope: string } | null }
+/** Ставка игрока на аукционе. */
 export type AuctionBidView = { id: string; playerId: string; playerName: string; playerAvatar?: string | null; amount: number; acceptedAt: string }
+/** Состояние раунда аукциона для экрана. */
 export type AuctionView = { roundId: string; phase: string; lot: { id: string; title: string; description: string; reward: string; startPrice: number; imageId: string | null }; currentBid: number | null; leaderId: string | null; leaderName: string | null; leaderAvatar?: string | null; minimumBid: number; opensAt: string | null; deadline: string | null; closeMode: 'TIMED' | 'HOST'; winnerId: string | null; winnerName: string | null; winnerAvatar?: string | null; winningBid: number | null; viewerId: string | null; myBid: number | null; balance: number | null; bids: AuctionBidView[]; serverNow: string }
 
+/** Ручная корректировка баланса игрока ведущим. */
 export type ScoreAdjustment = { id: string; playerId: string; playerName: string; playerAvatar?: string | null; authorId: number; amount: number; reason: string; createdAt: string }
 
+/** Состояние раунда рулетки для экрана. */
 export type RouletteView = { roundId: string; phase: string; result: number | null; minBet: number; maxBet: number; availableBalance: number | null; change: number | null; bets: { id: string; kind: string; number: number | null; amount: number }[]; deadline: string; serverNow: string }
+/** Состояние раунда «Своей игры» для экрана. */
 export type JeopardyView = { roundId: string; phase: string; categories: { id: string; title: string; questions: { id: string; points: number; played: boolean }[] }[]; correctOption?: number | null; correctOptions?: number[]; respondentId: string | null; respondentName: string | null; respondentAvatar?: string | null; answer: unknown; correct: boolean | null; answerMode: 'MANUAL' | 'CHOICE'; canAnswer: boolean; selectionMode: 'HOST' | 'VOTE' | 'ROUND_ROBIN'; voteCloseMode: 'ALL' | 'HOST'; selectorId: string | null; selectorName: string | null; selectorAvatar?: string | null; myVote: string | null; votes: number; voters: number; canSelect: boolean }
+/** Сектор колеса кейса. */
 export type CaseSectorView = { id: string; title: string; weight: number; kind: 'POINTS' | 'PERCENT'; amount: number | null; minPercent: number | null; maxPercent: number | null }
+/** Результат прокрута кейса для игрока. */
 export type CaseResultView = { playerId: string; playerName: string; playerAvatar?: string | null; sectorId: string; sectorTitle: string; kind: 'POINTS' | 'PERCENT'; amount: number | null; minPercent: number | null; maxPercent: number | null; percent: number | null; baseAmount: number; change: number; balance: number }
+/** Состояние раунда кейса для экрана. */
 export type CaseView = { roundId: string; phase: string; launchMode: 'AUTO' | 'HOST'; stageTitle: string; sectors: CaseSectorView[]; results: CaseResultView[]; myResult: CaseResultView | null; opensAt: string; serverNow: string }
 
+/** Реестр всех endpoint-ов API, сгруппированных по доменам. */
 export const apiEndpoints = {
     sessions: {
         roulette: (id: string) => ({ path: `/api/sessions/${id}/game/roulette`, method: 'GET' } as EndpointConfig<undefined, RouletteView>),
