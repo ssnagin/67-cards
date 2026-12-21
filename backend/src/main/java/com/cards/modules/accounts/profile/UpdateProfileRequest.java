@@ -2,6 +2,7 @@ package com.cards.modules.accounts.profile;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Size;
 import java.util.Arrays;
@@ -10,15 +11,21 @@ import java.util.Arrays;
  * Необязательные поля профиля. Массивы паролей очищаются после обработки
  * запроса; пароли доступны только для чтения из входного JSON-тела.
  */
+@Schema(description = "Необязательные поля профиля: email, пароль, никнейм и описание. Незаполненные поля не изменяются; для смены email или пароля нужен текущий пароль.")
 public final class UpdateProfileRequest {
     @Email @Size(max = 254)
+    @Schema(description = "Новый email; при изменении требуется currentPassword", example = "maria@example.com")
     private final String email;
     @Size(min = 8, max = 72)
+    @Schema(description = "Новый пароль (8–72 символа); передаётся только на запись", example = "secret1234")
     private final char[] password;
     @Size(max = 100)
+    @Schema(description = "Новый никнейм (до 100 символов)", example = "maria_ivanova")
     private final String username;
     @Size(max = 2000)
+    @Schema(description = "Новое описание профиля (до 2000 символов)", example = "Веду игровые вечера по истории")
     private final String description;
+    @Schema(description = "Текущий пароль для подтверждения смены email или пароля", example = "oldSecret123")
     private final char[] currentPassword;
 
     /**
@@ -34,11 +41,12 @@ public final class UpdateProfileRequest {
      * @param currentPassword текущий пароль для подтверждения смены email или пароля
      */
     @JsonCreator
-    public UpdateProfileRequest(@JsonProperty("email") String email,
-            @JsonProperty(value = "password", access = JsonProperty.Access.WRITE_ONLY) char[] password,
-            @JsonProperty("username") String username,
-            @JsonProperty("description") String description,
-            @JsonProperty(value = "currentPassword", access = JsonProperty.Access.WRITE_ONLY) char[] currentPassword) {
+    public UpdateProfileRequest(
+            @JsonProperty("email") @Schema(description = "Новый email; при изменении требуется currentPassword", example = "maria@example.com") String email,
+            @JsonProperty(value = "password", access = JsonProperty.Access.WRITE_ONLY) @Schema(description = "Новый пароль (8–72 символа); передаётся только на запись", example = "secret1234") char[] password,
+            @JsonProperty("username") @Schema(description = "Новый никнейм (до 100 символов)", example = "maria_ivanova") String username,
+            @JsonProperty("description") @Schema(description = "Новое описание профиля (до 2000 символов)", example = "Веду игровые вечера по истории") String description,
+            @JsonProperty(value = "currentPassword", access = JsonProperty.Access.WRITE_ONLY) @Schema(description = "Текущий пароль для подтверждения смены email или пароля", example = "oldSecret123") char[] currentPassword) {
         this.email = email;
         this.password = password;
         this.username = username;
@@ -46,15 +54,40 @@ public final class UpdateProfileRequest {
         this.currentPassword = currentPassword;
     }
 
-    /** @return новый email или {@code null}, если поле не передано */
+    /**
+     * Возвращает новый email из запроса.
+     *
+     * @return новый email или {@code null}, если поле не передано
+     */
+    @Schema(description = "Новый email; при изменении требуется currentPassword", example = "maria@example.com")
     public String email() { return email; }
-    /** @return массив нового пароля (тот же экземпляр, что передан в конструктор); после обработки запроса затирается {@link #clearPasswords()} */
+    /**
+     * Возвращает массив нового пароля.
+     *
+     * @return массив нового пароля; после обработки запроса затирается {@link #clearPasswords()}
+     */
+    @Schema(description = "Новый пароль (8–72 символа); передаётся только на запись", example = "secret1234")
     public char[] password() { return password; }
-    /** @return новый никнейм или {@code null}, если поле не передано */
+    /**
+     * Возвращает новый никнейм из запроса.
+     *
+     * @return новый никнейм или {@code null}, если поле не передано
+     */
+    @Schema(description = "Новый никнейм (до 100 символов)", example = "maria_ivanova")
     public String username() { return username; }
-    /** @return новое описание профиля или {@code null}, если поле не передано */
+    /**
+     * Возвращает новое описание профиля.
+     *
+     * @return новое описание профиля или {@code null}, если поле не передано
+     */
+    @Schema(description = "Новое описание профиля (до 2000 символов)", example = "Веду игровые вечера по истории")
     public String description() { return description; }
-    /** @return массив текущего пароля для подтверждения или {@code null}, если поле не передано */
+    /**
+     * Возвращает массив текущего пароля для подтверждения.
+     *
+     * @return массив текущего пароля или {@code null}, если поле не передано
+     */
+    @Schema(description = "Текущий пароль для подтверждения смены email или пароля", example = "oldSecret123")
     public char[] currentPassword() { return currentPassword; }
 
     /**

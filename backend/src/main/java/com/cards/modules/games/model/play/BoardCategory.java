@@ -1,5 +1,6 @@
 package com.cards.modules.games.model.play;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 import java.util.UUID;
 
@@ -12,4 +13,5 @@ import java.util.UUID;
  * @param title название категории, отображаемое на игровом поле
  * @param questions вопросы категории в порядке следования на поле; пустой список, если вопросов нет
  */
-public record BoardCategory(UUID id, String title, List<BoardQuestion> questions) {}
+@Schema(description = "Один столбец игрового поля «Своей игры»: категория вместе со своими вопросами. Собирается из версии этапа игры и передаётся фронтенду для отрисовки поля и выбора вопроса в фазе BOARD.")
+public record BoardCategory(@Schema(description = "идентификатор категории из версии этапа игры", example = "550e8400-e29b-41d4-a716-446655440000") UUID id, @Schema(description = "название категории, отображаемое на игровом поле", example = "История России") String title, @Schema(description = "вопросы категории в порядке следования на поле; пустой список, если вопросов нет") List<BoardQuestion> questions) {}

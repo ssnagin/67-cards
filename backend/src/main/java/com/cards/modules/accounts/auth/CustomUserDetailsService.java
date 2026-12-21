@@ -20,6 +20,8 @@ public class CustomUserDetailsService  implements UserDetailsService{
   private final UserRepository userRepository;
 
   /**
+   * Создаёт сервис загрузки пользователей для Spring Security.
+   *
    * @param userRepository репозиторий пользователей
    */
   public CustomUserDetailsService(UserRepository userRepository){
@@ -54,10 +56,16 @@ public class CustomUserDetailsService  implements UserDetailsService{
   }
 
   // Carry the identity whose password Spring checked, even if a login changes.
+  /**
+   * Principal аутентифицированного пользователя с сохранённым users.id.
+   * Хранит идентификатор отдельно, чтобы смена email не меняла владельца токена.
+   */
   static final class AccountPrincipal extends org.springframework.security.core.userdetails.User {
     final Long userId;
 
     /**
+     * Создаёт principal из сущности пользователя.
+     *
      * @param user пользователь: email становится именем principal,
      *             хеш пароля используется для проверки, роль преобразуется
      *             в authority "ROLE_" + имя роли, идентификатор сохраняется

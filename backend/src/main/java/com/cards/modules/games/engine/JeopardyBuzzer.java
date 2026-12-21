@@ -1,5 +1,6 @@
 package com.cards.modules.games.engine;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
@@ -23,6 +24,8 @@ public class JeopardyBuzzer {
     private final JdbcTemplate db;
 
     /**
+     * Создаёт сервис регистрации нажатий готовности поверх JDBC.
+     *
      * @param db шаблон JdbcTemplate для выполнения запросов
      */
     public JeopardyBuzzer(JdbcTemplate db) { this.db = db; }
@@ -35,7 +38,13 @@ public class JeopardyBuzzer {
      * @param position   номер нажатия в раунде, начиная с 1
      * @param receivedAt время регистрации по серверным часам ({@code clock_timestamp()})
      */
-    public record Receipt(UUID roundId, UUID playerId, int position, Instant receivedAt) {}
+    @Schema(description = "Квитанция регистрации нажатия готовности игрока в раунде.")
+    public record Receipt(
+            @Schema(description = "Идентификатор раунда", example = "550e8400-e29b-41d4-a716-446655440000") UUID roundId,
+            @Schema(description = "Идентификатор игрока", example = "550e8400-e29b-41d4-a716-446655440001") UUID playerId,
+            @Schema(description = "Номер нажатия в раунде, начиная с 1", example = "1") int position,
+            @Schema(description = "Время регистрации по серверным часам", example = "2026-12-21T12:00:00Z") Instant receivedAt
+    ) {}
 
     /**
      * Регистрирует нажатие готовности игрока: проверяет токен, членство игрока

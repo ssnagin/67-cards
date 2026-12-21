@@ -10,8 +10,7 @@
     "types": []
   },
   "include": [
-    "../frontend/app/composables/**/*.ts",
-    "../frontend/app/utils/**/*.ts",
-    "../frontend/app/types/**/*.ts"
+    "../frontend/app/**/*.ts",
+    "../frontend/app/**/*.vue"
   ]
 }

@@ -11,7 +11,7 @@ export function syncWiki({ repoRoot, docsDir }) {
   fs.mkdirSync(wikiDir, { recursive: true })
 
   const sources = []
-  for (const file of ['HANDBOOK.md', 'DOCKER.md', 'DEEPSEEK_DOCUMENTATION_REPORT.md']) {
+  for (const file of ['HANDBOOK.md', 'DOCKER.md', 'DEEPSEEK_DOCUMENTATION_REPORT.md', path.join('api', 'README.md')]) {
     const full = path.join(repoRoot, 'docs', file)
     if (fs.existsSync(full)) sources.push({ full, rel: file })
   }

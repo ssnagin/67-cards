@@ -26,6 +26,8 @@ public class JwtService {
   private final Duration accessTokenTtl;
 
   /**
+   * Создаёт сервис выпуска access-JWT.
+   *
    * @param jwtEncoder     компонент Spring Security для подписи JWT
    * @param accessTokenTtl срок жизни access-токена из app.jwt.access-token-ttl (по умолчанию PT15M)
    */

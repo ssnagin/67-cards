@@ -9,6 +9,7 @@ import java.time.Instant;
  * в Javadoc соответствующих методов.
  */
 public final class AuctionRules {
+    /** Закрытый конструктор служебного класса арифметики аукциона. */
     private AuctionRules() {}
 
     /**

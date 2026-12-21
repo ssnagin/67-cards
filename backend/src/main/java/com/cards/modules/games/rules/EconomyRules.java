@@ -13,6 +13,7 @@ import java.util.UUID;
  * к явной ошибке, а не к тихому переполнению.
  */
 public final class EconomyRules {
+    /** Закрытый конструктор служебного класса экономических правил. */
     private EconomyRules() {}
 
     /**

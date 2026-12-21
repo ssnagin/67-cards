@@ -13,7 +13,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.Mockito.*;
 
+/**
+ * Тест пакетного чтения черновиков с рулеткой: веса, множители и настройки
+ * загружаются одним запросом на таблицу и сохраняют порядок значений.
+ */
 class GameDraftRouletteBatchPostgresTest extends LobbyPostgresFixture {
+    /** Проверяет batch-загрузку весов/множителей, 37 весов и 5 множителей для каждого черновика. */
     @Test
     void listsRouletteAcrossEventsWithoutMixingRepeatedStageIds() {
         UUID stageId = UUID.randomUUID();

@@ -9,7 +9,12 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+/**
+ * Модульные тесты чистой арифметики кейса: взвешенный выбор сектора,
+ * диапазон процентов и усечение процентного изменения баланса.
+ */
 class CaseRulesTest {
+    /** Проверяет выбор сектора по накопленным весам и пропуск секторов с нулевым весом. */
     @Test
     void pickUsesCumulativeWeightsAndSkipsZeroWeightSectors() {
         var weights = List.of(0, 3, 0, 2);
@@ -19,6 +24,7 @@ class CaseRulesTest {
         assertThat(CaseRules.pick(4, weights)).isEqualTo(3);
     }
 
+    /** Проверяет отклонение броска вне диапазона, отрицательных и нулевых весов. */
     @Test
     void pickRejectsOutOfRangeDrawsAndEmptyWeights() {
         assertThatIllegalArgumentException().isThrownBy(() -> CaseRules.pick(5, List.of(3, 2)));
@@ -27,6 +33,7 @@ class CaseRulesTest {
         assertThatIllegalArgumentException().isThrownBy(() -> CaseRules.pick(0, List.of(1, -1)));
     }
 
+    /** Проверяет включительный диапазон процентов и ошибки при некорректных границах или броске. */
     @Test
     void percentCoversWholeInclusiveRange() {
         assertThat(CaseRules.percent(-20, -5, 0)).isEqualTo(-20);
@@ -38,6 +45,7 @@ class CaseRulesTest {
         assertThatIllegalArgumentException().isThrownBy(() -> CaseRules.percent(0, 1001, 0));
     }
 
+    /** Проверяет усечение процента к нулю, отрицательные проценты и отрицательный баланс. */
     @Test
     void percentDeltaTruncatesTowardZeroAndAllowsNegativeBalances() {
         assertThat(CaseRules.percentDelta(1000, 10)).isEqualTo(100);

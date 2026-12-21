@@ -1,5 +1,9 @@
 import useAppAuth from "~/composables/auth/useAppAuth"
 
+/**
+ * Middleware гостевых экранов входа и регистрации: уже авторизованного
+ * пользователя перенаправляет на главную, а при сбое проверки сессии отдаёт 503.
+ */
 export default defineNuxtRouteMiddleware(async () => {
 
   const { status, ensureInitialized } = useAppAuth()

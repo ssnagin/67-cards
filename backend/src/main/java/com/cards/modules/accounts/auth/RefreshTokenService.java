@@ -31,6 +31,8 @@ public class RefreshTokenService {
     private final TransactionTemplate writeTx;
 
     /**
+     * Создаёт сервис refresh-токенов с транзакционным шаблоном.
+     *
      * @param db  шаблон JDBC для чтения и записи таблицы refresh_tokens
      * @param ttl срок жизни refresh-токена из app.jwt.refresh-token-ttl (по умолчанию P30D)
      */
@@ -41,9 +43,25 @@ public class RefreshTokenService {
         this.writeTx = dataSource == null ? null : new TransactionTemplate(new JdbcTransactionManager(dataSource));
     }
 
-    /** Результат ротации: пользователь, семейство входа и новый refresh-токен. */
+    /**
+     * Результат ротации: пользователь, семейство входа и новый refresh-токен.
+     *
+     * @param userId идентификатор пользователя
+     * @param familyId идентификатор семейства refresh-токенов
+     * @param refreshToken значение refresh-токена
+     */
     public record Rotation(Long userId, UUID familyId, String refreshToken) {}
 
+    /**
+     * Строка таблицы refresh_tokens, прочитанная под блокировкой.
+     *
+     * @param id идентификатор записи токена
+     * @param userId идентификатор владельца
+     * @param familyId идентификатор семейства входа
+     * @param expiresAt момент истечения срока
+     * @param revokedAt момент отзыва или null
+     * @param replacedBy идентификатор заменившей записи или null
+     */
     private record Stored(UUID id, Long userId, UUID familyId, Instant expiresAt, Instant revokedAt, UUID replacedBy) {}
 
     /**
@@ -199,6 +217,7 @@ public class RefreshTokenService {
      *
      * @param action действие над БД
      * @return результат действия
+     * @param <T> тип результата операции
      */
     private <T> T inTx(Supplier<T> action) {
         return writeTx == null ? action.get() : writeTx.execute(status -> action.get());

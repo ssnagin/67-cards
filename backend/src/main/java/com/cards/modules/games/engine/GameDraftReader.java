@@ -25,7 +25,12 @@ import java.util.UUID;
  * считается ошибкой целостности данных.
  */
 final class GameDraftReader {
-    /** Ключ пары (мероприятие, этап): изолирует одинаковые идентификаторы стадий разных мероприятий. */
+    /**
+     * Ключ пары (мероприятие, этап): изолирует одинаковые идентификаторы стадий разных мероприятий.
+     *
+     * @param event идентификатор события
+     * @param stage стадия события
+     */
     private record DraftStageKey(UUID event, UUID stage) {}
     private static final String DRAFT_ROWS = """
         SELECT e.id, e.title, e.updated_at, e.revision, e.published_version_id, e.published_revision, coalesce(gs.initial_balance, 0) AS initial_balance,

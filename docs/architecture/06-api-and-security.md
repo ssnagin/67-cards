@@ -12,6 +12,23 @@
 - Идентификаторы: мероприятия, версии, сессии, раунды, игроки, команды (`commandId`), изображения и видео — `UUID`; `deckId`/`cardId`/`categoryId` — строковые идентификаторы MongoDB (`deckId` в медиа-маршрутах проверяется регулярным выражением `[a-fA-F0-9]{24}`, см. `ImageController.deckScope`).
 - Времена в DTO — ISO-8601 (`Instant`), отсчёт времени и исходы определяются сервером; в игровых снимках передаётся `serverNow`.
 
+### Swagger и OpenAPI
+
+- Подключён `springdoc-openapi-starter-webmvc-ui:3.1.1`; метаданные, контакт, лицензия,
+  канонические теги и схемы безопасности `bearerAuth`/`playerToken` задаются в
+  `bootstrap/OpenApiConfig`.
+- `SecurityConfig` разрешает без JWT `/swagger-ui/**`, `/swagger-ui.html`,
+  `/v3/api-docs/**` и `/v3/api-docs.yaml`. Отключение или ограничение Swagger в
+  production отдельным флагом пока не реализовано — это открытый эксплуатационный вопрос.
+- Все 82 операции контроллеров снабжены `@Operation`/`@ApiResponses`; у операций есть
+  описания параметров, тел запросов, примеры и описания DTO-схем. Интерактивный UI:
+  `http://127.0.0.1:16768/swagger-ui/index.html`; JSON:
+  `http://127.0.0.1:16768/v3/api-docs`.
+- Снимок для портала хранится в `docs-portal/snapshots/0.0.1/openapi.json` и
+  проверяется `docs-portal/scripts/check-openapi.mjs` (82 операции, описания,
+  ответы, параметры, requestBody, примеры и схемы). Обзор API и порядок обновления
+  снимка — в [`docs/api/README.md`](../api/README.md).
+
 ### DTO и валидация
 
 - Входные/выходные контракты — в основном Java `record` с Jakarta Validation (`@Valid`, `@NotNull`, `@NotBlank`, `@Size`, `@Min`, `@Max`, `@Pattern`, `@Email`, `@AssertTrue`). Примеры: `GameModels`, `LobbyModels`, `PlayController` (вложенные record-запросы), `RegisterRequest`, `LoginRequest`.

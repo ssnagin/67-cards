@@ -4,6 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { generateOpenApiPages } from './gen-openapi.mjs'
+import { generateVueDocs } from './gen-vue-docs.mjs'
 import { syncWiki } from './sync-wiki.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -55,6 +56,9 @@ if (process.env.DOCS_SKIP_TYPEDOC !== '1') {
     if (process.env.DOCS_TYPEDOC_REQUIRED === '1') process.exit(1)
   }
 }
+
+const vueCount = generateVueDocs({ repoRoot, docsDir })
+console.log(`Vue pages generated: ${vueCount}`)
 
 const wikiCount = syncWiki({ repoRoot, docsDir })
 console.log(`Wiki pages synced: ${wikiCount}`)

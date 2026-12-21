@@ -103,9 +103,9 @@ export function generateOpenApiPages({ openApiPath, outputDir, base = '/' }) {
     if (schema.description) schemaLines.push(schema.description, '')
     const props = schema.properties ?? {}
     if (Object.keys(props).length) {
-      schemaLines.push('| Поле | Тип | Описание |', '|---|---|---|')
+      schemaLines.push('| Поле | Тип | Описание | Пример |', '|---|---|---|---|')
       for (const [prop, def] of Object.entries(props)) {
-        schemaLines.push(`| \`${prop}\` | \`${typeOf(def)}\` | ${escapeCell(def.description ?? '')} |`)
+        schemaLines.push(`| \`${prop}\` | \`${typeOf(def)}\` | ${escapeCell(def.description ?? '')} | ${escapeCell(stringifyExample(def.example))} |`)
       }
       schemaLines.push('')
     }

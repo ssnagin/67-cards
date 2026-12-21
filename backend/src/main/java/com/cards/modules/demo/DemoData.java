@@ -27,7 +27,18 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
-/** Creates sample content only when explicitly enabled for a fresh demo account. */
+/**
+ * Автоматическая установка демонстрационного контента при старте приложения;
+ * включается только явным свойством {@code app.demo.enabled}. Создаёт аккаунт
+ * {@code demo@example.invalid} с колодой викторины и иллюстрациями,
+ * сгенерированными {@link DemoIllustrations}, затем формирует черновик игры
+ * со всеми типами этапов (викторина, рынок, джердепди, аукцион, рулетка, кейс)
+ * и публикует его. Прогресс сохраняется в {@link DemoInstallation}, поэтому
+ * повторный запуск не дублирует контент и никогда не привязывает демо-материалы
+ * к чужому существующему аккаунту.
+ *
+ * <p>Creates sample content only when explicitly enabled for a fresh demo account.
+ */
 @Component
 @ConditionalOnProperty(name = "app.demo.enabled", havingValue = "true")
 @RequiredArgsConstructor
@@ -43,6 +54,16 @@ public class DemoData implements ApplicationRunner {
     private final DemoInstallationRepository installations;
     @Value("${app.demo.password:}") private String password;
 
+    /**
+     * Точка входа установки демо-контента: валидирует пароль, идемпотентно
+     * создаёт аккаунт, запись установки, колоду и карточки викторины с
+     * иллюстрациями, формирует черновик игры со всеми этапами и публикует его,
+     * после чего отмечает установку завершённой. Прерванный на прошлом шаге
+     * процесс продолжается по сохранённому прогрессу {@link DemoInstallation}.
+     *
+     * @param args аргументы запуска приложения (не используются)
+     * @throws IllegalStateException если демо-режим включён, а пароль некорректной длины (8–72 символа)
+     */
     @Override public void run(ApplicationArguments args) throws Exception {
         if (password.length() < 8 || password.length() > 72) {
             throw new IllegalStateException("DEMO_PASSWORD must contain 8–72 characters when demo is enabled");
@@ -111,6 +132,15 @@ public class DemoData implements ApplicationRunner {
         log.info("Created demo account and published demo game");
     }
 
+    /**
+     * Создаёт карточку викторины: вопрос на лицевой стороне, правильный ответ
+     * на обороте; правильный вариант — первый в списке.
+     *
+     * @param text      текст вопроса
+     * @param correct   правильный ответ (первый вариант)
+     * @param incorrect неправильный ответ (второй вариант)
+     * @return готовая карточка с сторонами и вариантами ответа
+     */
     private static Card question(String text, String correct, String incorrect) {
         var card = new Card();
         card.setFront(side(text));
@@ -120,6 +150,12 @@ public class DemoData implements ApplicationRunner {
         return card;
     }
 
+    /**
+     * Оборачивает текст в сторону карточки с единственным текстовым блоком.
+     *
+     * @param text текстовое содержимое стороны карточки
+     * @return сторона карточки с одним текстовым блоком
+     */
     private static CardSide side(String text) {
         var block = new ContentBlock();
         block.setType("text");

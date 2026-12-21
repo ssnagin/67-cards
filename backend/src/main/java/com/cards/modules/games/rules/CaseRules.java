@@ -9,6 +9,7 @@ import java.util.List;
  * результатов остаются в PlayService; методы класса детерминированы и не обращаются к БД.
  */
 public final class CaseRules {
+    /** Закрытый конструктор служебного класса арифметики кейса. */
     private CaseRules() {}
 
     /**

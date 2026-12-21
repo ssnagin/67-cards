@@ -1,5 +1,6 @@
 package com.cards.modules.games.engine;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigInteger;
 import java.security.SecureRandom;
 import java.util.UUID;
@@ -31,6 +32,8 @@ public final class DynamicBalance {
     private final JdbcTemplate db;
 
     /**
+     * Создаёт сервис динамического баланса поверх JDBC.
+     *
      * @param db шаблон JdbcTemplate для выполнения запросов
      */
     public DynamicBalance(JdbcTemplate db) { this.db = db; }
@@ -47,7 +50,17 @@ public final class DynamicBalance {
      * @param balanceBefore баланс игрока до розыгрыша
      * @param balanceAfter  баланс игрока после розыгрыша
      */
-    public record Draw(UUID playerId, String playerName, String playerAvatar, int face, int sides, boolean applied, long balanceBefore, long balanceAfter) {}
+    @Schema(description = "Итог случайного розыгрыша штрафа для лидера раунда: выпавшая грань и баланс до/после.")
+    public record Draw(
+            @Schema(description = "Идентификатор игрока-лидера", example = "550e8400-e29b-41d4-a716-446655440000") UUID playerId,
+            @Schema(description = "Имя игрока", example = "Мария") String playerName,
+            @Schema(description = "Аватар игрока", example = "avatar-05") String playerAvatar,
+            @Schema(description = "Выпавшая грань кубика (1–6)", example = "4") int face,
+            @Schema(description = "Число граней кубика", example = "6") int sides,
+            @Schema(description = "Применён ли штраф к балансу", example = "true") boolean applied,
+            @Schema(description = "Баланс игрока до розыгрыша", example = "1000") long balanceBefore,
+            @Schema(description = "Баланс игрока после розыгрыша", example = "500") long balanceAfter
+    ) {}
 
     /**
      * Применяет ранговые модификаторы к награде одного игрока: штраф лидерам и

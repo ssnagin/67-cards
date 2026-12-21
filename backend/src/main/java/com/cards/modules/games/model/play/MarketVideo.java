@@ -1,5 +1,6 @@
 package com.cards.modules.games.model.play;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.UUID;
 
 /**
@@ -10,4 +11,5 @@ import java.util.UUID;
  * @param eventId идентификатор события, в котором идёт раунд рынка
  * @param videoId идентификатор видео-ассета, настроенного для этапа рынка
  */
-public record MarketVideo(UUID eventId, UUID videoId) {}
+@Schema(description = "Пара идентификаторов видео с заранее заданным исходом рынка: событие и видео-ассет. Возвращается при запросе ведущего видео перед раскрытием результата раунда рынка, чтобы клиент проиграл ролик и показал уже определённый сервером исход.")
+public record MarketVideo(@Schema(description = "идентификатор события, в котором идёт раунд рынка", example = "550e8400-e29b-41d4-a716-446655440000") UUID eventId, @Schema(description = "идентификатор видео-ассета, настроенного для этапа рынка", example = "550e8400-e29b-41d4-a716-446655440000") UUID videoId) {}

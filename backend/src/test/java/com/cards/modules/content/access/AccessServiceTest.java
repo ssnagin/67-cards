@@ -19,12 +19,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+/**
+ * Тесты разграничения доступа к колодам: владелец читает и пишет всегда,
+ * другой пользователь читает только публичную колоду, отсутствие колоды даёт 404.
+ */
 class AccessServiceTest {
     @Mock
     private DeckRepository decks;
     @InjectMocks
     private AccessService access;
 
+    /** Проверяет, что владелец может читать и изменять публичную и приватную колоду. */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void ownerCanReadAndWrite(boolean isPublic) {
@@ -34,6 +39,7 @@ class AccessServiceTest {
         assertThat(access.getDeckForWrite("deck", 1L)).isSameAs(deck);
     }
 
+    /** Проверяет чтение публичной колоды другим пользователем и запрет записи в неё. */
     @Test
     void anotherAccountCanOnlyReadPublicDeck() {
         Deck deck = existingDeck(true);
@@ -42,6 +48,7 @@ class AccessServiceTest {
         assertThatThrownBy(() -> access.getDeckForWrite("deck", 2L)).isInstanceOf(AccessDeniedException.class);
     }
 
+    /** Проверяет запрет чтения и записи приватной колоды другим пользователем. */
     @Test
     void anotherAccountCannotAccessPrivateDeck() {
         existingDeck(false);
@@ -50,6 +57,7 @@ class AccessServiceTest {
         assertThatThrownBy(() -> access.getDeckForWrite("deck", 2L)).isInstanceOf(AccessDeniedException.class);
     }
 
+    /** Проверяет NotFoundException при чтении и записи отсутствующей колоды. */
     @Test
     void missingDeckIsReportedForReadAndWrite() {
         when(decks.findById("missing")).thenReturn(Optional.empty());
@@ -58,6 +66,12 @@ class AccessServiceTest {
         assertThatThrownBy(() -> access.getDeckForWrite("missing", 1L)).isInstanceOf(NotFoundException.class);
     }
 
+    /**
+     * Создаёт тестовую колоду владельца и настраивает мок репозитория на её выдачу.
+     *
+     * @param isPublic признак публичности колоды
+     * @return сохранённая в моке колода
+     */
     private Deck existingDeck(boolean isPublic) {
         Deck deck = new Deck();
         deck.setOwnerId(1L);

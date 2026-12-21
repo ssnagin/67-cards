@@ -2,6 +2,7 @@ package com.cards.modules.content.card;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -27,15 +28,35 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 
+/**
+ * REST-контроллер карточек колоды: создание (в том числе пакетное),
+ * просмотр, редактирование и удаление карточек (эндпоинты
+ * /api/decks/{deckId}/cards). Идентификатор текущего пользователя берётся
+ * из JWT ({@link CurrentUserId}); права доступа к колоде проверяются
+ * в {@link CardService}.
+ */
 @RestController
 @RequestMapping("/api/decks/{deckId}/cards")
 @Tag(name = "Карточки и категории", description = "Управление карточками в колоде: создание, просмотр, редактирование и удаление")
 @RequiredArgsConstructor
 public class CardController {
-    public record Batch(@NotEmpty @Size(max = 100) List<@NotNull @Valid Card> cards) {}
+    /**
+     * Тело запроса пакетного создания карточек.
+     *
+     * @param cards список карточек (от 1 до 100 элементов)
+     */
+@Schema(description = "Запрос пакетного создания карточек")
+    public record Batch(@Schema(description = "Список карточек для пакетного создания: от 1 до 100 элементов") @NotEmpty @Size(max = 100) List<@NotNull @Valid Card> cards) {}
     private final CardService cardService;
     private final CurrentUserId currentUserService;
 
+    /**
+     * Создаёт карточку в колоде.
+     *
+     * @param deckId идентификатор колоды
+     * @param card данные новой карточки
+     * @return ответ 201 с созданной карточкой
+     */
     @PostMapping
     @Operation(summary = "Создание новой карточки", description = "Эндпоинт позволяет создать новую карточку в колоде. Вызывается клиентом при добавлении новой карточки. Возвращает созданную карточку с присвоенным идентификатором. Требуется JWT токен авторизации и доступ к колоде.")
     @ApiResponses({
@@ -46,12 +67,19 @@ public class CardController {
         @ApiResponse(responseCode = "404", description = "Колода не найдена")
     })
     @SecurityRequirement(name = "bearerAuth")
-    @Parameter(description = "Идентификатор колоды")
-    public ResponseEntity<Card> create(@PathVariable String deckId, @Valid @RequestBody Card card) {
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "Данные новой карточки", required = true)
+    public ResponseEntity<Card> create(@Parameter(description = "Идентификатор колоды", example = "665f1a2b3c4d5e6f7a8b9c0e") @PathVariable String deckId, @Valid @RequestBody Card card) {
         Card saved = cardService.create(deckId, currentUserService.getCurrentUserId(), card);
         return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
 
+    /**
+     * Создаёт пакет карточек в колоде (до 100 элементов за один запрос).
+     *
+     * @param deckId идентификатор колоды
+     * @param request список карточек для создания
+     * @return ответ 201 со списком созданных карточек
+     */
     @PostMapping("/batch")
     @Operation(summary = "Пакетное создание карточек", description = "Эндпоинт позволяет создать несколько карточек одновременно. Вызывается клиентом при массовом добавлении карточек. Возвращает список созданных карточек. Требуется JWT токен авторизации и доступ к колоде.")
     @ApiResponses({
@@ -62,11 +90,17 @@ public class CardController {
         @ApiResponse(responseCode = "404", description = "Колода не найдена")
     })
     @SecurityRequirement(name = "bearerAuth")
-    @Parameter(description = "Идентификатор колоды")
-    public ResponseEntity<List<Card>> createBatch(@PathVariable String deckId, @Valid @RequestBody Batch request) {
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "Список карточек для пакетного создания (от 1 до 100 элементов)", required = true)
+    public ResponseEntity<List<Card>> createBatch(@Parameter(description = "Идентификатор колоды", example = "665f1a2b3c4d5e6f7a8b9c0e") @PathVariable String deckId, @Valid @RequestBody Batch request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(cardService.createBatch(deckId, currentUserService.getCurrentUserId(), request.cards()));
     }
 
+    /**
+     * Возвращает список карточек колоды.
+     *
+     * @param deckId идентификатор колоды
+     * @return список карточек колоды
+     */
     @GetMapping
     @Operation(summary = "Получение списка карточек", description = "Эндпоинт возвращает список карточек в колоде. Вызывается клиентом при отображении карточек. Требуется JWT токен авторизации и доступ к колоде.")
     @ApiResponses({
@@ -76,11 +110,17 @@ public class CardController {
         @ApiResponse(responseCode = "404", description = "Колода не найдена")
     })
     @SecurityRequirement(name = "bearerAuth")
-    @Parameter(description = "Идентификатор колоды")
-    public List<Card> list(@PathVariable String deckId) {
+    public List<Card> list(@Parameter(description = "Идентификатор колоды", example = "665f1a2b3c4d5e6f7a8b9c0e") @PathVariable String deckId) {
         return cardService.list(deckId, currentUserService.getCurrentUserId());
     }
 
+    /**
+     * Возвращает карточку по её идентификатору.
+     *
+     * @param deckId идентификатор колоды
+     * @param cardId идентификатор карточки
+     * @return карточка
+     */
     @GetMapping("/{cardId}")
     @Operation(summary = "Получение информации о карточке", description = "Эндпоинт возвращает информацию о конкретной карточке по её идентификатору. Вызывается клиентом при открытии карточки. Требуется JWT токен авторизации и доступ к колоде.")
     @ApiResponses({
@@ -90,12 +130,18 @@ public class CardController {
         @ApiResponse(responseCode = "404", description = "Карточка или колода не найдены")
     })
     @SecurityRequirement(name = "bearerAuth")
-    @Parameter(description = "Идентификатор колоды")
-    @Parameter(description = "Идентификатор карточки")
-    public Card get(@PathVariable String deckId, @PathVariable String cardId) {
+    public Card get(@Parameter(description = "Идентификатор колоды", example = "665f1a2b3c4d5e6f7a8b9c0e") @PathVariable String deckId, @Parameter(description = "Идентификатор карточки", example = "665f1a2b3c4d5e6f7a8b9c0e") @PathVariable String cardId) {
         return cardService.get(deckId, cardId, currentUserService.getCurrentUserId());
     }
 
+    /**
+     * Обновляет поля карточки.
+     *
+     * @param deckId идентификатор колоды
+     * @param cardId идентификатор карточки
+     * @param changes изменённые поля карточки
+     * @return обновлённая карточка
+     */
     @PutMapping("/{cardId}")
     @Operation(summary = "Обновление информации о карточке", description = "Эндпоинт позволяет обновить информацию о карточке. Вызывается клиентом при редактировании карточки. Требуется JWT токен авторизации и доступ к колоде.")
     @ApiResponses({
@@ -106,12 +152,18 @@ public class CardController {
         @ApiResponse(responseCode = "404", description = "Карточка или колода не найдены")
     })
     @SecurityRequirement(name = "bearerAuth")
-    @Parameter(description = "Идентификатор колоды")
-    @Parameter(description = "Идентификатор карточки")
-    public Card update(@PathVariable String deckId, @PathVariable String cardId, @Valid @RequestBody Card changes) {
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "Изменённые поля карточки", required = true)
+    public Card update(@Parameter(description = "Идентификатор колоды", example = "665f1a2b3c4d5e6f7a8b9c0e") @PathVariable String deckId, @Parameter(description = "Идентификатор карточки", example = "665f1a2b3c4d5e6f7a8b9c0e") @PathVariable String cardId, @Valid @RequestBody Card changes) {
         return cardService.update(deckId, cardId, currentUserService.getCurrentUserId(), changes);
     }
 
+    /**
+     * Удаляет карточку из колоды.
+     *
+     * @param deckId идентификатор колоды
+     * @param cardId идентификатор удаляемой карточки
+     * @return пустой ответ 204 No Content
+     */
     @DeleteMapping("/{cardId}")
     @Operation(summary = "Удаление карточки", description = "Эндпоинт позволяет удалить карточку из колоды. Вызывается клиентом при удалении карточки. Требуется JWT токен авторизации и доступ к колоде.")
     @ApiResponses({
@@ -121,9 +173,7 @@ public class CardController {
         @ApiResponse(responseCode = "404", description = "Карточка или колода не найдены")
     })
     @SecurityRequirement(name = "bearerAuth")
-    @Parameter(description = "Идентификатор колоды")
-    @Parameter(description = "Идентификатор карточки")
-    public ResponseEntity<Void> delete(@PathVariable String deckId, @PathVariable String cardId) {
+    public ResponseEntity<Void> delete(@Parameter(description = "Идентификатор колоды", example = "665f1a2b3c4d5e6f7a8b9c0e") @PathVariable String deckId, @Parameter(description = "Идентификатор карточки", example = "665f1a2b3c4d5e6f7a8b9c0e") @PathVariable String cardId) {
         cardService.delete(deckId, cardId, currentUserService.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }

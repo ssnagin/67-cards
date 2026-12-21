@@ -42,6 +42,8 @@ public class ProfileController {
      */
     private static class InvalidProfile extends RuntimeException {
         /**
+         * Создаёт исключение невалидного профиля.
+         *
          * @param message человекочитаемое описание нарушенного ограничения
          */
         InvalidProfile(String message) { super(message); }
@@ -70,6 +72,7 @@ public class ProfileController {
         @ApiResponse(responseCode = "404", description = "Пользователь не найден")
     })
     @SecurityRequirement(name = "bearerAuth")
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(description = "Новые значения полей профиля (email, пароли, никнейм, описание)", required = true)
     public UserResponse update(@RequestBody UpdateProfileRequest request) {
         // Validate inside the cleanup boundary, including failed validation and authentication.
         try {

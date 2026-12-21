@@ -27,6 +27,8 @@ public final class JeopardyViewReader {
     private final PlayRepository repository;
 
     /**
+     * Создаёт читатель состояния «Своей игры».
+     *
      * @param db         шаблон JdbcTemplate для выполнения запросов
      * @param json       JSON-маппер для разбора содержимого вопросов и ответов
      * @param repository репозиторий раундов, этапов и режимов ответов/выбора

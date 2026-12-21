@@ -14,7 +14,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 import static org.assertj.core.api.Assertions.assertThat;
 
+/**
+ * Тесты валидации запросов игрового контроллера: Bean Validation для DTO
+ * и ответ 400 без вызова сервиса при отсутствующем решении ведущего.
+ */
 class PlayRequestValidationTest {
+    /** Проверяет отклонение Choice/Bet с отсутствующими и недопустимыми полями. */
     @Test
     void missingAndInvalidGameActionFieldsAreRejected() {
         try (var factory = Validation.buildDefaultValidatorFactory()) {
@@ -25,6 +30,7 @@ class PlayRequestValidationTest {
         }
     }
 
+    /** Проверяет HTTP 400 на запрос resolve без обязательного поля и отсутствие вызовов PlayService. */
     @Test
     void missingDecisionDoesNotInvokeService() throws Exception {
         PlayService service = mock(PlayService.class);

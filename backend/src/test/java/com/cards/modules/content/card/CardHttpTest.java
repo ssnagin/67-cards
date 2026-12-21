@@ -23,6 +23,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+/**
+ * HTTP-тесты карточек: множественные ответы, пакетное создание, изображения, порядок, права чтения/записи и отклонение некорректных тел.
+ */
 class CardHttpTest extends AuthenticatedApiTest {
     private static final String CARDS = "/api/decks/{deckId}/cards";
     private static final String CARD = CARDS + "/{cardId}";
@@ -38,6 +41,7 @@ class CardHttpTest extends AuthenticatedApiTest {
     private String ownerToken;
     private String readerToken;
 
+    /** Проверяет сценарий: сохраняет несколько правильный ответы и правило. */
     @Test
     void preservesMultipleCorrectAnswersAndRule() throws Exception {
         Deck deck = saveDeck(ownerId, "Ответы", false);
@@ -49,6 +53,7 @@ class CardHttpTest extends AuthenticatedApiTest {
             .andExpect(status().isOk()).andExpect(jsonPath("$.correctOptions[1]").value(2)).andExpect(jsonPath("$.answerRule").value("ALL"));
     }
 
+    /** Проверяет сценарий: пакет создаёт карточки только в один принадлежащий колода. */
     @Test
     void batchCreatesCardsOnlyInAnOwnedDeck() throws Exception {
         Deck deck = saveDeck(ownerId, "Шаблон", false);
@@ -58,9 +63,11 @@ class CardHttpTest extends AuthenticatedApiTest {
         mvc.perform(post(CARDS + "/batch", deck.getId()).header("Authorization", ownerToken)
             .contentType(MediaType.APPLICATION_JSON).content(batch)).andExpect(status().isCreated())
             .andExpect(jsonPath("$.length()").value(2));
+      /** Проверяет сценарий: проверяет что. */
         assertThat(cards.findByDeckId(deck.getId())).hasSize(2);
     }
 
+    /** Проверяет сценарий: изображение является сохранён для старый клиенты и может быть явно удалён. */
     @Test
     void imageIsPreservedForOlderClientsAndCanBeExplicitlyRemoved() throws Exception {
         Deck deck = saveDeck(ownerId, "География", false);
@@ -76,6 +83,7 @@ class CardHttpTest extends AuthenticatedApiTest {
             .andExpect(status().isOk()).andExpect(jsonPath("$.imageId").doesNotExist());
     }
 
+    /** Проверяет сценарий: создаёт аккаунты. */
     @BeforeEach
     void createAccounts() {
         String suffix = UUID.randomUUID() + "@example.com";
@@ -85,6 +93,7 @@ class CardHttpTest extends AuthenticatedApiTest {
         readerToken = bearer(createUser("card-reader-" + suffix, "Иван"));
     }
 
+    /** Проверяет сценарий: создаёт карточка в путь колода и сохраняет упорядоченный контент. */
     @Test
     void createsCardInPathDeckAndPreservesOrderedContent() throws Exception {
         Deck deck = saveDeck(ownerId, "География", false);
@@ -107,6 +116,7 @@ class CardHttpTest extends AuthenticatedApiTest {
             .andReturn().getResponse();
 
         String id = JSON.readTree(response.getContentAsByteArray()).get("id").asString();
+      /** Проверяет сценарий: проверяет что. */
         assertThat(id).isNotBlank().isNotEqualTo(existing.getId());
         mvc.perform(get(CARD, deck.getId(), id).header("Authorization", ownerToken))
             .andExpect(status().isOk())
@@ -114,15 +124,20 @@ class CardHttpTest extends AuthenticatedApiTest {
             .andExpect(jsonPath("$.front.blocks[1].type").value("table"))
             .andExpect(jsonPath("$.front.blocks[1].data[1][1]").value(3))
             .andExpect(jsonPath("$.back.blocks[0].content").value("6"));
+      /** Проверяет сценарий: проверяет что. */
         assertThat(cards.findById(existing.getId()).orElseThrow().getDeckId()).isEqualTo(anotherDeck.getId());
+      /** Проверяет сценарий: проверяет что. */
         assertThat(decks.findById(deck.getId()).orElseThrow().getUpdatedAt()).isNotNull();
+      /** Проверяет сценарий: проверяет что. */
         assertThat(decks.findById(anotherDeck.getId()).orElseThrow().getUpdatedAt()).isNull();
     }
 
+    /** Проверяет сценарий: перечисляет только карточки в запрошенный колода и возвращает пустой массив для пустой колода. */
     @Test
     void listsOnlyCardsInRequestedDeckAndReturnsEmptyArrayForEmptyDeck() throws Exception {
         Deck deck = saveDeck(ownerId, "География", false);
         Deck anotherDeck = saveDeck(ownerId, "История", false);
+      /** Проверяет сценарий: save карточка. */
         saveCard(anotherDeck.getId());
 
         mvc.perform(get(CARDS, deck.getId()).header("Authorization", ownerToken))
@@ -136,6 +151,7 @@ class CardHttpTest extends AuthenticatedApiTest {
             .andExpect(jsonPath("$[0].id").value(card.getId()));
     }
 
+    /** Проверяет сценарий: обновление заменяет оба стороны и сохраняет карточка в свой колода. */
     @Test
     void updateReplacesBothSidesAndKeepsCardInItsDeck() throws Exception {
         Deck deck = saveDeck(ownerId, "География", false);
@@ -153,13 +169,19 @@ class CardHttpTest extends AuthenticatedApiTest {
             .andExpect(jsonPath("$.deckId").value(deck.getId()));
 
         Card saved = cards.findById(card.getId()).orElseThrow();
+      /** Проверяет сценарий: проверяет что. */
         assertThat(saved.getDeckId()).isEqualTo(deck.getId());
+      /** Проверяет сценарий: проверяет что. */
         assertThat(saved.getFront().getBlocks().getFirst().getContent()).isEqualTo("Столица Франции?");
+      /** Проверяет сценарий: проверяет что. */
         assertThat(saved.getBack().getBlocks().getFirst().getContent()).isEqualTo("Париж");
+      /** Проверяет сценарий: проверяет что. */
         assertThat(cards.findById(anotherCard.getId()).orElseThrow().getFront()).isNull();
+      /** Проверяет сценарий: проверяет что. */
         assertThat(decks.findById(deck.getId()).orElseThrow().getUpdatedAt()).isNotNull();
     }
 
+    /** Проверяет сценарий: удаляет только запрошенный карточка и сообщает повторный удаляет как не найден. */
     @Test
     void deletesOnlyRequestedCardAndReportsRepeatDeleteAsNotFound() throws Exception {
         Deck deck = saveDeck(ownerId, "География", false);
@@ -171,24 +193,35 @@ class CardHttpTest extends AuthenticatedApiTest {
         mvc.perform(delete(CARD, deck.getId(), card.getId()).header("Authorization", ownerToken))
             .andExpect(status().isNotFound());
 
+      /** Проверяет сценарий: проверяет что. */
         assertThat(cards.findById(card.getId())).isEmpty();
+      /** Проверяет сценарий: проверяет что. */
         assertThat(cards.findById(remaining.getId())).isPresent();
+      /** Проверяет сценарий: проверяет что. */
         assertThat(decks.findById(deck.getId()).orElseThrow().getUpdatedAt()).isNotNull();
     }
 
+    /** Проверяет сценарий: анонимный запрос не может чтение или запись даже в публичный колода. */
     @Test
     void anonymousRequestCannotReadOrWriteEvenInPublicDeck() throws Exception {
         Deck deck = saveDeck(ownerId, "Публичный набор", true);
         Card card = saveCard(deck.getId());
 
+      /** Проверяет сценарий: ожидает. */
         expect(status().isUnauthorized(),
+          /** Проверяет сценарий: get. */
             get(CARDS, deck.getId()),
+          /** Проверяет сценарий: get. */
             get(CARD, deck.getId(), card.getId()),
+          /** Проверяет сценарий: post. */
             post(CARDS, deck.getId()).contentType(MediaType.APPLICATION_JSON).content(CARD_BODY),
+          /** Проверяет сценарий: put. */
             put(CARD, deck.getId(), card.getId()).contentType(MediaType.APPLICATION_JSON).content(CARD_BODY),
+          /** Проверяет сценарий: удаляет. */
             delete(CARD, deck.getId(), card.getId()));
     }
 
+    /** Проверяет сценарий: другой аккаунт может только чтение карточки в публичный колода. */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void anotherAccountCanOnlyReadCardsInPublicDeck(boolean isPublic) throws Exception {
@@ -196,28 +229,42 @@ class CardHttpTest extends AuthenticatedApiTest {
         Card card = saveCard(deck.getId());
         ResultMatcher readStatus = isPublic ? status().isOk() : status().isForbidden();
 
+      /** Проверяет сценарий: ожидает. */
         expect(readStatus,
+          /** Проверяет сценарий: get. */
             get(CARDS, deck.getId()).header("Authorization", readerToken),
+          /** Проверяет сценарий: get. */
             get(CARD, deck.getId(), card.getId()).header("Authorization", readerToken));
+      /** Проверяет сценарий: ожидает. */
         expect(status().isForbidden(),
+          /** Проверяет сценарий: post. */
             post(CARDS, deck.getId()).header("Authorization", readerToken)
                 .contentType(MediaType.APPLICATION_JSON).content(CARD_BODY),
+          /** Проверяет сценарий: put. */
             put(CARD, deck.getId(), card.getId()).header("Authorization", readerToken)
                 .contentType(MediaType.APPLICATION_JSON).content(CARD_BODY),
+          /** Проверяет сценарий: удаляет. */
             delete(CARD, deck.getId(), card.getId()).header("Authorization", readerToken));
 
+      /** Проверяет сценарий: проверяет только исходный карточка остаётся. */
         assertOnlyOriginalCardRemains(deck, card);
     }
 
+    /** Проверяет сценарий: отсутствующий колода возвращает не найден для список и создаёт. */
     @Test
     void missingDeckReturnsNotFoundForListAndCreate() throws Exception {
+      /** Проверяет сценарий: ожидает. */
         expect(status().isNotFound(),
+          /** Проверяет сценарий: get. */
             get(CARDS, "missing").header("Authorization", ownerToken),
+          /** Проверяет сценарий: post. */
             post(CARDS, "missing").header("Authorization", ownerToken)
                 .contentType(MediaType.APPLICATION_JSON).content(CARD_BODY));
+      /** Проверяет сценарий: проверяет что. */
         assertThat(cards.findByDeckId("missing")).isEmpty();
     }
 
+    /** Проверяет сценарий: элемент маршруты отклоняет отсутствующий карточка или карточка из другой колода. */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void itemRoutesRejectMissingCardOrCardFromAnotherDeck(boolean existingCard) throws Exception {
@@ -226,41 +273,58 @@ class CardHttpTest extends AuthenticatedApiTest {
         Card unrelated = saveCard(anotherDeck.getId());
         String id = existingCard ? unrelated.getId() : "missing";
 
+      /** Проверяет сценарий: ожидает. */
         expect(status().isNotFound(),
+          /** Проверяет сценарий: get. */
             get(CARD, deck.getId(), id).header("Authorization", ownerToken),
+          /** Проверяет сценарий: put. */
             put(CARD, deck.getId(), id).header("Authorization", ownerToken)
                 .contentType(MediaType.APPLICATION_JSON).content(CARD_BODY),
+          /** Проверяет сценарий: удаляет. */
             delete(CARD, deck.getId(), id).header("Authorization", ownerToken));
 
+      /** Проверяет сценарий: проверяет что. */
         assertThat(cards.findByDeckId(deck.getId())).isEmpty();
+      /** Проверяет сценарий: проверяет только исходный карточка остаётся. */
         assertOnlyOriginalCardRemains(anotherDeck, unrelated);
     }
 
+    /** Проверяет сценарий: отклоняет нечитаемый запрос тела без запись. */
     @ParameterizedTest
     @ValueSource(strings = {"", "{", "{\"front\":{\"blocks\":{}}}"})
     void rejectsUnreadableRequestBodiesWithoutWriting(String body) throws Exception {
         Deck deck = saveDeck(ownerId, "География", false);
         Card card = saveCard(deck.getId());
 
+      /** Проверяет сценарий: ожидает. */
         expect(status().isBadRequest(),
+          /** Проверяет сценарий: post. */
             post(CARDS, deck.getId()).header("Authorization", ownerToken)
                 .contentType(MediaType.APPLICATION_JSON).content(body),
+          /** Проверяет сценарий: put. */
             put(CARD, deck.getId(), card.getId()).header("Authorization", ownerToken)
                 .contentType(MediaType.APPLICATION_JSON).content(body));
 
+      /** Проверяет сценарий: проверяет только исходный карточка остаётся. */
         assertOnlyOriginalCardRemains(deck, card);
     }
 
+    /** Проверяет сценарий: ожидает. */
     private void expect(ResultMatcher result, RequestBuilder... requests) throws Exception {
         for (RequestBuilder request : requests) {
             mvc.perform(request).andExpect(result);
         }
     }
 
+    /** Проверяет сценарий: проверяет только исходный карточка остаётся. */
     private void assertOnlyOriginalCardRemains(Deck deck, Card original) {
+      /** Проверяет сценарий: проверяет что. */
         assertThat(cards.findByDeckId(deck.getId())).singleElement().satisfies(saved -> {
+          /** Проверяет сценарий: проверяет что. */
             assertThat(saved.getId()).isEqualTo(original.getId());
+          /** Проверяет сценарий: проверяет что. */
             assertThat(saved.getFront()).isNull();
+          /** Проверяет сценарий: проверяет что. */
             assertThat(saved.getBack()).isNull();
         });
     }

@@ -8,7 +8,7 @@
 
 - **REST API** — OpenAPI-описание всех endpoints, DTO и схем безопасности.
 - **Backend** — Javadoc классов и методов Spring Boot-приложения.
-- **Frontend** — TypeDoc для composables, утилит и типов Nuxt-приложения.
+- **Frontend** — TypeDoc для composables, утилит, типов, плагинов, middleware, layouts и страниц, а также справочник Vue-компонентов из SFC-комментариев.
 - **Руководства** — быстрый старт, архитектура, эксплуатация и тестирование.
 
 ## Версия документации
@@ -24,7 +24,7 @@
 
 1. `docs-portal/snapshots/<версия>/openapi.json` — снимок OpenAPI (обновляется из backend).
 2. `backend/build/docs/javadoc` — вывод `./gradlew javadoc`.
-3. TypeDoc по `frontend/app/composables`, `frontend/app/utils`, `frontend/app/types`.
+3. TypeDoc по TypeScript-частям `frontend/app/**` и Markdown-справочника Vue-компонентов и страниц.
 4. Markdown-руководств из `docs-portal/docs/guide`.
 
 Локальная сборка и запуск:

@@ -99,9 +99,22 @@ class RecentDecksCache {
         }
     }
 
+    /**
+     * Возвращает Redis-бакет снимка недавних колод пользователя.
+     *
+     * @param ownerId идентификатор владельца колод
+     * @return бакет для чтения, записи и инвалидации снимка
+     */
     private RBucket<String> bucket(Long ownerId) {
         return redis.getBucket("cards:recent-decks:v1:" + ownerId, StringCodec.INSTANCE);
     }
 
+    /**
+     * Сериализованный в Redis снимок первой страницы колод и общего числа записей.
+     * Нужен, чтобы восстановить {@link Page} без повторного обращения к MongoDB.
+     *
+     * @param decks колоды первой страницы
+     * @param total общее число колод владельца
+     */
     private record Snapshot(List<Deck> decks, long total) {}
 }

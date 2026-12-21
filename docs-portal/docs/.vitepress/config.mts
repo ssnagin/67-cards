@@ -58,7 +58,10 @@ export default defineConfig({
       },
       {
         text: 'Frontend API',
-        items: [{ text: 'Обзор', link: '/frontend/' }, ...sidebarFrom('frontend', '/frontend')]
+        items: [
+          { text: 'Обзор TypeDoc', link: '/frontend/' },
+          { text: 'Vue-компоненты', link: '/frontend/vue/' }
+        ]
       },
       {
         text: 'Wiki',

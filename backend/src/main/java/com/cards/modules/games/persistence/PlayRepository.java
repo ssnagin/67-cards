@@ -20,6 +20,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * снимков event_version_*; rich-контент вопросов хранится в JSONB и здесь не разбирается.
  */
 public final class PlayRepository {
+    /** Виды пакетно записываемых начислений для общего метода batchScoreInsert. */
     private enum BatchedScoreKind { QUIZ, MARKET, ROULETTE, CASE }
     private final JdbcTemplate db;
     private final EntityManager entityManager;
@@ -31,13 +32,52 @@ public final class PlayRepository {
      */
     public PlayRepository(JdbcTemplate db, EntityManager entityManager) { this.db = db; this.entityManager = entityManager; }
 
-    /** Срез живой сессии: версия игры, статус и момент истечения. */
+    /**
+     * Срез живой сессии: версия игры, статус и момент истечения.
+     *
+     * @param version идентификатор версии
+     * @param status статус сущности
+     * @param expires момент истечения срока
+     */
     public record Session(UUID version, String status, Instant expires) {}
-    /** Срез раунда: этап, вопрос, фаза, дедлайн и результат расчёта. */
+    /**
+     * Срез раунда: этап, вопрос, фаза, дедлайн и результат расчёта.
+     *
+     * @param id идентификатор игровой сессии
+     * @param stageId идентификатор стадии
+     * @param questionId идентификатор вопроса
+     * @param sequence порядковый номер раунда
+     * @param phase фаза раунда
+     * @param opened момент открытия раунда
+     * @param deadline дедлайн раунда
+     * @param result результат раунда
+     */
     public record Round(UUID id, UUID stageId, UUID questionId, int sequence, String phase, Instant opened, Instant deadline, Integer result) {}
-    /** Срез вопроса раунда для отображения. */
+    /**
+     * Срез вопроса раунда для отображения.
+     *
+     * @param stageId идентификатор стадии
+     * @param questionId идентификатор вопроса
+     * @param type тип сущности или раунда
+     * @param seconds время в секундах
+     * @param title заголовок или название
+     */
     public record Item(UUID stageId, UUID questionId, String type, int seconds, String title) {}
-    /** Настройки рынка этапа из снимка event_version_market_settings. */
+    /**
+     * Настройки рынка этапа из снимка event_version_market_settings.
+     *
+     * @param question идентификатор вопроса
+     * @param a подпись исхода A
+     * @param b подпись исхода B
+     * @param min минимальное значение
+     * @param max максимальное значение
+     * @param change разрешено ли изменение ставки
+     * @param showPool показывать ли общий банк
+     * @param noWinners политика при отсутствии победителей
+     * @param noWinnersAmount сумма политики без победителей
+     * @param noBets политика при отсутствии ставок
+     * @param noBetsAmount сумма политики без ставок
+     */
     public record Market(String question, String a, String b, int min, int max, boolean change, boolean showPool,
                           String noWinners, int noWinnersAmount, String noBets, int noBetsAmount) {}
 

@@ -11,7 +11,12 @@ import jakarta.validation.Validation;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
+/**
+ * Тесты UpdateProfileRequest: изменяемые char[] вместо String, отсутствие паролей
+ * в toString() и очистка массивов при ошибках валидации и поиска пользователя.
+ */
 class UpdateProfileRequestTest {
+    /** Проверяет десериализацию паролей в char[] и отсутствие секретов в toString(). */
     @Test
     void jsonUsesMutableArraysAndObjectToStringDoesNotExposePasswords() {
         var request = new JsonMapper().readValue("{\"password\":\"secret123\",\"currentPassword\":\"oldsecret\"}", UpdateProfileRequest.class);
@@ -21,6 +26,7 @@ class UpdateProfileRequestTest {
         request.clearPasswords();
     }
 
+    /** Проверяет очистку обоих паролей при нарушении валидации до вызова сервиса. */
     @Test
     void validationFailureClearsBothArraysBeforeReturning() {
         var service = mock(UserService.class);
@@ -37,6 +43,7 @@ class UpdateProfileRequestTest {
         }
     }
 
+    /** Проверяет очистку паролей при исключении поиска текущего пользователя. */
     @Test
     void userLookupFailureAlsoClearsBothArrays() {
         var service = mock(UserService.class);

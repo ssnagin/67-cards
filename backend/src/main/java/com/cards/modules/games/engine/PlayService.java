@@ -95,6 +95,7 @@ public class PlayService {
      *
      * @param action действие чтения
      * @return результат действия
+     * @param <T> тип результата операции
      */
     public <T> T inRead(Supplier<T> action) {
         return readTx.execute(status -> action.get());
@@ -372,19 +373,56 @@ public class PlayService {
         return viewReader.view(id, null);
     }
 
-    /** Делегирует MarketMode: разрешение исхода рыночного раунда. */
+    /**
+     * Делегирует MarketMode: разрешение исхода рыночного раунда.
+     *
+     * @param id идентификатор игровой сессии
+     * @param owner идентификатор владельца (ведущего)
+     * @param round идентификатор раунда
+     * @param outcome выбранный исход (0 или 1)
+     * @return обновлённое состояние игры
+     */
     @Transactional
     public View resolve(UUID id, long owner, UUID round, int outcome) { return marketMode.resolve(id, owner, round, outcome); }
-    /** Делегирует MarketMode: показ предустановленного рынка. */
+    /**
+     * Делегирует MarketMode: показ предустановленного рынка.
+     *
+     * @param id идентификатор игровой сессии
+     * @param owner идентификатор владельца (ведущего)
+     * @param round идентификатор раунда
+     * @return обновлённое состояние игры
+     */
     @Transactional
     public View revealPresetMarket(UUID id, long owner, UUID round) { return marketMode.revealPresetMarket(id, owner, round); }
-    /** Делегирует MarketMode: запуск видео рынка. */
+    /**
+     * Делегирует MarketMode: запуск видео рынка.
+     *
+     * @param id идентификатор игровой сессии
+     * @param owner идентификатор владельца (ведущего)
+     * @param round идентификатор раунда
+     * @return обновлённое состояние игры
+     */
     @Transactional
     public View startMarketVideo(UUID id, long owner, UUID round) { return marketMode.startMarketVideo(id, owner, round); }
-    /** Делегирует MarketMode: завершение видео рынка (с возможностью пропуска). */
+    /**
+     * Делегирует MarketMode: завершение видео рынка (с возможностью пропуска).
+     *
+     * @param id идентификатор игровой сессии
+     * @param owner идентификатор владельца (ведущего)
+     * @param round идентификатор раунда
+     * @param skip пропустить ли показ видео
+     * @return обновлённое состояние игры
+     */
     @Transactional
     public View finishMarketVideo(UUID id, long owner, UUID round, boolean skip) { return marketMode.finishMarketVideo(id, owner, round, skip); }
-    /** Делегирует MarketMode: состояние видео рынка. */
+    /**
+     * Делегирует MarketMode: состояние видео рынка.
+     *
+     * @param id идентификатор игровой сессии
+     * @param owner идентификатор владельца (ведущего)
+     * @param video идентификатор видео
+     * @return данные видео рынка
+     */
     public MarketVideo marketVideo(UUID id, long owner, UUID video) { return marketMode.marketVideo(id, owner, video); }
 
     /**
@@ -429,22 +467,63 @@ public class PlayService {
         }
     }
 
-    /** Делегирует QuizMode: ответ игрока на один вариант. */
+    /**
+     * Делегирует QuizMode: ответ игрока на один вариант.
+     *
+     * @param id идентификатор игровой сессии
+     * @param token токен игрока или refresh-токен
+     * @param round идентификатор раунда
+     * @param option позиция выбранного варианта
+     * @return обновлённое состояние раунда
+     */
     @Transactional
     public View answer(UUID id, String token, UUID round, int option) { return quizMode.answer(id, token, round, option); }
-    /** Делегирует QuizMode: ответ игрока на несколько вариантов. */
+    /**
+     * Делегирует QuizMode: ответ игрока на несколько вариантов.
+     *
+     * @param id идентификатор игровой сессии
+     * @param token токен игрока или refresh-токен
+     * @param round идентификатор раунда
+     * @param options список вариантов ответа
+     * @return обновлённое состояние раунда
+     */
     @Transactional
     public View answer(UUID id, String token, UUID round, List<Integer> options) { return quizMode.answer(id, token, round, options); }
-    /** Делегирует QuizMode: нормализация выбранных вариантов. */
+    /**
+     * Делегирует QuizMode: нормализация выбранных вариантов.
+     *
+     * @param options список вариантов ответа
+     * @return нормализованный список вариантов
+     */
     public List<Integer> normalizeSelection(List<Integer> options) { return quizMode.normalizeSelection(options); }
-    /** Делегирует QuizMode: проверка выбранных вариантов. */
+    /**
+     * Делегирует QuizMode: проверка выбранных вариантов.
+     *
+     * @param question идентификатор вопроса
+     * @param selected выбранные позиции вариантов
+     * @return правильность выбранных вариантов
+     */
     public boolean checkSelection(UUID question, List<Integer> selected) { return quizMode.checkSelection(question, selected); }
 
-    /** Делегирует MarketMode: ставка игрока с оптимистической ревизией состояния. */
+    /**
+     * Делегирует MarketMode: ставка игрока с оптимистической ревизией состояния.
+     *
+     * @param id идентификатор игровой сессии
+     * @param token токен игрока или refresh-токен
+     * @param round идентификатор раунда
+     * @param outcome выбранный исход (0 или 1)
+     * @param amount сумма в игровых баллах
+     * @param revision ожидаемая ревизия состояния
+     * @return обновлённое состояние рынка
+     */
     @Transactional
     public View bet(UUID id, String token, UUID round, int outcome, long amount, long revision) { return marketMode.bet(id, token, round, outcome, amount, revision); }
 
-    /** Публичная точка входа расчёта наступивших дедлайнов без принудительного режима. */
+    /**
+     * Публичная точка входа расчёта наступивших дедлайнов без принудительного режима.
+     *
+     * @param session идентификатор сессии
+     */
     public void settleDue(UUID session) { settleDue(session, false); }
     /**
      * Обрабатывает дедлайны текущего раунда в зависимости от типа режима: переводит
@@ -541,31 +620,101 @@ public class PlayService {
         rankingSnapshots.snapshot(sessionId, roundId);
     }
 
-    /** Делегирует RouletteMode: состояние рулетки для хоста. */
+    /**
+     * Делегирует RouletteMode: состояние рулетки для хоста.
+     *
+     * @param id идентификатор игровой сессии
+     * @param owner идентификатор владельца (ведущего)
+     * @return снимок состояния для ведущего
+     */
     @Transactional
     public RouletteState rouletteHost(UUID id, long owner) { return rouletteMode.rouletteHost(id, owner); }
-    /** Делегирует RouletteMode: состояние рулетки для игрока. */
+    /**
+     * Делегирует RouletteMode: состояние рулетки для игрока.
+     *
+     * @param id идентификатор игровой сессии
+     * @param token токен игрока или refresh-токен
+     * @return снимок состояния для игрока
+     */
     @Transactional
     public RouletteState rouletteGuest(UUID id, String token) { return rouletteMode.rouletteGuest(id, token); }
-    /** Делегирует RouletteMode: ставка игрока с идемпотентностью по commandId. */
+    /**
+     * Делегирует RouletteMode: ставка игрока с идемпотентностью по commandId.
+     *
+     * @param id идентификатор игровой сессии
+     * @param token токен игрока или refresh-токен
+     * @param round идентификатор раунда
+     * @param command ключ идемпотентности команды
+     * @param kind вид ставки
+     * @param number номер ставки
+     * @param amount сумма в игровых баллах
+     * @return обновлённое состояние рулетки
+     */
     @Transactional
     public RouletteState rouletteBet(UUID id, String token, UUID round, UUID command, String kind, Integer number, long amount) { return rouletteMode.rouletteBet(id, token, round, command, kind, number, amount); }
 
-    /** Делегирует CaseMode: состояние кейса для хоста. */
+    /**
+     * Делегирует CaseMode: состояние кейса для хоста.
+     *
+     * @param id идентификатор игровой сессии
+     * @param owner идентификатор владельца (ведущего)
+     * @return снимок состояния для ведущего
+     */
     public CaseState caseHost(UUID id, long owner) { return caseMode.caseHost(id, owner); }
-    /** Делегирует CaseMode: состояние кейса для игрока. */
+    /**
+     * Делегирует CaseMode: состояние кейса для игрока.
+     *
+     * @param id идентификатор игровой сессии
+     * @param token токен игрока или refresh-токен
+     * @return снимок состояния для игрока
+     */
     public CaseState caseGuest(UUID id, String token) { return caseMode.caseGuest(id, token); }
-    /** Делегирует CaseMode: вращение кейса хостом. */
+    /**
+     * Делегирует CaseMode: вращение кейса хостом.
+     *
+     * @param id идентификатор игровой сессии
+     * @param owner идентификатор владельца (ведущего)
+     * @param round идентификатор раунда
+     * @return обновлённое состояние кейса
+     */
     @Transactional
     public CaseState spinCase(UUID id, long owner, UUID round) { return caseMode.spinCase(id, owner, round); }
-    /** Делегирует AuctionMode: состояние аукциона для хоста. */
+    /**
+     * Делегирует AuctionMode: состояние аукциона для хоста.
+     *
+     * @param id идентификатор игровой сессии
+     * @param owner идентификатор владельца (ведущего)
+     * @return снимок состояния для ведущего
+     */
     public AuctionState auctionHost(UUID id, long owner) { return auctionMode.auctionHost(id, owner); }
-    /** Делегирует AuctionMode: состояние аукциона для игрока. */
+    /**
+     * Делегирует AuctionMode: состояние аукциона для игрока.
+     *
+     * @param id идентификатор игровой сессии
+     * @param token токен игрока или refresh-токен
+     * @return снимок состояния для игрока
+     */
     public AuctionState auctionGuest(UUID id, String token) { return auctionMode.auctionGuest(id, token); }
-    /** Делегирует AuctionMode: ставка игрока с идемпотентностью по commandId. */
+    /**
+     * Делегирует AuctionMode: ставка игрока с идемпотентностью по commandId.
+     *
+     * @param id идентификатор игровой сессии
+     * @param token токен игрока или refresh-токен
+     * @param round идентификатор раунда
+     * @param command ключ идемпотентности команды
+     * @param amount сумма в игровых баллах
+     * @return обновлённое состояние аукциона
+     */
     @Transactional
     public AuctionState auctionBid(UUID id, String token, UUID round, UUID command, long amount) { return auctionMode.auctionBid(id, token, round, command, amount); }
-    /** Делегирует AuctionMode: принудительное закрытие торгов хостом. */
+    /**
+     * Делегирует AuctionMode: принудительное закрытие торгов хостом.
+     *
+     * @param id идентификатор игровой сессии
+     * @param owner идентификатор владельца (ведущего)
+     * @param round идентификатор раунда
+     * @return обновлённое состояние аукциона
+     */
     @Transactional
     public AuctionState auctionClose(UUID id, long owner, UUID round) { return auctionMode.auctionClose(id, owner, round); }
 
@@ -587,35 +736,117 @@ public class PlayService {
         }
         return db.queryForObject("SELECT coalesce(sum(amount),0) FROM game_market_bets WHERE round_id=? AND player_id=?", Long.class, round.id(), player);
     }
-    /** Делегирует JeopardyMode: выбор вопроса хостом. */
+    /**
+     * Делегирует JeopardyMode: выбор вопроса хостом.
+     *
+     * @param id идентификатор игровой сессии
+     * @param owner идентификатор владельца (ведущего)
+     * @param round идентификатор раунда
+     * @param question идентификатор вопроса
+     * @return обновлённое состояние раунда
+     */
     @Transactional
     public View selectJeopardy(UUID id, long owner, UUID round, UUID question) { return jeopardyMode.selectJeopardy(id, owner, round, question); }
-    /** Делегирует JeopardyMode: выбор вопроса игроком. */
+    /**
+     * Делегирует JeopardyMode: выбор вопроса игроком.
+     *
+     * @param id идентификатор игровой сессии
+     * @param token токен игрока или refresh-токен
+     * @param round идентификатор раунда
+     * @param question идентификатор вопроса
+     * @return обновлённое состояние раунда
+     */
     @Transactional
     public View selectJeopardyPlayer(UUID id, String token, UUID round, UUID question) { return jeopardyMode.selectJeopardyPlayer(id, token, round, question); }
-    /** Делегирует JeopardyMode: закрытие голосования хостом. */
+    /**
+     * Делегирует JeopardyMode: закрытие голосования хостом.
+     *
+     * @param id идентификатор игровой сессии
+     * @param owner идентификатор владельца (ведущего)
+     * @param round идентификатор раунда
+     * @return обновлённое состояние раунда
+     */
     @Transactional
     public View closeJeopardyVote(UUID id, long owner, UUID round) { return jeopardyMode.closeJeopardyVote(id, owner, round); }
-    /** Делегирует JeopardyMode: отметка готовности игрока (нажатие buzzer). */
+    /**
+     * Делегирует JeopardyMode: отметка готовности игрока (нажатие buzzer).
+     *
+     * @param id идентификатор игровой сессии
+     * @param token токен игрока или refresh-токен
+     * @param round идентификатор раунда
+     * @return квитанция готовности игрока
+     */
     @Transactional
     public JeopardyBuzzer.Receipt readyJeopardy(UUID id, String token, UUID round) { return jeopardyMode.readyJeopardy(id, token, round); }
-    /** Делегирует JeopardyMode: решение хоста о правильности ответа. */
+    /**
+     * Делегирует JeopardyMode: решение хоста о правильности ответа.
+     *
+     * @param id идентификатор игровой сессии
+     * @param owner идентификатор владельца (ведущего)
+     * @param round идентификатор раунда
+     * @param correct засчитан ли ответ
+     * @return обновлённое состояние раунда
+     */
     @Transactional
     public View judgeJeopardy(UUID id, long owner, UUID round, boolean correct) { return jeopardyMode.judgeJeopardy(id, owner, round, correct); }
-    /** Делегирует JeopardyMode: решение хоста с указанием игрока и проверкой. */
+    /**
+     * Делегирует JeopardyMode: решение хоста с указанием игрока и проверкой.
+     *
+     * @param id идентификатор игровой сессии
+     * @param owner идентификатор владельца (ведущего)
+     * @param round идентификатор раунда
+     * @param correct засчитан ли ответ
+     * @param player идентификатор игрока
+     * @param checkPlayer проверять ли отвечающего игрока
+     * @return обновлённое состояние раунда
+     */
     @Transactional
     public View judgeJeopardy(UUID id, long owner, UUID round, boolean correct, UUID player, boolean checkPlayer) { return jeopardyMode.judgeJeopardy(id, owner, round, correct, player, checkPlayer); }
-    /** Делегирует JeopardyMode: ответ игрока на один вариант. */
+    /**
+     * Делегирует JeopardyMode: ответ игрока на один вариант.
+     *
+     * @param id идентификатор игровой сессии
+     * @param token токен игрока или refresh-токен
+     * @param round идентификатор раунда
+     * @param option позиция выбранного варианта
+     * @return обновлённое состояние раунда
+     */
     @Transactional
     public View answerJeopardy(UUID id, String token, UUID round, int option) { return jeopardyMode.answerJeopardy(id, token, round, option); }
-    /** Делегирует JeopardyMode: ответ игрока на несколько вариантов. */
+    /**
+     * Делегирует JeopardyMode: ответ игрока на несколько вариантов.
+     *
+     * @param id идентификатор игровой сессии
+     * @param token токен игрока или refresh-токен
+     * @param round идентификатор раунда
+     * @param options список вариантов ответа
+     * @return обновлённое состояние раунда
+     */
     @Transactional
     public View answerJeopardy(UUID id, String token, UUID round, List<Integer> options) { return jeopardyMode.answerJeopardy(id, token, round, options); }
-    /** Делегирует JeopardyMode: отображение jeopardy. */
+    /**
+     * Делегирует JeopardyMode: отображение jeopardy.
+     *
+     * @param id идентификатор игровой сессии
+     * @param owner идентификатор владельца (ведущего)
+     * @return снимок состояния для общего экрана
+     */
     public JeopardyState jeopardyDisplay(UUID id, long owner) { return jeopardyMode.jeopardyDisplay(id, owner); }
-    /** Делегирует JeopardyMode: состояние jeopardy для хоста. */
+    /**
+     * Делегирует JeopardyMode: состояние jeopardy для хоста.
+     *
+     * @param id идентификатор игровой сессии
+     * @param owner идентификатор владельца (ведущего)
+     * @return снимок состояния для ведущего
+     */
     public JeopardyState jeopardyHost(UUID id, long owner) { return jeopardyMode.jeopardyHost(id, owner); }
-    /** Делегирует JeopardyMode: состояние jeopardy для игрока. */
+    /**
+     * Делегирует JeopardyMode: состояние jeopardy для игрока.
+     *
+     * @param id идентификатор игровой сессии
+     * @param token токен игрока или refresh-токен
+     * @return снимок состояния для игрока
+     */
     public JeopardyState jeopardyGuest(UUID id, String token) { return jeopardyMode.jeopardyGuest(id, token); }
     /**
      * Создаёт исключение конфликта (HTTP 409) с сообщением для клиента.

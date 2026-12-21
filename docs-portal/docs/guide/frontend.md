@@ -5,8 +5,13 @@ Frontend расположен в `frontend/app`: Nuxt 4, Vue 3, TypeScript и Ta
 
 ## Сгенерированная документация
 
-TypeDoc собирает справочник по `frontend/app/composables`, `frontend/app/utils`
-и `frontend/app/types`. Результат находится в разделе [Frontend API](/frontend/).
+TypeDoc собирает справочник по `frontend/app/composables`, `frontend/app/utils`,
+`frontend/app/types`, `plugins`, `middleware`, `layouts`, `pages` и `app.vue`.
+Справочник Vue-компонентов и страниц генерируется скриптом
+`docs-portal/scripts/gen-vue-docs.mjs` из JSDoc-комментариев SFC (TypeDoc не
+разбирает Single File Components) и доступен в разделе
+[Vue-компоненты](/frontend/vue/). Общий результат находится в разделе
+[Frontend API](/frontend/).
 
 Пересобрать документацию вручную:
 

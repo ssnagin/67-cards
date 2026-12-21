@@ -8,11 +8,27 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import javax.imageio.ImageIO;
 
-/** Generate small original illustrations without fetching remote assets. */
+/**
+ * Генератор небольших оригинальных иллюстраций для демонстрационного контента:
+ * изображения рисуются средствами Java2D прямо в памяти, без загрузки внешних
+ * ассетов, и возвращаются как байты PNG для последующей обработки
+ * {@link com.cards.modules.media.ImageStorage}.
+ *
+ * <p>Generate small original illustrations without fetching remote assets.
+ */
 final class DemoIllustrations {
+    /** Утилитарный класс: создание экземпляров запрещено, все операции статические. */
     private DemoIllustrations() {
     }
 
+    /**
+     * Рисует иллюстрацию 800×450: вариант «океан» (синий фон, светлые эллипсы)
+     * или «планета Сатурн» (фиолетовый фон, наклонённые кольца).
+     *
+     * @param ocean {@code true} — иллюстрация океана, {@code false} — иллюстрация Сатурна
+     * @return байты PNG-изображения
+     * @throws IOException при ошибке сериализации PNG
+     */
     // Generate small original illustrations without fetching remote assets.
     static byte[] illustration(boolean ocean) throws IOException {
         var image = new BufferedImage(800, 450, BufferedImage.TYPE_INT_RGB);

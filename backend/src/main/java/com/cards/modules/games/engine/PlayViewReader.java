@@ -24,7 +24,12 @@ import tools.jackson.databind.ObjectMapper;
  * показа пула; все запросы выполняются в транзакции вызывающего кода.
  */
 public final class PlayViewReader {
-    /** Ответ игрока: legacy-выбор одного варианта и полный список отмеченных вариантов. */
+    /**
+     * Ответ игрока: legacy-выбор одного варианта и полный список отмеченных вариантов.
+     *
+     * @param option позиция выбранного варианта
+     * @param options список вариантов ответа
+     */
     private record SelectedAnswer(int option, List<Integer> options) {}
     private final JdbcTemplate db;
     private final ObjectMapper json;
@@ -32,6 +37,8 @@ public final class PlayViewReader {
     private PublishedQuestionCache questionCache;
 
     /**
+     * Создаёт читатель ролевых снимков игры.
+     *
      * @param db         шаблон JdbcTemplate для выполнения запросов
      * @param json       JSON-маппер для разбора содержимого вопросов
      * @param repository репозиторий сессий, раундов, этапов и рынка

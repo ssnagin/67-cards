@@ -1,5 +1,6 @@
 package com.cards.modules.games.engine.modes;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import com.cards.modules.games.engine.AvatarRegistry;
 
 import com.cards.modules.games.engine.PlayService;
@@ -25,7 +26,20 @@ public final class AuctionMode {
     private final PlayService play;
     private final JdbcTemplate db;
     private final PlayRepository repository;
-    public record AuctionConfig(int minimumStep, int extensionSeconds, String closeMode, String stepType) {}
+    /**
+     * Настройки текущего аукциона: шаг повышения, окно продления, режим закрытия и тип шага.
+     *
+     * @param minimumStep минимальный шаг повышения ставки
+     * @param extensionSeconds окно продления дедлайна в секундах
+     * @param closeMode режим закрытия: TIMED или HOST
+     * @param stepType тип шага: LINEAR или EXPONENTIAL
+     */
+    public record AuctionConfig(
+            @Schema(description = "Минимальный шаг повышения ставки", example = "10") int minimumStep,
+            @Schema(description = "Окно продления дедлайна в секундах", example = "15") int extensionSeconds,
+            @Schema(description = "Режим закрытия: TIMED или HOST", example = "TIMED") String closeMode,
+            @Schema(description = "Тип шага: LINEAR или EXPONENTIAL", example = "LINEAR") String stepType
+    ) {}
     /**
      * Сохраняет зависимости режима: сервис игры (для расчёта баланса и списаний),
      * JDBC-шаблон (для прямых запросов к настройкам и раундам) и репозиторий сессий.

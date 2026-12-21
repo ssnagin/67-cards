@@ -14,16 +14,32 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * REST-контроллер чтения профиля: возвращает данные текущего
+ * аутентифицированного пользователя (GET /api/users/me). Изменение и удаление
+ * профиля вынесены в {@link ProfileController}.
+ */
 @RestController
 @RequestMapping("/api/users")
 @Tag(name = "Профиль", description = "Информация о профиле текущего пользователя")
 public class UserController {
   private final CurrentUserService currentUserService;
 
+  /**
+   * Создаёт контроллер профиля текущего пользователя.
+   *
+   * @param currentUserService сервис определения текущего аутентифицированного пользователя
+   */
   public UserController(CurrentUserService currentUserService) {
     this.currentUserService = currentUserService;
   }
 
+  /**
+   * Возвращает данные текущего пользователя (без пароля); ответ не подлежит
+   * кэшированию (Cache-Control: no-store).
+   *
+   * @return идентификатор, никнейм, email, роль и описание пользователя
+   */
   @GetMapping("/me")
   @Operation(summary = "Получить информацию о текущем пользователе", description = "Эндпоинт возвращает информацию о текущем авторизованном пользователе. Вызывается клиентом для получения данных профиля. Возвращает все данные пользователя, кроме пароля. При успешном получении возвращает статус OK с данными пользователя.")
   @ApiResponses({

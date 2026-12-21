@@ -491,10 +491,25 @@ public class LobbyService {
         return new LobbyException(HttpStatus.UNAUTHORIZED, "Подключитесь к лобби заново");
     }
 
-    /** Снимок ранее обработанного запроса на вход: игрок, имя, хеш токена и признак кика. */
+    /**
+     * Снимок ранее обработанного запроса на вход: игрок, имя, хеш токена и признак кика.
+     *
+     * @param id идентификатор игровой сессии
+     * @param name отображаемое имя
+     * @param tokenHash SHA-256-хеш токена
+     * @param kicked признак исключения игрока
+     */
     private record PreviousJoin(UUID id, String name, byte[] tokenHash, boolean kicked) {}
 
-    /** Базовый снимок сессии лобби: идентификатор, код входа, invite-id и состояние с временем истечения. */
+    /**
+     * Базовый снимок сессии лобби: идентификатор, код входа, invite-id и состояние с временем истечения.
+     *
+     * @param id идентификатор игровой сессии
+     * @param code шестизначный код комнаты
+     * @param inviteId идентификатор приглашения
+     * @param status статус сущности
+     * @param expiresAt момент истечения срока
+     */
     private record Room(UUID id, String code, UUID inviteId, LobbyModels.Status status, Instant expiresAt) {
         /**
          * Возвращает статус комнаты с учётом истечения: LOBBY после expires_at считается EXPIRED.

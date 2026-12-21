@@ -1,5 +1,6 @@
 package com.cards.modules.games.model.play;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.UUID;
 
 /**
@@ -10,4 +11,5 @@ import java.util.UUID;
  * @param scope область хранения в виде {@code events/<UUID>} или {@code decks/<идентификатор>}
  * @param id идентификатор изображения внутри области
  */
-public record ImageRef(String scope, UUID id) {}
+@Schema(description = "Лёгкая ссылка на изображение, показываемое во время раунда (вопрос, лот аукциона, фон). Фронтенд собирает адрес загрузки по области и идентификатору, поэтому само изображение в игровом представлении не передаётся.")
+public record ImageRef(@Schema(description = "область хранения в виде events/<UUID> или decks/<идентификатор>", example = "events/550e8400-e29b-41d4-a716-446655440000") String scope, @Schema(description = "идентификатор изображения внутри области", example = "550e8400-e29b-41d4-a716-446655440000") UUID id) {}

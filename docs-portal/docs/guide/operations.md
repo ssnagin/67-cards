@@ -22,8 +22,9 @@ npm ci
 npm run docs:build
 ```
 
-Готовая статика появится в `docs-portal/docs/.vitepress/dist`. Проверка внутренних
-ссылок:
+Во время синхронизации также генерируется справочник Vue-компонентов
+(`docs-portal/scripts/gen-vue-docs.mjs`) из JSDoc-комментариев SFC. Готовая статика
+появится в `docs-portal/docs/.vitepress/dist`. Проверка внутренних ссылок:
 
 ```bash
 npm run check:links

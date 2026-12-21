@@ -19,6 +19,10 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+/**
+ * Модульные тесты DeckService: выбор типа колоды по умолчанию и порядок
+ * удаления карточек и колод при удалении контента аккаунта.
+ */
 class DeckServiceTest {
     @Mock
     private DeckRepository deckRepository;
@@ -35,6 +39,7 @@ class DeckServiceTest {
     @InjectMocks
     private DeckService deckService;
 
+    /** Проверяет значение NORMAL по умолчанию и сохранение явно переданного QUIZ. */
     @Test
     void createsNormalDeckByDefaultAndKeepsExplicitQuizType() {
         when(deckRepository.save(any(Deck.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -45,6 +50,7 @@ class DeckServiceTest {
             new CreateDeckRequest("Викторина", null, false, DeckType.QUIZ)).getType());
     }
 
+    /** Проверяет, что карточки удаляются до самих колод владельца. */
     @Test
     void deletesCardsBeforeDecksOwnedByTheAccount() {
         var deck = new Deck();
@@ -58,6 +64,7 @@ class DeckServiceTest {
         order.verify(deckRepository).deleteAllById(List.of("owned-deck"));
     }
 
+    /** Проверяет отсутствие обращений к репозиторию карточек у аккаунта без колод. */
     @Test
     void skipsDeletionForAccountWithoutDecks() {
         when(deckRepository.findByOwnerId(42L)).thenReturn(List.of());

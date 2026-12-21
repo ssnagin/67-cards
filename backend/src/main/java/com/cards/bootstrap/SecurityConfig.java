@@ -18,9 +18,23 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+/**
+ * Конфигурация Spring Security: stateless-аутентификация по JWT, публичные маршруты
+ * аутентификации, Swagger и гостевого лобби, а также CORS для опубликованного фронтенда.
+ */
 @Configuration
 public class SecurityConfig {
 
+  /**
+   * Настраивает цепочку фильтров безопасности: отключает CSRF и сессии, разрешает
+   * Swagger и публичные маршруты лобби/аутентификации, требует JWT для остальных запросов.
+   *
+   * @param http билдер конфигурации HTTP-безопасности
+   * @param jwtAuthenticationConverter конвертер JWT-claims в authorities
+   * @param corsConfigurationSource источник CORS-конфигурации
+   * @return настроенная цепочка фильтров
+   * @throws Exception если не удалось построить цепочку фильтров
+   */
   @Bean public SecurityFilterChain securityFilterChain(HttpSecurity http,JwtAuthenticationConverter jwtAuthenticationConverter, CorsConfigurationSource corsConfigurationSource) throws Exception{
     return http
     .cors(cors -> cors.configurationSource(corsConfigurationSource))
@@ -52,6 +66,9 @@ public class SecurityConfig {
 
   /**
    * Адреса опубликованного фронтенда разрешены всегда. Свойство app.cors.allowed-origins добавляет другие источники.
+   *
+   * @param additionalOrigins дополнительные разрешённые CORS-origin
+   * @return результат выполнения операции
    */
   @Bean
   public CorsConfigurationSource corsConfigurationSource(
@@ -77,6 +94,12 @@ public class SecurityConfig {
     return source;
   }
 
+  /**
+   * Создаёт конвертер, который переносит claim {@code role} из JWT в authorities
+   * без добавления префикса {@code ROLE_}.
+   *
+   * @return конвертер JWT-аутентификации
+   */
   @Bean
   public JwtAuthenticationConverter jwtAuthenticationConverter(){
     JwtGrantedAuthoritiesConverter authoritiesConverter = new JwtGrantedAuthoritiesConverter();

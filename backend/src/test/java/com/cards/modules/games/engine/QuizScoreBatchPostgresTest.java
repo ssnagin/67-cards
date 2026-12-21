@@ -13,7 +13,12 @@ import tools.jackson.databind.json.JsonMapper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
+/**
+ * Тест пакетного начисления за викторину на PostgreSQL: десять ответов
+ * фиксируются одним INSERT ... ON CONFLICT DO NOTHING и повтор команды идемпотентен.
+ */
 class QuizScoreBatchPostgresTest extends LobbyPostgresFixture {
+    /** Проверяет один batch-INSERT на 10 игроков, одинаковое начисление и отсутствие дублей при повторе ответа. */
     @Test
     void awardsTenAnswersOnce() {
         var lobby = openPublishedRoom();

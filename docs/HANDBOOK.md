@@ -59,6 +59,28 @@ access JWT не отзываются криптографически, хотя 
 Если этот разбор расходится с кодом — прав код; если расходится с требованиями — это расхождение,
 и оно перечислено в §19.
 
+## Swagger и Javadoc: где смотреть и как обновить
+
+- **Swagger UI** локального backend: `http://127.0.0.1:16768/swagger-ui/index.html`;
+  спецификация OpenAPI JSON — `http://127.0.0.1:16768/v3/api-docs`.
+- **Портал документации** (VitePress) объединяет REST API, Javadoc backend, TypeDoc
+  frontend и wiki-разделы из `docs/`:
+  ```bash
+  make docs          # Javadoc + OpenAPI-страницы + TypeDoc + VitePress + проверки
+  make docs-serve    # Docker-образ портала на http://127.0.0.1:4173
+  ```
+- **Javadoc** генерируется командой `cd backend && ./gradlew javadoc` и копируется
+  в портал скриптом `docs-portal/scripts/sync-docs.mjs`.
+- **OpenAPI-снимок** лежит в `docs-portal/snapshots/0.0.1/openapi.json`. После правок
+  контроллеров или DTO его получают из запущенного backend:
+  ```bash
+  curl -fsS http://127.0.0.1:16768/v3/api-docs \
+    -o docs-portal/snapshots/0.0.1/openapi.json
+  ```
+- Обзор API, аутентификация, формат ошибок и правила идемпотентности описаны в
+  [docs/api/README.md](api/README.md). Перед коммитом проверяйте
+  `cd docs-portal && npm run docs:build && npm run check`.
+
 ---
 
 ## 0. Как читать этот документ

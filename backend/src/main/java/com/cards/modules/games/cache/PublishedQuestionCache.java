@@ -22,6 +22,13 @@ import tools.jackson.databind.ObjectMapper;
  */
 @Component
 public class PublishedQuestionCache {
+    /**
+     * Кэшируемое содержимое опубликованного вопроса без ответов и состояния игроков.
+     *
+     * @param blocks JSON-представление блоков вопроса
+     * @param options варианты ответа в порядке отображения
+     * @param answerRule правило проверки ответа (ANY/ALL)
+     */
     public record Question(String blocks, List<Option> options, String answerRule) {}
     private final RedissonClient redis;
     private final ObjectMapper json;
