@@ -16,7 +16,7 @@ Before working with the any part of the project, etirely read the docs/ folder. 
 
 ### General information
 
-AI Bot should not start, restart, or stop the dev server without a direct user request. For frontend testing, use an existing server on 8080. If it doesn't respond within 5 seconds, report it and continue without attempting to start. Avoid running long-running commands like manage.py runserver in the foreground.
+AI Bot should not start, restart, or stop the dev server without a direct user request. For frontend testing, use the existing frontend server on port 3000 and backend on port 16768. If a required server does not respond within 5 seconds, report it and continue without attempting to start it. Avoid running long-running commands like manage.py runserver in the foreground.
 
 Use browser-use / Playwright / in-app browser only upon explicit user request: "open in browser," "check visually," "take a screenshot," "test frontend." For common, minor HTML/CSS/JS edits, do not automatically launch browser-use/Playwright; limit yourself to code checking and report that visual checking was not performed.
 
