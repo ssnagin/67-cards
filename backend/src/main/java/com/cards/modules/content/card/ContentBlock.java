@@ -6,6 +6,10 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+/**
+ * Блок контента — элементарная единица содержимого стороны карточки (текст, изображение, таблица и т.п.).
+ * Встраивается в {@link CardSide} и хранится внутри документа карточки.
+ */
 @Getter
 @Setter
 @NoArgsConstructor
