@@ -2,12 +2,19 @@ import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints } from '~/utils/apiEndpoints'
 import type { Card } from '~/types/content/card'
 
+/**
+ * CRUD-состояние карточек одной колоды: список, загрузка и операции изменения.
+ * Возвращает реактивные `cards`, `pending`, `error` и методы API.
+ *
+ * @param deckId идентификатор колоды, с которой работает composable
+ */
 export function useCards(deckId: string) {
   const api = useApi()
   const cards = ref<Card[]>([])
   const pending = ref(false)
   const error = ref('')
 
+  /** Загружает список карточек колоды и обновляет реактивное состояние. */
   async function list() {
     error.value = ''
     pending.value = true
@@ -21,6 +28,7 @@ export function useCards(deckId: string) {
     }
   }
 
+  /** Создаёт карточку через API и возвращает сохранённую версию. */
   async function create(card: Card) {
     error.value = ''
     try {
@@ -31,6 +39,7 @@ export function useCards(deckId: string) {
     }
   }
 
+  /** Обновляет существующую карточку целиком. */
   async function update(cardId: string, card: Card) {
     error.value = ''
     try {
@@ -41,6 +50,7 @@ export function useCards(deckId: string) {
     }
   }
 
+  /** Удаляет карточку по её идентификатору. */
   async function remove(cardId: string) {
     error.value = ''
     try {
