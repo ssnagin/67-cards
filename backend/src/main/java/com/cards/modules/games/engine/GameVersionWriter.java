@@ -18,6 +18,23 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * Пишет опубликованные неизменяемые версии сценария мероприятия. По «черновику»
+ * {@link Draft} создаёт запись {@code event_versions} с номером ревизии и переносит
+ * все этапы, настройки и вопросы в таблицы {@code event_version_*} через
+ * {@link JdbcTemplate}, сериализуя rich-контент вопросов и ответов в JSONB.
+ * <p>
+ * Инварианты публикации: идентификаторы версии, этапов и вопросов генерируются заново
+ * и не совпадают с идентификаторами черновика; вопросы фиксируются как снимки карточек
+ * ({@link QuizQuestion}), поэтому дальнейшее редактирование источника не меняет уже
+ * опубликованную версию; доступ к коллекциям проверяется через {@link AccessService}
+ * на момент публикации, а видность ответа обеспечивает сам снимок (ответ хранится,
+ * но не раскрывается до показа).
+ * <p>
+ * Конструктор генерируется Lombok'ом {@code @RequiredArgsConstructor} (package-private)
+ * и внедряет {@link JdbcTemplate}, {@link CardService}, {@link AccessService} и
+ * {@link ObjectMapper}.
+ */
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 final class GameVersionWriter {
     private static final int OPTIONS_PER_INSERT = 500;
@@ -26,6 +43,19 @@ final class GameVersionWriter {
     private final AccessService access;
     private final ObjectMapper json;
 
+    /**
+     * Создаёт новую опубликованную версию события по черновику: пишет заголовок и
+     * ревизию, настройки игры, динамический баланс, модификаторы рангов и все этапы.
+     * Все идентификаторы внутри версии генерируются заново и не совпадают с
+     * идентификаторами черновика; метод вызывается в транзакции публикации.
+     *
+     * @param id       идентификатор мероприятия, к которому привязывается версия
+     * @param revision публикуемая ревизия черновика
+     * @param draft    черновик события с заголовком, настройками и этапами
+     * @param owner    владелец, от имени которого проверяется доступ к коллекциям
+     * @return идентификатор созданной опубликованной версии
+     * @throws IllegalArgumentException если этап невалиден или коллекция недоступна/пуста
+     */
     UUID write(UUID id, long revision, Draft draft, Long owner) {
         UUID version = UUID.randomUUID();
         db.update("INSERT INTO event_versions (id, event_id, revision, title, created_at) VALUES (?, ?, ?, ?, now())",
@@ -45,6 +75,17 @@ final class GameVersionWriter {
         return version;
     }
 
+    /**
+     * Публикует один этап и направляет его в специализированный writer по типу:
+     * CASE, ROULETTE, AUCTION, JEOPARDY, MARKET или викторина (QUIZ) с карточками
+     * коллекции. Для викторины дополнительно проверяются права на чтение коллекции.
+     *
+     * @param version  идентификатор опубликованной версии
+     * @param position порядковый номер этапа внутри версии (от 0)
+     * @param stage    черновик этапа из определения события
+     * @param owner    владелец для проверки доступа к коллекциям
+     * @throws IllegalArgumentException если этап невалиден или коллекция недоступна/пуста
+     */
     private void publishStage(UUID version, int position, Stage stage, Long owner) {
         if (stage.type().equals("CASE")) {
             publishCase(version, position, stage);
@@ -92,6 +133,18 @@ final class GameVersionWriter {
         }
     }
 
+    /**
+     * Публикует этап «Кейс»: валидирует настройки и пишет этап вместе с секторами.
+     * В колонку {@code seconds} записывается допустимое положительное значение
+     * (таблица этапов требует его), хотя фактически CASE использует общий
+     * шестисекундный отсчёт.
+     *
+     * @param version  идентификатор опубликованной версии
+     * @param position порядковый номер этапа
+     * @param stage    черновик этапа с настройками кейса
+     * @throws IllegalArgumentException если настройки кейса невалидны
+     *         (см. {@link GameService#checkCase})
+     */
     private void publishCase(UUID version, int position, Stage stage) {
         var c = stage.caseSettings();
         GameService.checkCase(c);
@@ -102,6 +155,14 @@ final class GameVersionWriter {
         CaseSectorWriter.published(db, stageId, c.sectors());
     }
 
+    /**
+     * Публикует этап «Рулетка»: пишет этап, настройки (диапазон ставок), секторы
+     * и фиксированные множители NUMBER/RED/BLACK/EVEN/ODD.
+     *
+     * @param version  идентификатор опубликованной версии
+     * @param position порядковый номер этапа
+     * @param stage    черновик этапа с настройками рулетки
+     */
     private void publishRoulette(UUID version, int position, Stage stage) {
         var r = stage.roulette();
         UUID stageId = UUID.randomUUID();
@@ -116,10 +177,37 @@ final class GameVersionWriter {
             stageId, r.multipliers().get(4));
     }
 
+    /**
+     * Публикует вопрос викторины без режима джердепди; делегирует
+     * {@link #publishQuestion(UUID, int, Card, String, boolean)} с {@code jeopardy = false}.
+     *
+     * @param stage    идентификатор опубликованного этапа
+     * @param position порядковый номер вопроса внутри этапа
+     * @param card     карточка-источник вопроса
+     * @param deck     название коллекции для сообщений об ошибках
+     * @return идентификатор созданного вопроса
+     * @throws IllegalArgumentException если карточка пуста, содержит вложения
+     *         или варианты ответа невалидны
+     */
     private UUID publishQuestion(UUID stage, int position, Card card, String deck) {
         return publishQuestion(stage, position, card, deck, false);
     }
 
+    /**
+     * Фиксирует карточку как снимок вопроса и записывает его в таблицу вопросов:
+     * вопрос и ответ сериализуются в JSONB, варианты ответа пишутся пачками
+     * (не более {@link #OPTIONS_PER_INSERT} на INSERT, чтобы ограничить число
+     * параметров SQL). В режиме джердепди ответ обязателен, варианты не записываются.
+     *
+     * @param stage    идентификатор опубликованного этапа
+     * @param position порядковый номер вопроса внутри этапа
+     * @param card     карточка-источник вопроса
+     * @param deck     название коллекции для сообщений об ошибках
+     * @param jeopardy {@code true} для режима «Своя игра» (ответ обязателен, без вариантов)
+     * @return идентификатор созданного вопроса
+     * @throws IllegalArgumentException если карточка пуста, содержит вложения
+     *         или ответ невалиден для режима
+     */
     private UUID publishQuestion(UUID stage, int position, Card card, String deck, boolean jeopardy) {
         String context = "Коллекция «" + deck + "», карточка " + (position + 1) + ". ";
         QuizQuestion snapshot = jeopardy ? QuizQuestion.fromJeopardy(card, json, context) : QuizQuestion.from(card, json, context);
@@ -147,6 +235,15 @@ final class GameVersionWriter {
         return questionId;
     }
 
+    /**
+     * Публикует этап «Аукцион»: проверяет наличие хотя бы одного лота с заполненными
+     * названием и наградой, пишет этап, настройки аукциона и лоты.
+     *
+     * @param version  идентификатор опубликованной версии
+     * @param position порядковый номер этапа
+     * @param stage    черновик этапа с настройками аукциона
+     * @throws IllegalArgumentException если нет лотов или у лота пустые название/награда
+     */
     private void publishAuction(UUID version, int position, Stage stage) {
         var a = stage.auction();
         if (a.lots().isEmpty()) throw new IllegalArgumentException("Добавьте хотя бы один лот");
@@ -162,6 +259,16 @@ final class GameVersionWriter {
         AuctionLotWriter.published(db, stageId, a.lots());
     }
 
+    /**
+     * Публикует этап «Рынок прогнозов»: проверяет событие и два различающихся исхода,
+     * пишет этап и настройки рынка.
+     *
+     * @param version  идентификатор опубликованной версии
+     * @param position порядковый номер этапа
+     * @param stage    черновик этапа с настройками рынка
+     * @param context  префикс для сообщений об ошибках (название этапа)
+     * @throws IllegalArgumentException если событие или исхода не заполнены либо исходы совпадают
+     */
     private void publishMarket(UUID version, int position, Stage stage, String context) {
         var m = stage.market();
         if (m.question().isBlank() || m.outcomeA().isBlank() || m.outcomeB().isBlank() || m.outcomeA().strip().equalsIgnoreCase(m.outcomeB().strip())) throw new IllegalArgumentException(context + ". Заполните событие и два разных исхода");
@@ -170,6 +277,19 @@ final class GameVersionWriter {
         db.update("INSERT INTO event_version_market_settings (stage_id,question,outcome_a,outcome_b,min_bet,max_bet,allow_change,show_pool,no_winners,no_winners_amount,no_bets,no_bets_amount,image_id,preset_outcome,video_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", stageId, m.question(), m.outcomeA(), m.outcomeB(), m.minBet(), m.maxBet(), m.allowChange(), m.showPool(), m.noWinners(), m.noWinnersAmount(), m.noBets(), m.noBetsAmount(), m.imageId(), m.presetOutcome(), m.videoId());
     }
 
+    /**
+     * Публикует этап «Своя игра»: при указанной коллекции этапа разрешает текущие
+     * категории и карточки на момент публикации, затем валидирует категории,
+     * распределение карточек и стоимости, пишет этап, настройки, категории,
+     * вопросы-снимки и связи «вопрос—стоимость».
+     *
+     * @param version  идентификатор опубликованной версии
+     * @param position порядковый номер этапа
+     * @param stage    черновик этапа с настройками «Своей игры»
+     * @param owner    владелец для проверки доступа к коллекциям
+     * @throws IllegalArgumentException если коллекция не того типа, категории пусты,
+     *         карточки не распределены или не указана стоимость каждой карточки
+     */
     private void publishJeopardy(UUID version, int position, Stage stage, Long owner) {
         // New stages reference one collection; resolve its current categories at publication.
         java.util.Map<String, List<Card>> sourceByDeck = new java.util.HashMap<>();
