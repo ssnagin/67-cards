@@ -1,0 +1,22 @@
+{
+  "name": "67-cards-docs-portal",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "scripts": {
+    "docs:sync": "node scripts/sync-docs.mjs",
+    "docs:dev": "npm run docs:sync && vitepress dev docs",
+    "docs:build": "npm run docs:sync && vitepress build docs",
+    "docs:preview": "vitepress preview docs --host 127.0.0.1 --port 4173",
+    "gen:frontend": "typedoc",
+    "check:links": "node scripts/check-links.mjs",
+    "check:openapi": "node scripts/check-openapi.mjs snapshots/0.0.1/openapi.json",
+    "check": "npm run check:openapi && npm run check:links"
+  },
+  "devDependencies": {
+    "typedoc": "^0.28.20",
+    "typedoc-plugin-markdown": "^4.14.1",
+    "typedoc-plugin-vue": "^1.5.1",
+    "vitepress": "^1.6.4"
+  }
+}

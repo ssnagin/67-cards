@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": false,
+    "skipLibCheck": true,
+    "allowJs": true,
+    "noEmit": true,
+    "types": []
+  },
+  "include": [
+    "../frontend/app/composables/**/*.ts",
+    "../frontend/app/utils/**/*.ts",
+    "../frontend/app/types/**/*.ts"
+  ]
+}
