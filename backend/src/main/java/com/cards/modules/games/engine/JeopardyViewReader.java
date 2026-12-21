@@ -10,16 +10,51 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.ObjectMapper;
 
-/** Builds the Jeopardy board with answer visibility determined by the viewer's role. */
+/**
+ * Строит состояние доски «Своей игры» для текущего раунда: категории, вопросы,
+ * отвечающего и голосование. Видимость ответов зависит от роли зрителя: игроки
+ * видят правильный ответ только в фазе RESULT, ведущий — также в фазах OPEN и
+ * AWAIT_RESULT.
+ *
+ * <p>Инварианты: все данные читаются из одного снимка БД в транзакции вызывающего
+ * кода; отвечающий определяется по порядку нажатий готовности — в RESULT это
+ * игрок, уже ответивший, иначе первый нажавший из оставшихся в игре; ушедшие
+ * и исключённые игроки в выборке не участвуют.
+ */
 public final class JeopardyViewReader {
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private final PlayRepository repository;
+
+    /**
+     * @param db         шаблон JdbcTemplate для выполнения запросов
+     * @param json       JSON-маппер для разбора содержимого вопросов и ответов
+     * @param repository репозиторий раундов, этапов и режимов ответов/выбора
+     */
     JeopardyViewReader(JdbcTemplate db, ObjectMapper json, PlayRepository repository) {
         this.db = db; this.json = json; this.repository = repository;
     }
+
+    /**
+     * Готовит исключение с HTTP-статусом 409 (конфликт состояния).
+     *
+     * @param  message описание конфликта для игрока
+     * @return         подготовленное исключение
+     */
     private static LobbyException conflict(String message) { return new LobbyException(HttpStatus.CONFLICT, message); }
 
+    /**
+     * Читает состояние «Своей игры» для конкретного зрителя: категории с вопросами
+     * и флагами сыгранности, отвечающего, доступные ему ответ и варианты, моё
+     * голосование и счётчик голосов.
+     *
+     * @param id     идентификатор игровой сессии
+     * @param host   признак ведущего: открывает ответы раньше игроков (OPEN, AWAIT_RESULT)
+     * @param player идентификатор игрока-зрителя или null для наблюдателя
+     * @return состояние доски «Своей игры»
+     * @throws LobbyException            если текущий раунд не является этапом JEOPARDY
+     * @throws org.springframework.dao.DataAccessException при ошибке доступа к БД
+     */
     public JeopardyState read(UUID id, boolean host, UUID player) {
         Round round = repository.current(id);
         if (round == null || !repository.stageType(round).equals("JEOPARDY")) throw conflict("Сейчас не «Своя игра»");

@@ -12,22 +12,54 @@ import java.util.function.Supplier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.ObjectMapper;
 
-/** Builds role-aware game views from the current transaction's database snapshot. */
+/**
+ * Строит ролевой снимок текущего игрового состояния из снимка БД текущей
+ * транзакции: выбирает форму представления по типу этапа (JEOPARDY, AUCTION,
+ * CASE, ROULETTE, MARKET) и фазе раунда, скрывая зрителю данные, которые ему
+ * ещё не показаны.
+ *
+ * <p>Инварианты: правильные ответы, изображение-ответ и варианты викторины
+ * раскрываются только в фазе RESULT (для «Своей игры» варианты не раскрываются
+ * вообще); статистика рынка видна наблюдателю или при открытой конфигурации
+ * показа пула; все запросы выполняются в транзакции вызывающего кода.
+ */
 public final class PlayViewReader {
+    /** Ответ игрока: legacy-выбор одного варианта и полный список отмеченных вариантов. */
     private record SelectedAnswer(int option, List<Integer> options) {}
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private final PlayRepository repository;
     private PublishedQuestionCache questionCache;
 
+    /**
+     * @param db         шаблон JdbcTemplate для выполнения запросов
+     * @param json       JSON-маппер для разбора содержимого вопросов
+     * @param repository репозиторий сессий, раундов, этапов и рынка
+     */
     PlayViewReader(JdbcTemplate db, ObjectMapper json, PlayRepository repository) {
         this.db = db;
         this.json = json;
         this.repository = repository;
     }
 
+    /**
+     * Устанавливает кэш опубликованных вопросов, чтобы не перечитывать
+     * неизменяемые поля вопроса при каждом показе.
+     *
+     * @param cache кэш вопросов или null для отключения кэширования
+     */
     void setQuestionCache(PublishedQuestionCache cache) { this.questionCache = cache; }
 
+    /**
+     * Собирает представление текущего состояния игры для конкретного зрителя:
+     * фаза и тип этапа, блоки вопроса, дедлайны, счёт игроков, ставки рынка
+     * и итоги раунда — состав полей зависит от типа этапа, фазы и роли зрителя.
+     *
+     * @param sessionId идентификатор игровой сессии
+     * @param player    идентификатор игрока-зрителя или null для наблюдателя
+     * @return представление состояния игры
+     * @throws org.springframework.dao.DataAccessException при ошибке доступа к БД
+     */
     public View view(UUID sessionId, UUID player) {
         Session session = repository.session(sessionId, false);
         Round round = repository.current(sessionId);

@@ -6,7 +6,17 @@ import java.util.UUID;
 import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Called with the session lock held, inside the transaction settling the round. */
+/**
+ * Динамический баланс игры: ранговые модификаторы наград и случайный «розыгрыш»
+ * штрафных граней для лидера. Вызывается внутри транзакции подведения итогов
+ * раунда при удержании замка сессии.
+ *
+ * <p>Инварианты: модификаторы берутся из опубликованной настройки версии
+ * мероприятия ({@code event_version_dynamic_balance}); вся арифметика выполняется
+ * в {@link BigInteger} с усечением до целого; розыгрыш для лидера выполняется
+ * не чаще одного раза на раунд и только при превышении порога отрыва
+ * от второго места.
+ */
 public final class DynamicBalance {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String MODIFIERS_SQL = """
@@ -19,9 +29,37 @@ public final class DynamicBalance {
         WHERE r.round_id=? AND gr.session_id=?
         """;
     private final JdbcTemplate db;
+
+    /**
+     * @param db шаблон JdbcTemplate для выполнения запросов
+     */
     public DynamicBalance(JdbcTemplate db) { this.db = db; }
+
+    /**
+     * Итог розыгрыша для лидера раунда.
+     *
+     * @param playerId      идентификатор игрока-лидера
+     * @param playerName    имя игрока
+     * @param playerAvatar  аватар игрока
+     * @param face          выпавшая грань кубика (1–6)
+     * @param sides         число граней кубика (всегда 6)
+     * @param applied       применён ли штраф к балансу (баланс уменьшен вдвое)
+     * @param balanceBefore баланс игрока до розыгрыша
+     * @param balanceAfter  баланс игрока после розыгрыша
+     */
     public record Draw(UUID playerId, String playerName, String playerAvatar, int face, int sides, boolean applied, long balanceBefore, long balanceAfter) {}
 
+    /**
+     * Применяет ранговые модификаторы к награде одного игрока: штраф лидерам и
+     * бонус отстающим по формуле {@code amount * (100 - penalty) * (100 + bonus) / 10000}.
+     *
+     * @param session идентификатор сессии
+     * @param round   идентификатор раунда, снимок рангов которого используется
+     * @param player  идентификатор игрока, получающего награду
+     * @param amount  базовая сумма награды; неположительная возвращается без изменений
+     * @return сумма награды с учётом модификаторов; без снимка рангов — исходная сумма
+     * @throws org.springframework.dao.DataAccessException при ошибке доступа к БД
+     */
     public long reward(UUID session, UUID round, UUID player, long amount) {
         if (amount <= 0) return amount;
         int[] percentages = db.query(MODIFIERS_SQL + " AND r.player_id=?",
@@ -30,7 +68,16 @@ public final class DynamicBalance {
         return apply(amount, percentages[0], percentages[1]);
     }
 
-    /** Load the immutable rank modifiers once for all rewards in one locked round. */
+    /**
+     * Применяет ранговые модификаторы ко всем наградам раунда за один проход:
+     * модификаторы из снимка рангов загружаются единым запросом на всех игроков.
+     *
+     * @param session идентификатор сессии
+     * @param round   идентификатор раунда, снимок рангов которого используется
+     * @param amounts карта «игрок → базовая награда»; неположительные суммы не изменяются
+     * @return карта «игрок → сумма с учётом модификаторов», порядок ключей сохранён
+     * @throws org.springframework.dao.DataAccessException при ошибке доступа к БД
+     */
     public Map<UUID, Long> rewards(UUID session, UUID round, Map<UUID, Long> amounts) {
         if (amounts.values().stream().noneMatch(amount -> amount > 0)) return new java.util.LinkedHashMap<>(amounts);
         record Modifier(UUID player, int penalty, int bonus) {}
@@ -46,10 +93,34 @@ public final class DynamicBalance {
         return result;
     }
 
+    /**
+     * Применяет модификаторы к сумме по формуле
+     * {@code amount * (100 - penalty) * (100 + bonus) / 10000} с усечением до целого.
+     *
+     * @param amount  базовая сумма (положительная)
+     * @param penalty штраф лидера в процентах (вычитается из 100)
+     * @param bonus   бонус отстающего в процентах (прибавляется к 100)
+     * @return сумма с учётом модификаторов
+     */
     private static long apply(long amount, int penalty, int bonus) {
         return BigInteger.valueOf(amount).multiply(BigInteger.valueOf(100L-penalty)).multiply(BigInteger.valueOf(100L+bonus)).divide(BigInteger.valueOf(10000)).longValueExact();
     }
 
+    /**
+     * Случайный розыгрыш для лидера раунда: бросается кубик 1–6, и если грань
+     * попадает в настроенное число штрафных граней, баланс лидера уменьшается
+     * вдвое. Результат фиксируется в {@code game_leader_draws}, при применении
+     * добавляется компенсирующая запись в {@code game_score_entries}.
+     *
+     * <p>Условия выполнения: включён режим снижения ({@code reduction_enabled}),
+     * в игре хотя бы два игрока без исключения, баланс второго положителен, а отрыв
+     * лидера превышает настроенный процент от баланса второго. Если розыгрыш для
+     * раунда уже проведён, метод — no-op.
+     *
+     * @param session идентификатор сессии
+     * @param round   идентификатор раунда, для которого проводится розыгрыш
+     * @throws org.springframework.dao.DataAccessException при ошибке доступа к БД
+     */
     public void draw(UUID session, UUID round) {
         var config = db.query("SELECT d.lead_threshold_percent, d.reduction_faces FROM game_sessions s JOIN event_version_dynamic_balance d ON d.version_id=s.event_version_id WHERE s.id=? AND d.reduction_enabled", (rs, row) -> new long[]{rs.getLong(1),rs.getLong(2)}, session).stream().findFirst().orElse(null);
         if (config == null) return;
@@ -70,6 +141,13 @@ public final class DynamicBalance {
         db.update("INSERT INTO game_leader_draws(round_id,player_id,face,applied,balance_before,balance_after) VALUES (?, ?, ?, ?, ?, ?)", round, first.id(), face, applied, first.balance(), after);
         if (applied) db.update("INSERT INTO game_score_entries(session_id,player_id,round_id,kind,amount) VALUES (?, ?, ?, 'LEADER_DRAW', ?)", session, first.id(), round, after-first.balance());
     }
+    /**
+     * Читает итог розыгрыша раунда для показа игрокам.
+     *
+     * @param  round идентификатор раунда
+     * @return       итог розыгрыша или null, если розыгрыш в этом раунде не проводился
+     * @throws org.springframework.dao.DataAccessException при ошибке доступа к БД
+     */
     Draw get(UUID round) {
         return db.query("SELECT d.player_id,p.name,d.face,d.applied,d.balance_before,d.balance_after FROM game_leader_draws d JOIN session_players p ON p.id=d.player_id WHERE d.round_id=?", (rs,row) -> { UUID id = rs.getObject(1,UUID.class); return new Draw(id,rs.getString(2),AvatarRegistry.get(id),rs.getInt(3),6,rs.getBoolean(4),rs.getLong(5),rs.getLong(6)); }, round).stream().findFirst().orElse(null);
     }
