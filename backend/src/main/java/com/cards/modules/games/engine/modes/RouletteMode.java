@@ -13,19 +13,59 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import static com.cards.modules.games.engine.PlayService.conflict;
 
-/** RouletteMode operations run inside the session transaction managed by PlayService. */
+/**
+ * Операции режима «Рулетка»: приём ставок игроков, взвешенное выпадение номера
+ * и расчёт раунда в транзакции сессии, которой управляет PlayService.
+ * Жизненный цикл раунда: OPEN (приём ставок до дедлайна) → RESULT.
+ * Ставки идемпотентны по commandId (PK ставки = commandId, ON CONFLICT DO NOTHING);
+ * все команды проверяют ожидаемый roundId.
+ */
 public final class RouletteMode {
     private final PlayService play;
     private final JdbcTemplate db;
     private final PlayRepository repository;
     private static final java.security.SecureRandom ROULETTE_RANDOM = new java.security.SecureRandom();
     private static final java.util.Set<Integer> RED_NUMBERS = java.util.Set.of(1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36);
+    /**
+     * Сохраняет зависимости режима: сервис игры (транзакции и баллы), JDBC-шаблон
+     * и репозиторий сессий.
+     *
+     * @param play сервис игры, предоставляющий транзакции и отложенный расчёт
+     * @param db JDBC-шаблон для прямых запросов к ставкам и настройкам рулетки
+     * @param repository доступ к сессиям, раундам и участникам
+     */
     public RouletteMode(PlayService play, JdbcTemplate db, PlayRepository repository) {
         this.play = play; this.db = db; this.repository = repository;
     }
 
+    /**
+     * Состояние рулетки для ведущего: проверяет владение сессией, доворешивает отложенный
+     * расчёт и возвращает общее состояние без ставок игрока.
+     *
+     * @param id идентификатор сессии
+     * @param owner идентификатор ведущего
+     * @return состояние рулетки для ведущего
+     */
     public RouletteState rouletteHost(UUID id, long owner) { repository.hostLock(id, owner); play.settleDue(id); return rouletteState(id, null); }
+    /**
+     * Состояние рулетки для гостя: блокирует запущенную сессию, проверяет токен игрока
+     * и возвращает состояние с его ставками и изменением баланса.
+     *
+     * @param id идентификатор сессии
+     * @param token токен участника
+     * @return состояние рулетки для игрока
+     * @throws IllegalStateException если сессия не запущена или токен не найден
+     */
     public RouletteState rouletteGuest(UUID id, String token) { repository.lockRunning(id); UUID player = repository.player(id, token); play.settleDue(id); return rouletteState(id, player); }
+    /**
+     * Собирает состояние рулетки: лимиты ставок, фазу и результат раунда, а для игрока —
+     * его ставки, доступный баланс (за вычетом зарезервированных) и изменение баланса
+     * в фазе RESULT. Для ведущего (player=null) ставки и баланс не включаются.
+     *
+     * @param id идентификатор сессии
+     * @param player идентификатор игрока или null для вида ведущего
+     * @return состояние рулетки для отображения
+     */
     private RouletteState rouletteState(UUID id, UUID player) {
         Round round = repository.current(id);
         if (round == null || !repository.stageType(round).equals("ROULETTE")) throw conflict("Сейчас не рулетка");
@@ -36,6 +76,23 @@ public final class RouletteMode {
         Long change = player == null || !round.phase().equals("RESULT") ? null : db.query("SELECT amount FROM game_score_entries WHERE round_id=? AND player_id=? AND kind='ROULETTE'", (rs, row) -> rs.getLong(1), round.id(), player).stream().findFirst().orElse(0L);
         return new RouletteState(round.id(),round.phase(),round.result(),limits[0],limits[1],available,change,bets,round.deadline(),repository.dbNow());
     }
+    /**
+     * Ставка игрока на рулетку. Идемпотентна по commandId: повтор с теми же параметрами —
+     * no-op, с другими — ошибка; вставка защищена ON CONFLICT DO NOTHING. Проверяет
+     * ожидаемый roundId, фазу OPEN до дедлайна, допустимость типа ставки, лимиты суммы
+     * (до 100 ставок на раунд) и достаточность свободного баланса с учётом резерва
+     * существующих ставок и ограничения на возможную выплату (переполнение balance).
+     *
+     * @param id идентификатор сессии
+     * @param token токен игрока
+     * @param roundId roundId раунда, который игрок ожидал увидеть
+     * @param commandId идентификатор команды (одновременно PK ставки)
+     * @param kind тип ставки (NUMBER, RED, BLACK, EVEN, ODD)
+     * @param number номер для ставки типа NUMBER (0-36), иначе null
+     * @param amount сумма ставки
+     * @return состояние рулетки игрока после приёма ставки
+     * @throws IllegalStateException если раунд изменился, приём ставок закрыт или ставка некорректна
+     */
     public RouletteState rouletteBet(UUID id, String token, UUID roundId, UUID commandId, String kind, Integer number, long amount) {
         repository.lockRunning(id); UUID player = repository.player(id, token); play.settleDue(id); Round round = repository.current(id);
         if (round == null || !round.id().equals(roundId) || !repository.stageType(round).equals("ROULETTE")) throw conflict("Раунд изменился");
@@ -63,6 +120,14 @@ public final class RouletteMode {
         if (inserted == 0) throw conflict("Идентификатор ставки уже использован");
         return rouletteState(id, player);
     }
+    /**
+     * Выполняет расчёт раунда: взвешенно выбирает номер рулетки (SecureRandom),
+     * определяет выигрышные ставки по типам (NUMBER/RED/BLACK/EVEN/ODD), начисляет
+     * выигрыши или списывает проигранные суммы и переводит раунд в RESULT с фиксацией номера.
+     *
+     * @param session идентификатор сессии
+     * @param round раунд рулетки
+     */
     public void settleRoulette(UUID session, Round round) {
         var weights = db.queryForList("SELECT weight FROM event_version_roulette_sectors WHERE stage_id=? ORDER BY number", Integer.class, round.stageId());
         long total = weights.stream().mapToLong(Integer::longValue).sum();
