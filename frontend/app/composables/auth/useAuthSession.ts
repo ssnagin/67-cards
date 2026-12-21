@@ -5,7 +5,12 @@
 const REFRESH_BEFORE_MS = 2 * 60 * 1000
 let refreshPromise: Promise<boolean> | null = null
 
-/** Возвращает время истечения JWT в миллисекундах или null, если токен не разобрать. */
+/**
+ * Возвращает время истечения JWT в миллисекундах или null, если токен не разобрать.
+ *
+ * @param token access-JWT с возможным префиксом `Bearer `
+ * @returns timestamp истечения в мс или null при невалидном токене
+ */
 export function tokenExpiresAt(token: string | null | undefined): number | null {
   if (!token) return null
   const raw = token.replace(/^Bearer\s+/i, '')
@@ -21,13 +26,22 @@ export function tokenExpiresAt(token: string | null | undefined): number | null 
   }
 }
 
+/**
+ * Управление жизненным циклом клиентской сессии: проверка срока JWT,
+ * single-flight обновление refresh-токена и очистка состояния.
+ */
 export function useAuthSession() {
   const auth = useAuth()
 
+  /** Возвращает timestamp истечения текущего access-токена. */
   function expiresAt() {
     return tokenExpiresAt(auth.token.value)
   }
 
+  /**
+   * Проверяет, пора ли обновить access-токен (по умолчанию за 2 минуты до истечения).
+   * Если access-токена нет, но есть refresh-токен — вернёт true.
+   */
   function shouldRefresh(bufferMs = REFRESH_BEFORE_MS) {
     if (!auth.refreshToken.value) return false
     if (!auth.token.value) return true
@@ -35,6 +49,11 @@ export function useAuthSession() {
     return exp !== null && exp - Date.now() <= bufferMs
   }
 
+  /**
+   * Обновляет сессию через refresh-токен. Параллельные вызовы разделяют один запрос.
+   *
+   * @returns true, если после обновления есть и токен, и профиль пользователя
+   */
   async function refreshSession(): Promise<boolean> {
     if (!auth.refreshToken.value) return false
     if (refreshPromise) return refreshPromise
@@ -51,11 +70,16 @@ export function useAuthSession() {
     return refreshPromise
   }
 
+  /** Безопасно очищает локальную сессию и отзывает refresh-токен, игнорируя сетевые ошибки. */
   async function clearSession() {
     try { await auth.signOut({ redirect: false }) } catch { /* локальное состояние уже очищено */ }
   }
 
-  /** Обновляет почти истёкший access-токен и возвращает актуальный заголовок Authorization. */
+  /**
+   * Обновляет почти истёкший access-токен при необходимости.
+   *
+   * @returns актуальное значение токена (или null/undefined, если сессии нет)
+   */
   async function ensureFreshToken() {
     if (shouldRefresh()) {
       const refreshed = await refreshSession()

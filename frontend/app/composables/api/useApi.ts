@@ -1,10 +1,11 @@
 import type { EndpointConfig } from "~/utils/apiEndpoints"
 import { useAuthSession } from '~/composables/auth/useAuthSession'
 
-// Клиент API-сервера. Все методы описаны в utils/apiEndpoints (см. EndpointConfig),
-// адрес сервера — из runtimeConfig.public.apiBase. В компонентах/composable'ах
-// вызывается только как `useApi().request(apiEndpoints.xxx.yyy, { body })` -
-// новые методы в других файлах не нужны.
+/**
+ * Клиент API-сервера. Все эндпоинты описаны в `utils/apiEndpoints` (см. `EndpointConfig`),
+ * базовый адрес берётся из `runtimeConfig.public.apiBase`. В компонентах и composable'ах
+ * используется только как `useApi().request(apiEndpoints.xxx.yyy, { body })`.
+ */
 export const useApi = () => {
 
   const config = useRuntimeConfig()
@@ -26,6 +27,16 @@ export const useApi = () => {
     credentials: 'omit',
   })
 
+  /**
+   * Выполняет запрос к API с автоматической подстановкой Bearer-токена,
+   * проактивным обновлением почти истёкшей сессии и однократным повтором
+   * после 401 через refresh-токен. Для auth- и гостевых lobby-эндпоинтов
+   * пользовательская сессия не используется.
+   *
+   * @param endpoint описание пути, метода и типов запроса/ответа
+   * @param options дополнительные параметры fetch (query, body и т.п.)
+   * @returns распарсенный ответ сервера
+   */
   async function request<
     Body extends Record<string, unknown> | undefined,
     Response,
