@@ -27,7 +27,12 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
-/** Server-authoritative rounds. Commands take the session row lock; ordinary reads use a snapshot without it. */
+/**
+ * Транзакционная точка входа для всех команд игры: захватывает блокировку строки сессии
+ * и координирует режимы раундов (рулетка, кейс, аукцион, jeopardy, рынок, викторина)
+ * через соответствующие стратегии. Команды выполняются под блокировкой сессии,
+ * обычные чтения — по снимку без неё.
+ */
 @Service
 public class PlayService {
     private final JdbcTemplate db;
@@ -45,10 +50,25 @@ public class PlayService {
     private final MarketMode marketMode;
     private final QuizMode quizMode;
 
+    /**
+     * Внедряет кэш опубликованных вопросов в ридер представлений после создания бина.
+     *
+     * @param questionCache кэш опубликованных вопросов
+     */
     @org.springframework.beans.factory.annotation.Autowired
     void setQuestionCache(PublishedQuestionCache questionCache) {
         this.viewReader.setQuestionCache(questionCache);
     }
+    /**
+     * Создаёт сервис, репозитории и ридеры представлений, инициализирует все режимы игры
+     * и настраивает шаблоны транзакций: чтение — REPEATABLE READ только для чтения,
+     * запись — под блокировкой сессии через тот же менеджер транзакций JPA.
+     *
+     * @param db               шаблон JDBC для прямых запросов и блокировок
+     * @param json             маппер JSON для сериализации представлений
+     * @param transactionManager менеджер транзакций JPA
+     * @param entityManager   менеджер сущностей JPA для репозитория рейтингов
+     */
     public PlayService(JdbcTemplate db, ObjectMapper json, PlatformTransactionManager transactionManager, EntityManager entityManager) {
         this.db = db;
         this.repository = new PlayRepository(db, entityManager);
@@ -69,11 +89,22 @@ public class PlayService {
         writeTx = new TransactionTemplate(transactionManager);
     }
 
-    /** Read-only requests never wait for the room lock unless a deadline actually needs settling. */
+    /**
+     * Выполняет запрос только для чтения в изоляции REPEATABLE READ и не ждёт блокировку комнаты,
+     * кроме случаев, когда дедлайны действительно нужно обработать.
+     *
+     * @param action действие чтения
+     * @return результат действия
+     */
     public <T> T inRead(Supplier<T> action) {
         return readTx.execute(status -> action.get());
     }
 
+    /**
+     * Захватывает блокировку сессии и обрабатывает наступившие дедлайны, если игра ещё идёт.
+     *
+     * @param session идентификатор сессии
+     */
     public void settleLocked(UUID session) {
         Runnable settle = () -> {
             Session locked = repository.lock(session);
@@ -82,6 +113,15 @@ public class PlayService {
         writeTx.executeWithoutResult(status -> settle.run());
     }
 
+    /**
+     * Запускает игру под блокировкой хоста: проверяет статус лобби и срок его действия,
+     * начисляет стартовый баланс всем активным игрокам и открывает первый раунд.
+     * Повторный вызов при RUNNING или FINISHED идемпотентно возвращает текущее представление.
+     *
+     * @param id    идентификатор сессии
+     * @param owner идентификатор владельца (хоста)
+     * @return актуальное представление игры
+     */
     @Transactional
     public View start(UUID id, long owner) {
         Session session = repository.hostLock(id, owner);
@@ -108,7 +148,20 @@ public class PlayService {
         return viewReader.view(id, null);
     }
 
-    /** Manual changes are serialized with bets and recorded once per client command. */
+    /**
+     * Ручная корректировка баланса игрока хостом. Изменения сериализуются со ставками
+     * и записываются ровно один раз на команду клиента: повторный commandId с теми же данными
+     * идемпотентно возвращает представление, при других — ошибка. Баланс нельзя уменьшить
+     * ниже суммы действующих резервов (ставок).
+     *
+     * @param id        идентификатор сессии
+     * @param owner     идентификатор хоста
+     * @param commandId идентификатор команды для идемпотентности
+     * @param playerId  игрок, у которого корректируется баланс
+     * @param amount    ненулевая сумма корректировки в пределах ±1 млрд
+     * @param reason    причина до 500 символов
+     * @return актуальное представление игры
+     */
     @Transactional
     public View adjust(UUID id, long owner, UUID commandId, UUID playerId, long amount, String reason) {
         Session session = repository.hostLock(id, owner);
@@ -138,6 +191,13 @@ public class PlayService {
         return viewReader.view(id, null);
     }
 
+    /**
+     * Возвращает журнал ручных корректировок баланса по сессии в хронологическом порядке.
+     *
+     * @param id    идентификатор сессии
+     * @param owner идентификатор хоста
+     * @return список корректировок
+     */
     @Transactional
     public List<Adjustment> adjustments(UUID id, long owner) {
         repository.hostLock(id, owner);
@@ -145,17 +205,44 @@ public class PlayService {
             (rs, row) -> { UUID playerId = rs.getObject(2, UUID.class); return new Adjustment(rs.getObject(1, UUID.class), playerId, rs.getString(3), AvatarRegistry.get(playerId), rs.getLong(4), rs.getLong(5), rs.getString(6), rs.getTimestamp(7).toInstant()); }, id);
     }
 
+    /**
+     * Возвращает представление игры для хоста; при наступивших дедлайнах сначала обрабатывает их.
+     *
+     * @param id    идентификатор сессии
+     * @param owner идентификатор хоста
+     * @return представление игры
+     */
     public View hostView(UUID id, long owner) {
         Session session = repository.hostSession(id, owner);
         if (session.status().equals("RUNNING") && repository.needsSettlement(id)) settleLocked(id);
         return inRead(() -> viewReader.view(id, null));
     }
 
+    /**
+     * Делегат перегрузки: настраивает автопереход без отдельной задержки перехода.
+     *
+     * @param id      идентификатор сессии
+     * @param owner   идентификатор хоста
+     * @param seconds задержка автоперехода в секундах
+     * @param update  флаг обновления настройки
+     * @return текущие параметры автоперехода
+     */
     @Transactional
     public AutoAdvance autoAdvance(UUID id, long owner, Integer seconds, boolean update) {
         return autoAdvance(id, owner, seconds, null, update);
     }
 
+    /**
+     * Настраивает автопереход между раундами под блокировкой хоста: валидирует задержки
+     * (3–120 секунд) и сохраняет их; при включении даёт хосту полный интервал на прерывание перехода.
+     *
+     * @param id      идентификатор сессии
+     * @param owner   идентификатор хоста
+     * @param seconds задержка автоперехода в секундах
+     * @param delay   задержка перехода
+     * @param update  флаг сохранения настроек
+     * @return текущие параметры автоперехода
+     */
     @Transactional
     public AutoAdvance autoAdvance(UUID id, long owner, Integer seconds, Integer delay, boolean update) {
         Session session = repository.hostLock(id, owner);
@@ -171,6 +258,14 @@ public class PlayService {
         return db.queryForObject("SELECT auto_advance_seconds, auto_advance_delay FROM game_sessions WHERE id=?", (rs, row) -> new AutoAdvance(rs.getObject(1, Integer.class), rs.getInt(2)), id);
     }
 
+    /**
+     * Возвращает представление игры для игрока по токену; закрытые и истёкшие сессии дают GONE,
+     * при наступивших дедлайнах сначала выполняется их обработка.
+     *
+     * @param id    идентификатор сессии
+     * @param token токен игрока
+     * @return представление игры
+     */
     public View guestView(UUID id, String token) {
         Session session = repository.session(id, false);
         UUID player = repository.player(id, token);
@@ -179,12 +274,28 @@ public class PlayService {
         return inRead(() -> viewReader.view(id, player));
     }
 
+    /**
+     * Возвращает текущее изображение раунда для хоста с проверкой доступности.
+     *
+     * @param id      идентификатор сессии
+     * @param owner   идентификатор хоста
+     * @param imageId ожидаемый идентификатор изображения
+     * @return ссылка на изображение
+     */
     public ImageRef hostImage(UUID id, long owner, UUID imageId) {
         Session session = repository.hostSession(id, owner);
         if (session.status().equals("RUNNING") && repository.needsSettlement(id)) settleLocked(id);
         return inRead(() -> requireImage(id, imageId));
     }
 
+    /**
+     * Возвращает текущее изображение раунда для игрока по токену с проверкой доступности.
+     *
+     * @param id      идентификатор сессии
+     * @param token   токен игрока
+     * @param imageId ожидаемый идентификатор изображения
+     * @return ссылка на изображение
+     */
     public ImageRef guestImage(UUID id, String token, UUID imageId) {
         Session session = repository.session(id, false);
         repository.player(id, token);
@@ -193,13 +304,26 @@ public class PlayService {
         return inRead(() -> requireImage(id, imageId));
     }
 
+    /**
+     * Проверяет, что запрошенное изображение совпадает с текущим доступным для раунда, иначе 404.
+     *
+     * @param sessionId идентификатор сессии
+     * @param imageId   идентификатор изображения
+     * @return ссылка на изображение
+     */
     private ImageRef requireImage(UUID sessionId, UUID imageId) {
         ImageRef available = currentImage(sessionId);
         if (available == null || !available.id().equals(imageId)) throw new com.cards.commons.web.NotFoundException("Изображение недоступно");
         return available;
     }
 
-    /** Mirrors the image visibility rules of viewReader.view() without loading scores, questions or board data. */
+    /**
+     * Определяет изображение, доступное игрокам прямо сейчас, повторяя правила видимости
+     * viewReader.view(), без загрузки балансов, вопросов и данных доски.
+     *
+     * @param sessionId идентификатор сессии
+     * @return ссылка на изображение или null, если изображение недоступно
+     */
     private ImageRef currentImage(UUID sessionId) {
         Session session = repository.session(sessionId, false);
         if (session.status().equals("FINISHED") || session.status().equals("CLOSED") || session.status().equals("EXPIRED")) return null;
@@ -226,6 +350,15 @@ public class PlayService {
             (rs, row) -> new ImageRef("events/" + rs.getObject(2, UUID.class), rs.getObject(1, UUID.class)), sessionId, round.stageId()).stream().findFirst().orElse(null);
     }
 
+    /**
+     * Переход к следующему раунду хостом. Идемпотентен по expected: если раунд уже совпал
+     * с ожидаемым или игра завершена, возвращается текущее представление без двойного продвижения.
+     *
+     * @param id       идентификатор сессии
+     * @param owner    идентификатор хоста
+     * @param expected идентификатор раунда, после которого выполняется переход
+     * @return представление игры
+     */
     @Transactional
     public View next(UUID id, long owner, UUID expected) {
         Session session = repository.hostLock(id, owner);
@@ -239,16 +372,30 @@ public class PlayService {
         return viewReader.view(id, null);
     }
 
+    /** Делегирует MarketMode: разрешение исхода рыночного раунда. */
     @Transactional
     public View resolve(UUID id, long owner, UUID round, int outcome) { return marketMode.resolve(id, owner, round, outcome); }
+    /** Делегирует MarketMode: показ предустановленного рынка. */
     @Transactional
     public View revealPresetMarket(UUID id, long owner, UUID round) { return marketMode.revealPresetMarket(id, owner, round); }
+    /** Делегирует MarketMode: запуск видео рынка. */
     @Transactional
     public View startMarketVideo(UUID id, long owner, UUID round) { return marketMode.startMarketVideo(id, owner, round); }
+    /** Делегирует MarketMode: завершение видео рынка (с возможностью пропуска). */
     @Transactional
     public View finishMarketVideo(UUID id, long owner, UUID round, boolean skip) { return marketMode.finishMarketVideo(id, owner, round, skip); }
+    /** Делегирует MarketMode: состояние видео рынка. */
     public MarketVideo marketVideo(UUID id, long owner, UUID video) { return marketMode.marketVideo(id, owner, video); }
 
+    /**
+     * Завершает открытый раунд хостом; для аукциона требует отдельной команды торгами.
+     * Если раунд уже не совпадает с ожидаемым, идемпотентно возвращает текущее представление.
+     *
+     * @param id       идентификатор сессии
+     * @param owner    идентификатор хоста
+     * @param expected идентификатор завершаемого раунда
+     * @return представление игры
+     */
     @Transactional
     public View closeRound(UUID id, long owner, UUID expected) {
         Session session = repository.hostLock(id, owner);
@@ -260,6 +407,13 @@ public class PlayService {
         return viewReader.view(id, null);
     }
 
+    /**
+     * Плановая обработка дедлайнов сессии по таймеру; ограничивает ожидание блокировки,
+     * чтобы занятая комната не задерживала обработку других просроченных сессий.
+     * Для викторины с истёкшим автопереходом дополнительно открывает следующий раунд.
+     *
+     * @param id идентификатор сессии
+     */
     @Transactional
     public void settleTimed(UUID id) {
         // A busy room must not stall processing of other overdue sessions.
@@ -275,17 +429,31 @@ public class PlayService {
         }
     }
 
+    /** Делегирует QuizMode: ответ игрока на один вариант. */
     @Transactional
     public View answer(UUID id, String token, UUID round, int option) { return quizMode.answer(id, token, round, option); }
+    /** Делегирует QuizMode: ответ игрока на несколько вариантов. */
     @Transactional
     public View answer(UUID id, String token, UUID round, List<Integer> options) { return quizMode.answer(id, token, round, options); }
+    /** Делегирует QuizMode: нормализация выбранных вариантов. */
     public List<Integer> normalizeSelection(List<Integer> options) { return quizMode.normalizeSelection(options); }
+    /** Делегирует QuizMode: проверка выбранных вариантов. */
     public boolean checkSelection(UUID question, List<Integer> selected) { return quizMode.checkSelection(question, selected); }
 
+    /** Делегирует MarketMode: ставка игрока с оптимистической ревизией состояния. */
     @Transactional
     public View bet(UUID id, String token, UUID round, int outcome, long amount, long revision) { return marketMode.bet(id, token, round, outcome, amount, revision); }
 
+    /** Публичная точка входа расчёта наступивших дедлайнов без принудительного режима. */
     public void settleDue(UUID session) { settleDue(session, false); }
+    /**
+     * Обрабатывает дедлайны текущего раунда в зависимости от типа режима: переводит
+     * PREPARING в OPEN по наступлении времени открытия, завершает раунды с истёкшим дедлайном
+     * (или принудительно по команде хоста) и делегирует расчёт тем же режимам.
+     *
+     * @param session идентификатор сессии
+     * @param forced  признак принудительного завершения без ожидания дедлайна
+     */
     private void settleDue(UUID session, boolean forced) {
         Round round = repository.current(session);
         if (round == null) return;
@@ -323,6 +491,16 @@ public class PlayService {
         quizMode.settle(session, round, forced, now);
     }
 
+    /**
+     * Открывает следующий раунд по порядку версии контента: для аукциона и jeopardy выбирает
+     * следующий лот или вопрос, иначе берёт элемент по позиции; при исчерпании списка завершает
+     * сессию. Для викторины создаёт раунд в фазе PREPARING с общим периодом подготовки
+     * и снимком рейтинга.
+     *
+     * @param sessionId идентификатор сессии
+     * @param version   идентификатор версии контента
+     * @param previous  предыдущий раунд или null при первом запуске
+     */
     private void openNext(UUID sessionId, UUID version, Round previous) {
         List<Item> items = db.query("""
             SELECT s.id, q.id, s.type, s.seconds, s.title FROM event_version_stages s
@@ -363,25 +541,43 @@ public class PlayService {
         rankingSnapshots.snapshot(sessionId, roundId);
     }
 
+    /** Делегирует RouletteMode: состояние рулетки для хоста. */
     @Transactional
     public RouletteState rouletteHost(UUID id, long owner) { return rouletteMode.rouletteHost(id, owner); }
+    /** Делегирует RouletteMode: состояние рулетки для игрока. */
     @Transactional
     public RouletteState rouletteGuest(UUID id, String token) { return rouletteMode.rouletteGuest(id, token); }
+    /** Делегирует RouletteMode: ставка игрока с идемпотентностью по commandId. */
     @Transactional
     public RouletteState rouletteBet(UUID id, String token, UUID round, UUID command, String kind, Integer number, long amount) { return rouletteMode.rouletteBet(id, token, round, command, kind, number, amount); }
 
+    /** Делегирует CaseMode: состояние кейса для хоста. */
     public CaseState caseHost(UUID id, long owner) { return caseMode.caseHost(id, owner); }
+    /** Делегирует CaseMode: состояние кейса для игрока. */
     public CaseState caseGuest(UUID id, String token) { return caseMode.caseGuest(id, token); }
+    /** Делегирует CaseMode: вращение кейса хостом. */
     @Transactional
     public CaseState spinCase(UUID id, long owner, UUID round) { return caseMode.spinCase(id, owner, round); }
+    /** Делегирует AuctionMode: состояние аукциона для хоста. */
     public AuctionState auctionHost(UUID id, long owner) { return auctionMode.auctionHost(id, owner); }
+    /** Делегирует AuctionMode: состояние аукциона для игрока. */
     public AuctionState auctionGuest(UUID id, String token) { return auctionMode.auctionGuest(id, token); }
+    /** Делегирует AuctionMode: ставка игрока с идемпотентностью по commandId. */
     @Transactional
     public AuctionState auctionBid(UUID id, String token, UUID round, UUID command, long amount) { return auctionMode.auctionBid(id, token, round, command, amount); }
+    /** Делегирует AuctionMode: принудительное закрытие торгов хостом. */
     @Transactional
     public AuctionState auctionClose(UUID id, long owner, UUID round) { return auctionMode.auctionClose(id, owner, round); }
 
-    /** Market bets reserve the whole balance until the outcome is known; an auction reserves only the leading bid. */
+    /**
+     * Возвращает зарезервированную сумму игрока в текущем раунде. Ставки рынка резервируют
+     * весь баланс до определения исхода; аукцион резервирует только ведущую ставку.
+     *
+     * @param session идентификатор сессии
+     * @param player  идентификатор игрока
+     * @param round   текущий раунд или null
+     * @return зарезервированная сумма
+     */
     private long reserved(UUID session, UUID player, Round round) {
         if (round == null || round.phase().equals("RESULT")) return 0;
         if (repository.stageType(round).equals("ROULETTE")) return db.queryForObject("SELECT coalesce(sum(amount),0) FROM game_roulette_bets WHERE round_id=? AND player_id=?", Long.class, round.id(), player);
@@ -391,24 +587,41 @@ public class PlayService {
         }
         return db.queryForObject("SELECT coalesce(sum(amount),0) FROM game_market_bets WHERE round_id=? AND player_id=?", Long.class, round.id(), player);
     }
+    /** Делегирует JeopardyMode: выбор вопроса хостом. */
     @Transactional
     public View selectJeopardy(UUID id, long owner, UUID round, UUID question) { return jeopardyMode.selectJeopardy(id, owner, round, question); }
+    /** Делегирует JeopardyMode: выбор вопроса игроком. */
     @Transactional
     public View selectJeopardyPlayer(UUID id, String token, UUID round, UUID question) { return jeopardyMode.selectJeopardyPlayer(id, token, round, question); }
+    /** Делегирует JeopardyMode: закрытие голосования хостом. */
     @Transactional
     public View closeJeopardyVote(UUID id, long owner, UUID round) { return jeopardyMode.closeJeopardyVote(id, owner, round); }
+    /** Делегирует JeopardyMode: отметка готовности игрока (нажатие buzzer). */
     @Transactional
     public JeopardyBuzzer.Receipt readyJeopardy(UUID id, String token, UUID round) { return jeopardyMode.readyJeopardy(id, token, round); }
+    /** Делегирует JeopardyMode: решение хоста о правильности ответа. */
     @Transactional
     public View judgeJeopardy(UUID id, long owner, UUID round, boolean correct) { return jeopardyMode.judgeJeopardy(id, owner, round, correct); }
+    /** Делегирует JeopardyMode: решение хоста с указанием игрока и проверкой. */
     @Transactional
     public View judgeJeopardy(UUID id, long owner, UUID round, boolean correct, UUID player, boolean checkPlayer) { return jeopardyMode.judgeJeopardy(id, owner, round, correct, player, checkPlayer); }
+    /** Делегирует JeopardyMode: ответ игрока на один вариант. */
     @Transactional
     public View answerJeopardy(UUID id, String token, UUID round, int option) { return jeopardyMode.answerJeopardy(id, token, round, option); }
+    /** Делегирует JeopardyMode: ответ игрока на несколько вариантов. */
     @Transactional
     public View answerJeopardy(UUID id, String token, UUID round, List<Integer> options) { return jeopardyMode.answerJeopardy(id, token, round, options); }
+    /** Делегирует JeopardyMode: отображение jeopardy. */
     public JeopardyState jeopardyDisplay(UUID id, long owner) { return jeopardyMode.jeopardyDisplay(id, owner); }
+    /** Делегирует JeopardyMode: состояние jeopardy для хоста. */
     public JeopardyState jeopardyHost(UUID id, long owner) { return jeopardyMode.jeopardyHost(id, owner); }
+    /** Делегирует JeopardyMode: состояние jeopardy для игрока. */
     public JeopardyState jeopardyGuest(UUID id, String token) { return jeopardyMode.jeopardyGuest(id, token); }
+    /**
+     * Создаёт исключение конфликта (HTTP 409) с сообщением для клиента.
+     *
+     * @param message сообщение об ошибке
+     * @return исключение LobbyException со статусом CONFLICT
+     */
     public static LobbyException conflict(String message) { return new LobbyException(HttpStatus.CONFLICT, message); }
 }
