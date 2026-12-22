@@ -11,6 +11,8 @@
 | `backend/src/main/java/com/cards/modules/games/engine/PlayService.java` | Фасад живой игры: старт, переходы раундов, закрытие раунда, ленивое завершение, ручные корректировки, авто-переход, делегирование командам режимов, выдача изображений/видео |
 | `backend/src/main/java/com/cards/modules/games/engine/PlayViewReader.java` | Role-aware DTO `View` для всех экранов: скрытие вопроса/ответа/исхода/изображения по фазе и роли |
 | `backend/src/main/java/com/cards/modules/games/engine/PlayViewSnapshot.java` | Внутренний контекст и адаптер сборки прежнего плоского `View`; не владеет транзакцией и не меняет HTTP-контракт |
+| `backend/src/main/java/com/cards/modules/games/engine/QuizPlayViewReader.java` | Общая проекция вопроса QUIZ/JEOPARDY с учётом фазы, личного ответа и кэша опубликованных вопросов |
+| `backend/src/main/java/com/cards/modules/games/engine/MarketPlayViewReader.java` | Проекция рынка: видимость банка и видео, личные ставки и доступный баланс |
 | `backend/src/main/java/com/cards/modules/games/engine/JeopardyViewReader.java` | Role-aware DTO `JeopardyState`: поле, респондент, ответ, доступность выбора/ответа |
 | `backend/src/main/java/com/cards/modules/games/engine/modes/QuizMode.java`, `JeopardyMode.java`, `MarketMode.java`, `AuctionMode.java`, `CaseMode.java`, `RouletteMode.java` | Транзакционная логика команд и расчётов каждого режима; экземпляры создаются в конструкторе `PlayService`, не являются Spring-бинами |
 | `backend/src/main/java/com/cards/modules/games/rules/EconomyRules.java`, `AuctionRules.java`, `CaseRules.java` | Чистая целочисленная арифметика викторины/рынка, аукциона, кейса; не зависят от хранилища |

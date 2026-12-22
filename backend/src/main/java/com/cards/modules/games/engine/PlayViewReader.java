@@ -8,7 +8,6 @@ import com.cards.modules.games.persistence.PlayRepository.*;
 import com.cards.modules.games.model.play.*;
 import java.util.List;
 import java.util.UUID;
-import java.util.function.Supplier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.ObjectMapper;
 
@@ -24,17 +23,10 @@ import tools.jackson.databind.ObjectMapper;
  * показа пула; все запросы выполняются в транзакции вызывающего кода.
  */
 public final class PlayViewReader {
-    /**
-     * Ответ игрока: legacy-выбор одного варианта и полный список отмеченных вариантов.
-     *
-     * @param option позиция выбранного варианта
-     * @param options список вариантов ответа
-     */
-    private record SelectedAnswer(int option, List<Integer> options) {}
     private final JdbcTemplate db;
-    private final ObjectMapper json;
     private final PlayRepository repository;
-    private PublishedQuestionCache questionCache;
+    private final QuizPlayViewReader quizReader;
+    private final MarketPlayViewReader marketReader;
 
     /**
      * Создаёт читатель ролевых снимков игры.
@@ -45,8 +37,9 @@ public final class PlayViewReader {
      */
     PlayViewReader(JdbcTemplate db, ObjectMapper json, PlayRepository repository) {
         this.db = db;
-        this.json = json;
         this.repository = repository;
+        this.quizReader = new QuizPlayViewReader(db, json);
+        this.marketReader = new MarketPlayViewReader(db, repository);
     }
 
     /**
@@ -55,7 +48,7 @@ public final class PlayViewReader {
      *
      * @param cache кэш вопросов или null для отключения кэширования
      */
-    void setQuestionCache(PublishedQuestionCache cache) { this.questionCache = cache; }
+    void setQuestionCache(PublishedQuestionCache cache) { quizReader.setQuestionCache(cache); }
 
     /**
      * Собирает представление текущего состояния игры для конкретного зрителя:
@@ -98,69 +91,11 @@ public final class PlayViewReader {
         // The shared countdown is public, but the question is withheld until the start time.
         if (round.phase().equals("PREPARING")) return finish(snapshot, sessionId, player);
         if (round.questionId() != null) {
-            Supplier<PublishedQuestionCache.Question> loadQuestion = () -> {
-                // Immutable question fields share a row and can be read together on a cache miss.
-                var question = db.queryForObject("SELECT question::text, answer_rule FROM event_version_questions WHERE id=?",
-                    (rs, row) -> new String[] {rs.getString(1), rs.getString(2)}, round.questionId());
-                var options = db.query("SELECT position, text FROM event_version_options WHERE question_id=? ORDER BY position",
-                    (rs, row) -> new Option(rs.getInt(1), rs.getString(2)), round.questionId());
-                return new PublishedQuestionCache.Question(question[0], options, question[1]);
-            };
-            var question = questionCache == null ? loadQuestion.get() : questionCache.get(round.questionId(), loadQuestion);
-            snapshot.question = json.readValue(question.blocks(), Object.class);
-            // Oral questions do not disclose the source card’s quiz options to players.
-            snapshot.options = stage.type().equals("JEOPARDY") ? List.of() : question.options();
-            List<Integer> correctPositions = round.phase().equals("RESULT")
-                ? db.query("SELECT position FROM event_version_options WHERE question_id=? AND correct", (rs, row) -> rs.getInt(1), round.questionId())
-                : List.of();
-            snapshot.correctOption = correctPositions.stream().findFirst().orElse(null);
-            snapshot.correctOptions = correctPositions.stream().sorted().toList();
-            SelectedAnswer selected = player == null ? null : db.query(
-                "SELECT option_position, coalesce(option_positions, ARRAY[option_position]) FROM game_quiz_answers WHERE round_id=? AND player_id=?",
-                (rs, row) -> new SelectedAnswer(rs.getInt(1), java.util.Arrays.asList((Integer[]) rs.getArray(2).getArray())),
-                round.id(), player).stream().findFirst().orElse(null);
-            snapshot.chosenOption = selected == null ? null : selected.option();
-            snapshot.chosenOptions = selected == null ? List.of() : selected.options();
-            // An answer image must never be disclosed before the result is revealed.
-            snapshot.image = round.phase().equals("RESULT") ? db.query("SELECT image_id, source_deck_id FROM event_version_questions WHERE id=? AND image_id IS NOT NULL AND source_deck_id IS NOT NULL", (rs, row) -> new ImageRef("decks/" + rs.getString(2), rs.getObject(1, UUID.class)), round.questionId()).stream().findFirst().orElse(null) : null;
-            snapshot.answerRule = question.answerRule();
+            quizReader.read(snapshot, round, stage, player);
             return finish(snapshot, sessionId, player);
         }
         if (stage.type().equals("ROULETTE")) return finish(snapshot, sessionId, player);
-        Market m = repository.market(stage.stageId());
-        // Counts describe accepted positive bets; one player may contribute to both outcomes.
-        MarketStats stats = player == null || m.showPool() ? db.queryForObject("""
-            SELECT count(*) FILTER (WHERE outcome=0 AND amount>0)::integer,
-                   count(*) FILTER (WHERE outcome=1 AND amount>0)::integer,
-                   coalesce(sum(amount) FILTER (WHERE outcome=0),0),
-                   coalesce(sum(amount) FILTER (WHERE outcome=1),0)
-            FROM game_market_bets WHERE round_id=?
-            """, (rs, row) -> new MarketStats(rs.getInt(1), rs.getInt(2), rs.getLong(3), rs.getLong(4), m.showPool()), round.id()) : null;
-        long[] bets = {0, 0};
-        long[] revisions = {0, 0};
-        if (player != null) db.query("SELECT outcome, amount, revision FROM game_market_bets WHERE round_id=? AND player_id=?", rs -> { int outcome = rs.getInt(1); bets[outcome] = rs.getLong(2); revisions[outcome] = rs.getLong(3); }, round.id(), player);
-        Long available = player == null ? null : repository.balance(sessionId, player) - (round.phase().equals("RESULT") ? 0 : bets[0] + bets[1]);
-        snapshot.image = db.query("SELECT m.image_id, s.event_id FROM event_version_market_settings m JOIN game_sessions s ON s.id=? WHERE m.stage_id=? AND m.image_id IS NOT NULL", (rs, row) -> new ImageRef("events/" + rs.getObject(2, UUID.class), rs.getObject(1, UUID.class)), sessionId, round.stageId()).stream().findFirst().orElse(null);
-        UUID video = db.queryForObject("SELECT video_id FROM event_version_market_settings WHERE stage_id=?", UUID.class, round.stageId());
-        boolean videoStarted = Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS (SELECT 1 FROM game_market_reveals WHERE round_id=?)", Boolean.class, round.id()));
-        snapshot.question = m.question();
-        snapshot.options = List.of(new Option(0, m.a()), new Option(1, m.b()));
-        snapshot.correctOption = round.phase().equals("RESULT") ? round.result() : null;
-        snapshot.betA = bets[0];
-        snapshot.betB = bets[1];
-        snapshot.betRevisionA = revisions[0];
-        snapshot.betRevisionB = revisions[1];
-        snapshot.pool = stats == null ? null : stats.amountA() + stats.amountB();
-        snapshot.allowChange = m.change();
-        snapshot.minBet = m.min();
-        snapshot.maxBet = m.max();
-        snapshot.marketStats = stats;
-        var serverNow = repository.dbNow();
-        snapshot.presetOutcomeEnabled = Boolean.TRUE.equals(db.queryForObject("SELECT preset_outcome IS NOT NULL FROM event_version_market_settings WHERE stage_id=?", Boolean.class, round.stageId()));
-        snapshot.marketVideoAvailable = video != null;
-        snapshot.marketVideoStarted = videoStarted;
-        snapshot.marketVideoId = player == null && videoStarted ? video : null;
-        return snapshot.toView(serverNow, available);
+        return marketReader.read(snapshot, sessionId, round, stage, player);
     }
 
     /** Loads shared data once in the transaction already owned by the caller. */
