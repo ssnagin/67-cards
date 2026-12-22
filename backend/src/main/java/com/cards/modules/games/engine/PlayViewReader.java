@@ -98,7 +98,12 @@ public final class PlayViewReader {
         return marketReader.read(snapshot, sessionId, round, stage, player);
     }
 
-    /** Loads shared data once in the transaction already owned by the caller. */
+    /**
+     * Читает общие данные один раз в транзакции вызывающего кода.
+     *
+     * @param sessionId идентификатор сессии
+     * @return контекст с сессией, раундом, баллами и броском лидера
+     */
     private PlayViewSnapshot.Context readContext(UUID sessionId) {
         Session session = repository.session(sessionId, false);
         Round round = repository.current(sessionId);
@@ -111,6 +116,14 @@ public final class PlayViewReader {
         return new PlayViewSnapshot.Context(session, round, scores, leaderDraw);
     }
 
+    /**
+     * Завершает общий снимок временем сервера и личным балансом.
+     *
+     * @param snapshot собранные данные ответа
+     * @param sessionId идентификатор сессии
+     * @param player идентификатор игрока или null для ведущего
+     * @return неизменяемое представление игры
+     */
     private View finish(PlayViewSnapshot snapshot, UUID sessionId, UUID player) {
         return snapshot.toView(repository.dbNow(), player == null ? null : repository.balance(sessionId, player));
     }

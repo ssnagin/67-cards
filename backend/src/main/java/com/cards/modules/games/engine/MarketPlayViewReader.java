@@ -12,16 +12,36 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Собирает ролевую проекцию рынка в транзакции вызывающего кода. */
+/**
+ * Собирает ролевую проекцию рынка в транзакции вызывающего кода.
+ * Личные ставки доступны только их владельцу, банк — согласно настройкам этапа,
+ * а идентификатор запущенного видео — только ведущему.
+ */
 final class MarketPlayViewReader {
     private final JdbcTemplate db;
     private final PlayRepository repository;
 
+    /**
+     * Создаёт читатель рынка без собственной транзакции.
+     *
+     * @param db JDBC-доступ к ставкам и настройкам рынка
+     * @param repository общие операции чтения игровой сессии
+     */
     MarketPlayViewReader(JdbcTemplate db, PlayRepository repository) {
         this.db = db;
         this.repository = repository;
     }
 
+    /**
+     * Дополняет снимок данными рынка и преобразует его в ответ зрителю.
+     *
+     * @param snapshot заполняемый снимок текущего запроса
+     * @param sessionId идентификатор игровой сессии
+     * @param round текущий раунд рынка
+     * @param stage активный этап
+     * @param player идентификатор игрока или null для ведущего
+     * @return ролевой снимок рынка в прежнем формате API
+     */
     View read(PlayViewSnapshot snapshot, UUID sessionId, Round round, Item stage, UUID player) {
         Market market = repository.market(stage.stageId());
         // A player can bet on both outcomes; hide the pool unless its settings permit it.

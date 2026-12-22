@@ -12,23 +12,47 @@ import java.util.function.Supplier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.ObjectMapper;
 
-/** Читает общую часть вопроса QUIZ и JEOPARDY в транзакции вызывающего кода. */
+/**
+ * Читает общую часть вопроса QUIZ и JEOPARDY в транзакции вызывающего кода.
+ * Правильные варианты и изображение ответа раскрываются только в RESULT;
+ * выбранный ответ принадлежит конкретному игроку, а варианты JEOPARDY скрыты.
+ */
 final class QuizPlayViewReader {
+    /** Первый выбранный вариант и полный список вариантов одного игрока. */
     private record SelectedAnswer(int option, List<Integer> options) {}
 
     private final JdbcTemplate db;
     private final ObjectMapper json;
     private PublishedQuestionCache questionCache;
 
+    /**
+     * Создаёт читатель вопроса без собственной транзакции.
+     *
+     * @param db JDBC-доступ к данным опубликованного вопроса и ответам
+     * @param json маппер блоков содержимого вопроса
+     */
     QuizPlayViewReader(JdbcTemplate db, ObjectMapper json) {
         this.db = db;
         this.json = json;
     }
 
+    /**
+     * Подключает кэш неизменяемых опубликованных вопросов.
+     *
+     * @param cache кэш вопросов или null для чтения непосредственно из БД
+     */
     void setQuestionCache(PublishedQuestionCache cache) {
         this.questionCache = cache;
     }
 
+    /**
+     * Дополняет снимок данными вопроса и ответом текущего игрока.
+     *
+     * @param snapshot заполняемый снимок текущего запроса
+     * @param round текущий раунд с выбранным вопросом
+     * @param stage этап, определяющий видимость вариантов
+     * @param player идентификатор игрока или null для ведущего
+     */
     void read(PlayViewSnapshot snapshot, Round round, Item stage, UUID player) {
         Supplier<PublishedQuestionCache.Question> loadQuestion = () -> {
             // Only immutable published question data belongs in the shared cache.

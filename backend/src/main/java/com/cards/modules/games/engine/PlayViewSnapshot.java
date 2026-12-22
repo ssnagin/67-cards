@@ -18,6 +18,14 @@ import java.util.UUID;
  * Экземпляр создаётся заново для каждого снимка и не разделяется между запросами.
  */
 final class PlayViewSnapshot {
+    /**
+     * Общие данные, прочитанные в транзакции вызывающего кода.
+     *
+     * @param session текущая сессия
+     * @param round текущий раунд или null
+     * @param scores таблица баллов
+     * @param leaderDraw бросок лидера для раскрытого результата или null
+     */
     record Context(Session session, Round round, List<PlayerScore> scores, DynamicBalance.Draw leaderDraw) {}
 
     private final Context context;
@@ -51,10 +59,23 @@ final class PlayViewSnapshot {
         this.stage = stage;
     }
 
+    /**
+     * Создаёт снимок без данных раунда для завершённой сессии или до начала игры.
+     *
+     * @param context общие данные сессии
+     * @return новый снимок с пустыми полями раунда
+     */
     static PlayViewSnapshot withoutRound(Context context) {
         return new PlayViewSnapshot(context, null);
     }
 
+    /**
+     * Создаёт снимок текущего раунда с его временем открытия и дедлайном.
+     *
+     * @param context общие данные с непустым текущим раундом
+     * @param stage активный этап раунда
+     * @return новый снимок, готовый к заполнению полей режима
+     */
     static PlayViewSnapshot forRound(Context context, Item stage) {
         var snapshot = new PlayViewSnapshot(context, stage);
         snapshot.opensAt = context.round().opened();
@@ -62,6 +83,13 @@ final class PlayViewSnapshot {
         return snapshot;
     }
 
+    /**
+     * Преобразует собранный снимок в существующий плоский контракт API.
+     *
+     * @param serverNow серверное время, полученное в текущей транзакции
+     * @param availableBalance доступный баланс игрока или null для ведущего
+     * @return неизменяемый ответ игры
+     */
     View toView(Instant serverNow, Long availableBalance) {
         var round = stage == null ? null : context.round();
         return new View(
