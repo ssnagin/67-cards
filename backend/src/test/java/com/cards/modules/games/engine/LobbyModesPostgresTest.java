@@ -1090,11 +1090,11 @@ class LobbyModesPostgresTest extends LobbyPostgresFixture {
       /** Проверяет сценарий: make раунд готов. */
         makeRoundReady(lobby.id(), game.roundId());
         mvc.perform(get("/api/lobby/{id}/game", lobby.id()).header("X-Player-Token", guest.token()))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.correctOption").doesNotExist());
+            .andExpect(status().isOk()).andExpect(jsonPath("$.round.stage.correctOption").doesNotExist());
         mvc.perform(post("/api/lobby/{id}/game/answer", lobby.id()).header("X-Player-Token", guest.token())
             .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
             .content("{\"roundId\":\"" + game.roundId() + "\",\"option\":1}"))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.phase").value("RESULT")).andExpect(jsonPath("$.correctOption").value(1));
+            .andExpect(status().isOk()).andExpect(jsonPath("$.round.phase").value("RESULT")).andExpect(jsonPath("$.round.stage.correctOption").value(1));
     }
 
     /** Проверяет сценарий: измеряет параллельный готовность регистрация. */

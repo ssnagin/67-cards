@@ -9,6 +9,8 @@ type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH'
 export interface EndpointConfig<Req = undefined, Res = undefined> {
   path: string
   method: HttpMethod
+  /** Помечает ответы с вложенным игровым снимком для адаптера экранов. */
+  gameView?: boolean
 
   // Эти поля нужны исключительно для TypeScript, физически в JS они будут undefined
   _req?: Req
@@ -68,22 +70,22 @@ export const apiEndpoints = {
         setAutoAdvance: (id: string) => ({ path: `/api/sessions/${id}/auto-advance`, method: 'PUT' } as EndpointConfig<{ seconds: number | null; delay: number }, { seconds: number | null; delay: number }>),
         close: (id: string) => ({ path: `/api/sessions/${id}/close`, method: 'POST' } as EndpointConfig<undefined, HostLobbySession>),
         kick: (id: string, playerId: string) => ({ path: `/api/sessions/${id}/players/${playerId}/kick`, method: 'POST' } as EndpointConfig<undefined, HostLobbySession>),
-        game: (id: string) => ({ path: `/api/sessions/${id}/game`, method: 'GET' } as EndpointConfig<undefined, GameView>),
+        game: (id: string) => ({ path: `/api/sessions/${id}/game`, method: 'GET', gameView: true } as EndpointConfig<undefined, GameView>),
         displayJeopardy: (id: string) => ({ path: `/api/sessions/${id}/display/jeopardy`, method: 'GET' } as EndpointConfig<undefined, JeopardyView>),
         jeopardy: (id: string) => ({ path: `/api/sessions/${id}/game/jeopardy`, method: 'GET' } as EndpointConfig<undefined, JeopardyView>),
-        jeopardySelect: (id: string) => ({ path: `/api/sessions/${id}/game/jeopardy/select`, method: 'POST' } as EndpointConfig<{ roundId: string; questionId: string }, GameView>),
-        jeopardyCloseVote: (id: string) => ({ path: `/api/sessions/${id}/game/jeopardy/close-vote`, method: 'POST' } as EndpointConfig<{ roundId: string }, GameView>),
-        jeopardyJudge: (id: string) => ({ path: `/api/sessions/${id}/game/jeopardy/judge`, method: 'POST' } as EndpointConfig<{ roundId: string; correct: boolean; respondentId?: string | null }, GameView>),
+        jeopardySelect: (id: string) => ({ path: `/api/sessions/${id}/game/jeopardy/select`, method: 'POST', gameView: true } as EndpointConfig<{ roundId: string; questionId: string }, GameView>),
+        jeopardyCloseVote: (id: string) => ({ path: `/api/sessions/${id}/game/jeopardy/close-vote`, method: 'POST', gameView: true } as EndpointConfig<{ roundId: string }, GameView>),
+        jeopardyJudge: (id: string) => ({ path: `/api/sessions/${id}/game/jeopardy/judge`, method: 'POST', gameView: true } as EndpointConfig<{ roundId: string; correct: boolean; respondentId?: string | null }, GameView>),
         adjustments: (id: string) => ({ path: `/api/sessions/${id}/game/adjustments`, method: 'GET' } as EndpointConfig<undefined, ScoreAdjustment[]>),
-        adjust: (id: string) => ({ path: `/api/sessions/${id}/game/adjustments`, method: 'POST' } as EndpointConfig<{ commandId: string; playerId: string; amount: number; reason: string }, GameView>),
-        start: (id: string) => ({ path: `/api/sessions/${id}/game/start`, method: 'POST' } as EndpointConfig<undefined, GameView>),
-        next: (id: string) => ({ path: `/api/sessions/${id}/game/next`, method: 'POST' } as EndpointConfig<{ roundId: string }, GameView>),
-        closeRound: (id: string) => ({ path: `/api/sessions/${id}/game/close-round`, method: 'POST' } as EndpointConfig<{ roundId: string }, GameView>),
-        resolve: (id: string) => ({ path: `/api/sessions/${id}/game/resolve`, method: 'POST' } as EndpointConfig<{ roundId: string; option: number }, GameView>),
-        revealPreset: (id: string) => ({ path: `/api/sessions/${id}/game/reveal-preset`, method: 'POST' } as EndpointConfig<{ roundId: string }, GameView>),
-        startMarketVideo: (id: string) => ({ path: `/api/sessions/${id}/game/market/video/start`, method: 'POST' } as EndpointConfig<{ roundId: string }, GameView>),
-        finishMarketVideo: (id: string) => ({ path: `/api/sessions/${id}/game/market/video/finished`, method: 'POST' } as EndpointConfig<{ roundId: string }, GameView>),
-        skipMarketVideo: (id: string) => ({ path: `/api/sessions/${id}/game/market/video/skip`, method: 'POST' } as EndpointConfig<{ roundId: string }, GameView>),
+        adjust: (id: string) => ({ path: `/api/sessions/${id}/game/adjustments`, method: 'POST', gameView: true } as EndpointConfig<{ commandId: string; playerId: string; amount: number; reason: string }, GameView>),
+        start: (id: string) => ({ path: `/api/sessions/${id}/game/start`, method: 'POST', gameView: true } as EndpointConfig<undefined, GameView>),
+        next: (id: string) => ({ path: `/api/sessions/${id}/game/next`, method: 'POST', gameView: true } as EndpointConfig<{ roundId: string }, GameView>),
+        closeRound: (id: string) => ({ path: `/api/sessions/${id}/game/close-round`, method: 'POST', gameView: true } as EndpointConfig<{ roundId: string }, GameView>),
+        resolve: (id: string) => ({ path: `/api/sessions/${id}/game/resolve`, method: 'POST', gameView: true } as EndpointConfig<{ roundId: string; option: number }, GameView>),
+        revealPreset: (id: string) => ({ path: `/api/sessions/${id}/game/reveal-preset`, method: 'POST', gameView: true } as EndpointConfig<{ roundId: string }, GameView>),
+        startMarketVideo: (id: string) => ({ path: `/api/sessions/${id}/game/market/video/start`, method: 'POST', gameView: true } as EndpointConfig<{ roundId: string }, GameView>),
+        finishMarketVideo: (id: string) => ({ path: `/api/sessions/${id}/game/market/video/finished`, method: 'POST', gameView: true } as EndpointConfig<{ roundId: string }, GameView>),
+        skipMarketVideo: (id: string) => ({ path: `/api/sessions/${id}/game/market/video/skip`, method: 'POST', gameView: true } as EndpointConfig<{ roundId: string }, GameView>),
     },
     lobby: {
         roulette: (id: string) => ({ path: `/api/lobby/${id}/game/roulette`, method: 'GET' } as EndpointConfig<undefined, RouletteView>),
@@ -94,13 +96,13 @@ export const apiEndpoints = {
         join: { path: '/api/lobby/join', method: 'POST' } as EndpointConfig<{ code: string; name: string; inviteId?: string; avatar?: string }, JoinLobbyResponse>,
         get: (id: string) => ({ path: `/api/lobby/${id}`, method: 'GET' } as EndpointConfig<undefined, LobbySession>),
         leave: (id: string) => ({ path: `/api/lobby/${id}/leave`, method: 'POST' } as EndpointConfig<undefined, void>),
-        game: (id: string) => ({ path: `/api/lobby/${id}/game`, method: 'GET' } as EndpointConfig<undefined, GameView>),
+        game: (id: string) => ({ path: `/api/lobby/${id}/game`, method: 'GET', gameView: true } as EndpointConfig<undefined, GameView>),
         jeopardy: (id: string) => ({ path: `/api/lobby/${id}/game/jeopardy`, method: 'GET' } as EndpointConfig<undefined, JeopardyView>),
-        jeopardySelect: (id: string) => ({ path: `/api/lobby/${id}/game/jeopardy/select`, method: 'POST' } as EndpointConfig<{ roundId: string; questionId: string }, GameView>),
+        jeopardySelect: (id: string) => ({ path: `/api/lobby/${id}/game/jeopardy/select`, method: 'POST', gameView: true } as EndpointConfig<{ roundId: string; questionId: string }, GameView>),
         jeopardyReady: (id: string) => ({ path: `/api/lobby/${id}/game/jeopardy/ready`, method: 'POST' } as EndpointConfig<{ roundId: string }, { position: number }>),
-        jeopardyAnswer: (id: string) => ({ path: `/api/lobby/${id}/game/jeopardy/answer`, method: 'POST' } as EndpointConfig<{ roundId: string; option?: number; options?: number[] }, GameView>),
-        answer: (id: string) => ({ path: `/api/lobby/${id}/game/answer`, method: 'POST' } as EndpointConfig<{ roundId: string; option?: number; options?: number[] }, GameView>),
-        bet: (id: string) => ({ path: `/api/lobby/${id}/game/bet`, method: 'POST' } as EndpointConfig<{ roundId: string; outcome: number; amount: number; expectedRevision: number }, GameView>),
+        jeopardyAnswer: (id: string) => ({ path: `/api/lobby/${id}/game/jeopardy/answer`, method: 'POST', gameView: true } as EndpointConfig<{ roundId: string; option?: number; options?: number[] }, GameView>),
+        answer: (id: string) => ({ path: `/api/lobby/${id}/game/answer`, method: 'POST', gameView: true } as EndpointConfig<{ roundId: string; option?: number; options?: number[] }, GameView>),
+        bet: (id: string) => ({ path: `/api/lobby/${id}/game/bet`, method: 'POST', gameView: true } as EndpointConfig<{ roundId: string; outcome: number; amount: number; expectedRevision: number }, GameView>),
     },
     events: {
         delete: (id: string) => ({ path: `/api/events/${id}`, method: 'DELETE' } as EndpointConfig<undefined, void>),

@@ -1,5 +1,6 @@
 import type { EndpointConfig } from "~/utils/apiEndpoints"
 import { useAuthSession } from '~/composables/auth/useAuthSession'
+import { normalizeGameView, type PlayViewResponse } from '~/utils/normalizeGameView'
 
 /**
  * Клиент API-сервера. Все эндпоинты описаны в `utils/apiEndpoints` (см. `EndpointConfig`),
@@ -65,12 +66,17 @@ export const useApi = () => {
       }
     }
 
+    // Только эндпоинты игрового View используют вложенную форму ответа.
+    const decode = (value: Response): Response => endpoint.gameView
+      ? normalizeGameView(value as PlayViewResponse) as Response
+      : value
+
     try {
-      return await fetcher<Response>(endpoint.path, {
+      return decode(await fetcher<Response>(endpoint.path, {
         ...options,
         method: endpoint.method,
         headers: buildHeaders(),
-      }) as Response
+      }) as Response)
     }
     catch (error: unknown) {
       const statusCode = (error as { statusCode?: number }).statusCode
@@ -79,11 +85,11 @@ export const useApi = () => {
         const refreshed = await session.refreshSession()
         if (refreshed) {
           try {
-            return await fetcher<Response>(endpoint.path, {
+            return decode(await fetcher<Response>(endpoint.path, {
               ...options,
               method: endpoint.method,
               headers: buildHeaders(),
-            }) as Response
+            }) as Response)
           } catch (retryError: unknown) {
             if ((retryError as { statusCode?: number }).statusCode === 401) await session.clearSession()
             throw retryError

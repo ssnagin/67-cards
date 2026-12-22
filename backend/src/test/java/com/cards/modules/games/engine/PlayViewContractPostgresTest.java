@@ -15,16 +15,10 @@ import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Characterization tests for the existing flat, role-dependent game response. */
+/** Проверяет вложенный HTTP-контракт и ролевую видимость игрового снимка. */
 class PlayViewContractPostgresTest extends LobbyPostgresFixture {
-    private static final Set<String> VIEW_FIELDS = Set.of(
-        "status", "roundId", "phase", "type", "stageTitle", "question", "options",
-        "opensAt", "deadline", "correctOption", "chosenOption", "betA", "betB",
-        "betRevisionA", "betRevisionB", "pool", "allowChange", "minBet", "maxBet",
-        "scores", "serverNow", "availableBalance", "image", "leaderDraw", "answerRule",
-        "correctOptions", "chosenOptions", "marketStats", "presetOutcomeEnabled",
-        "marketVideoAvailable", "marketVideoStarted", "marketVideoId"
-    );
+    private static final Set<String> VIEW_FIELDS =
+        Set.of("status", "scores", "serverNow", "availableBalance", "leaderDraw", "round");
 
     @Test
     void quizSnapshotKeepsAnswersPrivateUntilResultAndSeparatesPlayers() {
@@ -69,6 +63,10 @@ class PlayViewContractPostgresTest extends LobbyPostgresFixture {
         assertThat(hostOpen.chosenOptions()).isEmpty();
         assertThat(hostOpen.availableBalance()).isNull();
         assertThat(firstOpen.availableBalance()).isNotNull();
+        var json = new JsonMapper();
+        assertThat(json.valueToTree(firstOpen).get("round").get("stage").get("correctOption").isNull()).isTrue();
+        assertThat(json.valueToTree(secondOpen).get("round").get("stage").get("chosenOption").isNull()).isTrue();
+        assertThat(json.valueToTree(hostOpen).get("round").get("stage").get("chosenOption").isNull()).isTrue();
 
         play.answer(lobby.id(), second.token(), start.roundId(), 0);
         for (var view : List.of(play.hostView(lobby.id(), owner), play.guestView(lobby.id(), first.token()),
@@ -153,6 +151,10 @@ class PlayViewContractPostgresTest extends LobbyPostgresFixture {
         }
         assertThat(host.marketVideoId()).isNull();
         assertThat(host.correctOption()).isNull();
+        var json = new JsonMapper();
+        assertThat(json.valueToTree(firstView).get("round").get("stage").get("marketStats").isNull()).isTrue();
+        assertThat(json.valueToTree(firstView).get("round").get("stage").get("marketVideoId").isNull()).isTrue();
+        assertThat(json.valueToTree(host).get("round").get("stage").get("betA").asLong()).isZero();
 
         db.update("UPDATE event_version_market_settings SET show_pool=true");
         assertThat(play.guestView(lobby.id(), first.token()).marketStats()).isEqualTo(new MarketStats(1, 1, 40, 30, true));
@@ -228,6 +230,27 @@ class PlayViewContractPostgresTest extends LobbyPostgresFixture {
         var node = new JsonMapper().valueToTree(view);
         assertThat(node.propertyNames()).containsExactlyInAnyOrderElementsOf(VIEW_FIELDS);
         assertThat(node.get("serverNow").isNull()).isFalse();
+        if (view.roundId() == null) {
+            assertThat(node.get("round").isNull()).isTrue();
+            return;
+        }
+        var round = node.get("round");
+        assertThat(round.propertyNames()).containsExactlyInAnyOrder(
+            "id", "phase", "type", "stageTitle", "opensAt", "deadline", "stage");
+        var stage = round.get("stage");
+        if (view.type().equals("MARKET")) {
+            assertThat(stage.propertyNames()).containsExactlyInAnyOrder(
+                "question", "options", "correctOption", "betA", "betB", "betRevisionA",
+                "betRevisionB", "pool", "allowChange", "minBet", "maxBet", "marketStats",
+                "presetOutcomeEnabled", "marketVideoAvailable", "marketVideoStarted",
+                "marketVideoId", "image");
+        } else if (view.type().equals("QUIZ") || view.type().equals("JEOPARDY")) {
+            assertThat(stage.propertyNames()).containsExactlyInAnyOrder(
+                "question", "options", "correctOption", "chosenOption", "answerRule",
+                "correctOptions", "chosenOptions", "image");
+        } else {
+            assertThat(stage.propertyNames()).containsExactly("image");
+        }
     }
 
     private static void assertHiddenAnswer(View view) {

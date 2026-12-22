@@ -29,6 +29,70 @@ Swagger UI и `/v3/api-docs/**` открыты в `SecurityConfig` без JWT. �
 - Время передаётся в ISO-8601 (`Instant`). Серверное время в игровых снимках —
   `serverNow`.
 
+### Снимок игры (чтения и ответы команд)
+
+Все операции, возвращающие `View` (`GET /api/sessions/{id}/game`,
+`GET /api/lobby/{id}/game` и игровые команды с ответом-снимком), используют
+вложенный ответ. Изменение **несовместимо** со старым плоским JSON: backend и
+frontend нужно развёртывать одновременно, уже открытым клиентам потребуется
+перезагрузка страницы.
+
+```json
+{
+  "status": "RUNNING",
+  "scores": [],
+  "serverNow": "2026-12-22T12:00:00Z",
+  "availableBalance": 60,
+  "leaderDraw": null,
+  "round": {
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "phase": "OPEN",
+    "type": "MARKET",
+    "stageTitle": "Прогноз",
+    "opensAt": "2026-12-22T11:59:30Z",
+    "deadline": "2026-12-22T12:00:30Z",
+    "stage": {
+      "question": "Что произойдёт?",
+      "options": [{ "position": 0, "text": "Да" }, { "position": 1, "text": "Нет" }],
+      "correctOption": null,
+      "betA": 40,
+      "betB": 0,
+      "betRevisionA": 1,
+      "betRevisionB": 0,
+      "pool": null,
+      "allowChange": true,
+      "minBet": 1,
+      "maxBet": 100,
+      "marketStats": null,
+      "presetOutcomeEnabled": false,
+      "marketVideoAvailable": false,
+      "marketVideoStarted": false,
+      "marketVideoId": null,
+      "image": null
+    }
+  }
+}
+```
+
+При отсутствии активного раунда `round: null`. В `stage` присутствуют **только**
+поля типа этапа: QUIZ/JEOPARDY — `question`, `options`, `correctOption`,
+`chosenOption`, `answerRule`, `correctOptions`, `chosenOptions`, `image`;
+MARKET — поля из примера; AUCTION/CASE/ROULETTE — только `image` (остальные
+детали отдаются их отдельными эндпоинтами). В `PREPARING` вопрос скрыт, а
+правильные ответы и изображение ответа QUIZ/JEOPARDY доступны лишь в `RESULT`.
+Личные ответы и ставки не выдаются другим игрокам или ведущему. Статистика
+рынка доступна игроку лишь при включённом показе банка; `marketVideoId` —
+только ведущему после запуска видео. Баланс рулетки в общем снимке по-прежнему
+не учитывает резерв — для ставок используется отдельное состояние рулетки.
+
+Внутри фронтенда `normalizeGameView` временно переводит вложенный ответ в
+прежнюю модель `GameView` для существующих экранов. Он вызывается только
+для игровых ответов, помеченных `gameView`, включая ответы команд.
+
+> Снимок OpenAPI в `docs-portal/snapshots/0.0.1/openapi.json` относится к
+> предыдущему контракту; текущую схему следует получать из `/v3/api-docs`
+> после запуска backend. Снимок портала не регенерирован в рамках этой правки.
+
 ## Аутентификация и авторизация
 
 | Контекст | Способ | Где применяется |

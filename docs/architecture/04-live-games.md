@@ -348,6 +348,15 @@ stateDiagram-v2
 
 ### 4.1 `PlayViewReader.view(sessionId, player)`
 
+Внутренний `View` остаётся плоским для логики режимов, но HTTP-сериализация
+через `PlayViewResponse` отдаёт корневые `status`, `scores`, `serverNow`,
+`availableBalance`, `leaderDraw` и вложенный `round` (либо `null`). Раунд содержит
+`id`, `phase`, `type`, `stageTitle`, `opensAt`, `deadline` и `stage`: для
+QUIZ/JEOPARDY — вопрос, для MARKET — ставки и статистику, для остальных
+режимов — только изображение лота аукциона, если оно есть. Правила видимости
+из таблицы ниже применяются до преобразования ответа. Поля в таблице относятся
+к внутреннему `View`; на HTTP-уровне поля раунда и режима вложены.
+
 `player == null` — host-проекция (её получают ведущий и общий экран через `/api/sessions/**`); `player != null` — проекция конкретного игрока (`/api/lobby/**`).
 
 | Поле `View` | В `PREPARING` | В `OPEN` / `AWAIT_RESULT` | В `RESULT` | Игрок vs ведущий |
