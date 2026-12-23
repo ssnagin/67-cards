@@ -7,6 +7,7 @@ import { validateCaseSettings } from './case.ts'
 import { validateAuctionSettings } from './auction.ts'
 import type { ValidationIssue, ValidationResult } from './types.ts'
 
+/** Экспорт типов результата валидации для внешних потребителей. */
 export type { ValidationIssue, ValidationResult } from './types.ts'
 export { validateQuizSettings, QUIZ_ERROR } from './quiz.ts'
 export { validateJeopardySettings, JEOPARDY_ERROR } from './jeopardy.ts'
@@ -15,7 +16,12 @@ export { validateRouletteSettings, ROULETTE_ERROR } from './roulette.ts'
 export { validateCaseSettings, CASE_ERROR } from './case.ts'
 export { validateAuctionSettings, AUCTION_ERROR } from './auction.ts'
 
-// Порядок проверок сохраняет прежний приоритет сообщений в форме этапа.
+/**
+ * Запускает проверки всех настроенных блоков этапа в порядке приоритета сообщений формы.
+ *
+ * @param stage стадия игры с настройками механик
+ * @returns список нарушений; пустой список означает корректные настройки
+ */
 export function validateStageSettings(stage: GameStage): ValidationIssue[] {
   const results: ValidationResult[] = []
   if (stage.roulette) results.push(validateRouletteSettings(stage.roulette))

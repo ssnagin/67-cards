@@ -1,3 +1,4 @@
+/** Этап игры (вопрос, рынок, рулетка, кейс, аукцион, «Своя игра») с настройками механики. */
 export type GameStage = {
   id: string
   type: string
@@ -23,8 +24,10 @@ export type GameStage = {
   } | null
 }
 
+/** Настройки динамического баланса: штрафы лидерам и бонусы отстающим. */
 export type DynamicBalance = { enabled: boolean; leaderPenalties: number[]; trailingBonuses: number[]; reductionEnabled: boolean; leadThresholdPercent: number | null; reductionFaces: number }
 
+/** Черновик мероприятия: метаданные, ревизия, этапы и ссылка на опубликованную версию. */
 export type GameDraft = {
   id: string
   title: string
@@ -38,5 +41,7 @@ export type GameDraft = {
   publishedRevision: number | null
 }
 
+/** Полезная нагрузка сохранения черновика мероприятия. */
 export type SaveGame = Pick<GameDraft, 'title' | 'revision' | 'stages'> & { initialBalance?: number; transition?: GameDraft['transition']; dynamicBalance?: DynamicBalance }
+/** Минимальное представление игры для импорта/миграции старых черновиков. */
 export type LegacyGame = Pick<GameDraft, 'id' | 'title' | 'updatedAt' | 'stages'>

@@ -11,7 +11,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.Mockito.*;
 
+/**
+ * Тест пакетного чтения черновиков с аукционом: лоты и настройки загружаются
+ * одним запросом на таблицу без смешивания одинаковых stage_id разных событий.
+ */
 class GameDraftAuctionBatchPostgresTest extends LobbyPostgresFixture {
+    /** Проверяет один batch-запрос лотов/настроек, корректную привязку к событиям и ошибку при отсутствии настроек. */
     @Test
     void listsAuctionsAcrossEventsWithoutMixingRepeatedStageIds() {
         UUID stageId = UUID.randomUUID();

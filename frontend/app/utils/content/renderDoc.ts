@@ -13,6 +13,12 @@ const extensions = [
 
 // Безопасный HTML из ProseMirror JSON: generateHTML → DOMPurify.sanitize.
 // v-html допустимо только с результатом этой функции.
+/**
+ * Рендерит richText-документ Tiptap в очищенный HTML для read-only отображения.
+ *
+ * @param doc ProseMirror JSON-документ или null
+ * @returns безопасный HTML; пустая строка для пустого или повреждённого документа
+ */
 export function renderDoc(doc: JSONContent | null | undefined): string {
   if (!doc) return ''
   try {

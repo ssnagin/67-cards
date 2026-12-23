@@ -23,6 +23,16 @@ public class CurrentUserService implements CurrentUserId {
 
     private final UserRepository userRepository;
 
+    /**
+     * Возвращает текущего пользователя из контекста безопасности Spring Security.
+     * Приоритет отдаётся стабильному claim {@code uid} из access JWT; email из
+     * subject используется только как резерв для токенов, выданных до появления
+     * {@code uid}, — после смены email subject устаревает, а uid остаётся прежним.
+     *
+     * @return сущность текущего пользователя
+     * @throws NotFoundException если аутентификация отсутствует, не пройдена
+     *                           или пользователь не найден по {@code uid} либо email
+     */
     public Users getCurrentUser() {
 
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
@@ -42,6 +52,12 @@ public class CurrentUserService implements CurrentUserId {
             .orElseThrow(() -> new NotFoundException("Пользователь не найден: " + authentication.getName()));
     }
 
+    /**
+     * Возвращает идентификатор текущего пользователя.
+     *
+     * @return идентификатор из {@link #getCurrentUser()}
+     * @throws NotFoundException как в {@link #getCurrentUser()}
+     */
     @Override
     public Long getCurrentUserId() {
         return getCurrentUser().getId();

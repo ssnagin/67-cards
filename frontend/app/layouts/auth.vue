@@ -1,5 +1,7 @@
 <script setup lang="ts">
-// Layout для экранов входа/регистрации: минимальная шапка (только логотип) + контент.
+/**
+ * Layout экранов входа и регистрации: минимальная шапка с логотипом и слот контента.
+ */
 import AppHeader from '~/components/workspace/AppHeader.vue'
 </script>
 

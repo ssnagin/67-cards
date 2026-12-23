@@ -1,6 +1,10 @@
 import useAppAuth from '~/composables/auth/useAppAuth'
 
-// Middleware для защищённых страниц. 
+/**
+ * Глобальный middleware защищённых маршрутов: проверяет сессию аккаунта
+ * и перенаправляет неавторизованного пользователя на страницу входа.
+ * При недоступности проверки сессии возвращает ошибку 503.
+ */
 export default defineNuxtRouteMiddleware(async () => {
 
     const { status, ensureInitialized } = useAppAuth()

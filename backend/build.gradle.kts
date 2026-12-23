@@ -30,7 +30,7 @@ dependencies {
     implementation("org.redisson:redisson:4.7.0")
     
     // Swagger
-    // implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.1")
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.1")
 
     //Lombok
     compileOnly("org.projectlombok:lombok")

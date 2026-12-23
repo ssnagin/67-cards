@@ -13,6 +13,7 @@
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
     "lint": "eslint .",
+    "test:game-view": "node --experimental-strip-types --test test/normalizeGameView.test.mjs",
     "lint:fix": "eslint . --fix"
   },
   "dependencies": {

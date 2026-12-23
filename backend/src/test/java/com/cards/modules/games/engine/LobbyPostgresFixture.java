@@ -45,6 +45,12 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+/**
+ * Общая основа интеграционных тестов лобби и игрового движка на реальном PostgreSQL.
+ * Для каждого теста создаёт отдельную схему, применяет Flyway baseline, поднимает
+ * сервисы с транзакционным прокси и предоставляет помощников для публикации игры
+ * и управления временем раунда. Без Docker и без CARDS_GAME_TEST_JDBC_URL тесты пропускаются.
+ */
 abstract class LobbyPostgresFixture {
     private static final String TEST_USER = "cards_test";
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -63,6 +69,10 @@ abstract class LobbyPostgresFixture {
     long owner;
     long other;
 
+    /**
+     * Определяет адрес тестового PostgreSQL: использует внешний сервер из окружения
+     * или запускает контейнер с PostgreSQL, если доступен Docker.
+     */
     @BeforeAll
     static void startDatabase() {
         jdbcUrl = System.getenv("CARDS_GAME_TEST_JDBC_URL");
@@ -81,11 +91,18 @@ abstract class LobbyPostgresFixture {
         jdbcUrl = "jdbc:postgresql://%s:%d/%s".formatted(postgres.getHost(), postgres.getMappedPort(5432), TEST_USER);
     }
 
+    /**
+     * Останавливает тестовый контейнер PostgreSQL, если он был запущен.
+     */
     @AfterAll
     static void stopDatabase() {
         if (postgres != null) postgres.stop();
     }
 
+    /**
+     * Создаёт уникальную схему, применяет миграции Flyway, настраивает JPA/JDBC
+     * и собирает сервисы с транзакционным прокси и тестовыми пользователями.
+     */
     @BeforeEach
     void setUp() {
         schema = "lobby_test_" + UUID.randomUUID().toString().replace("-", "");
@@ -122,18 +139,31 @@ abstract class LobbyPostgresFixture {
         buzzer = transactional(new JeopardyBuzzer(db), JeopardyBuzzer.class, transaction);
     }
 
+    /**
+     * Закрывает EntityManagerFactory и удаляет созданную тестом схему.
+     */
     @AfterEach
     void dropSchema() {
         if (entityManagerFactory != null) entityManagerFactory.destroy();
         if (db != null) db.execute("DROP SCHEMA " + schema + " CASCADE");
     }
 
+    /**
+     * Создаёт черновик события, публикует его и открывает лобби от имени владельца.
+     *
+     * @return сессия ведущего с кодом и приглашением
+     */
     LobbyModels.HostSession openPublishedRoom() {
         UUID eventId = saveDraft();
         games.publish(eventId, owner, 1);
         return lobbies.open(eventId, owner);
     }
 
+    /**
+     * Сохраняет тестовый черновик события с одной стадией викторины.
+     *
+     * @return идентификатор созданного события
+     */
     UUID saveDraft() {
         UUID id = UUID.randomUUID();
         var stage = new GameModels.Stage(UUID.randomUUID(), "QUIZ", "Астрономия", "astronomy");
@@ -141,6 +171,13 @@ abstract class LobbyPostgresFixture {
         return id;
     }
 
+    /**
+     * Вставляет тестового пользователя напрямую в PostgreSQL.
+     *
+     * @param email email пользователя
+     * @param username имя пользователя
+     * @return идентификатор созданного пользователя
+     */
     private long insertUser(String email, String username) {
         return db.queryForObject("""
             INSERT INTO users (email, username, password_hash, role, created_at)
@@ -148,6 +185,11 @@ abstract class LobbyPostgresFixture {
             """, Long.class, email, username);
     }
 
+    /**
+     * Создаёт тестовую карточку с текстовым вопросом и двумя вариантами ответа.
+     *
+     * @return карточка для стадии викторины
+     */
     static Card question() {
         var block = new ContentBlock();
         block.setType("text");
@@ -161,22 +203,47 @@ abstract class LobbyPostgresFixture {
         return card;
     }
 
+    /**
+     * Генерирует случайный массив из 32 байт для HMAC-ключа и секрета входа.
+     *
+     * @return случайные байты
+     */
     static byte[] randomBytes() {
         byte[] bytes = new byte[32];
         RANDOM.nextBytes(bytes);
         return bytes;
     }
 
+    /**
+     * Генерирует Base64URL-секрет запроса входа без padding.
+     *
+     * @return секрет для заголовка X-Join-Request-Secret
+     */
     static String joinSecret() {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes());
     }
 
+    /**
+     * Оборачивает сервис в прокси с транзакционным интерцептором Spring.
+     *
+     * @param service исходный экземпляр сервиса
+     * @param type интерфейс или класс, который должен получить прокси
+     * @param transaction транзакционный интерцептор
+     * @param <T> тип сервиса
+     * @return прокси с поддержкой транзакций
+     */
     static <T> T transactional(T service, Class<T> type, TransactionInterceptor transaction) {
         var proxy = new ProxyFactory(service);
         proxy.addAdvice(transaction);
         return type.cast(proxy.getProxy());
     }
 
+    /**
+     * Сдвигает дедлайн раунда в прошлое и проверяет, что чтение хоста переводит раунд в OPEN.
+     *
+     * @param session идентификатор сессии
+     * @param round идентификатор раунда
+     */
     final void makeRoundReady(UUID session, UUID round) {
         db.update("UPDATE game_rounds SET deadline=clock_timestamp()+(deadline-opened_at), opened_at=clock_timestamp()-interval '1 millisecond' WHERE id=?", round);
         assertThat(play.hostView(session, owner).phase()).isEqualTo("OPEN");

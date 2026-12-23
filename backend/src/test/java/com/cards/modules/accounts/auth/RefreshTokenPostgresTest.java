@@ -17,6 +17,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+/**
+ * Интеграционные тесты RefreshTokenService на PostgreSQL: ротация в семействе,
+ * отзыв всей семьи при повторе старого токена, истечение и logout текущей цепочки.
+ */
 class RefreshTokenPostgresTest {
     private static final String USER = "cards_test";
     private static GenericContainer<?> postgres;
@@ -27,6 +31,7 @@ class RefreshTokenPostgresTest {
     private RefreshTokenService tokens;
     private long userId;
 
+    /** Запускает тестовый контейнер PostgreSQL или использует внешний сервер из окружения. */
     @BeforeAll
     static void startDatabase() {
         jdbcUrl = System.getenv("CARDS_GAME_TEST_JDBC_URL");
@@ -43,11 +48,13 @@ class RefreshTokenPostgresTest {
         jdbcUrl = "jdbc:postgresql://%s:%d/%s".formatted(postgres.getHost(), postgres.getMappedPort(5432), USER);
     }
 
+    /** Останавливает контейнер PostgreSQL, если он запускался тестом. */
     @AfterAll
     static void stopDatabase() {
         if (postgres != null) postgres.stop();
     }
 
+    /** Создаёт отдельную схему, применяет миграции Flyway и создаёт тестового пользователя. */
     @BeforeEach
     void setUp() {
         schema = "refresh_test_" + UUID.randomUUID().toString().replace("-", "");
@@ -59,11 +66,13 @@ class RefreshTokenPostgresTest {
         userId = db.queryForObject("INSERT INTO users(email, username, password_hash, role, created_at) VALUES (?, 'Игрок', 'hash', 'USER', now()) RETURNING id", Long.class, "refresh@example.com");
     }
 
+    /** Удаляет созданную тестом схему. */
     @AfterEach
     void dropSchema() {
         if (db != null) db.execute("DROP SCHEMA " + schema + " CASCADE");
     }
 
+    /** Проверяет хеширование токенов, ротацию, сохранение family_id и отзыв семьи при повторе старого токена. */
     @Test
     void rotatesTokensAndReuseRevokesTheWholeFamily() {
         String first = tokens.issue(userId);
@@ -83,6 +92,7 @@ class RefreshTokenPostgresTest {
         assertThatThrownBy(() -> tokens.rotate(third.refreshToken())).isInstanceOf(InvalidRefreshTokenException.class);
     }
 
+    /** Проверяет отказ для истёкшего, неизвестного и пустого refresh-токена. */
     @Test
     void rejectsExpiredAndUnknownTokens() {
         String issued = tokens.issue(userId);
@@ -92,6 +102,7 @@ class RefreshTokenPostgresTest {
         assertThatThrownBy(() -> tokens.rotate(" ")).isInstanceOf(InvalidRefreshTokenException.class);
     }
 
+    /** Проверяет, что отзыв семьи одного устройства не затрагивает другое устройство. */
     @Test
     void logoutRevokesOnlyTheCurrentLoginChain() {
         String firstDevice = tokens.issue(userId);
@@ -101,6 +112,7 @@ class RefreshTokenPostgresTest {
         assertThat(tokens.rotate(secondDevice).userId()).isEqualTo(userId);
     }
 
+    /** Проверяет отзыв всех активных refresh-токенов пользователя. */
     @Test
     void revokeAllForUserRevokesEveryDevice() {
         String first = tokens.issue(userId);

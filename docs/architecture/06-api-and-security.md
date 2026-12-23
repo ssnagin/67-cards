@@ -12,6 +12,23 @@
 - Идентификаторы: мероприятия, версии, сессии, раунды, игроки, команды (`commandId`), изображения и видео — `UUID`; `deckId`/`cardId`/`categoryId` — строковые идентификаторы MongoDB (`deckId` в медиа-маршрутах проверяется регулярным выражением `[a-fA-F0-9]{24}`, см. `ImageController.deckScope`).
 - Времена в DTO — ISO-8601 (`Instant`), отсчёт времени и исходы определяются сервером; в игровых снимках передаётся `serverNow`.
 
+### Swagger и OpenAPI
+
+- Подключён `springdoc-openapi-starter-webmvc-ui:3.1.1`; метаданные, контакт, лицензия,
+  канонические теги и схемы безопасности `bearerAuth`/`playerToken` задаются в
+  `bootstrap/OpenApiConfig`.
+- `SecurityConfig` разрешает без JWT `/swagger-ui/**`, `/swagger-ui.html`,
+  `/v3/api-docs/**` и `/v3/api-docs.yaml`. Отключение или ограничение Swagger в
+  production отдельным флагом пока не реализовано — это открытый эксплуатационный вопрос.
+- Все 82 операции контроллеров снабжены `@Operation`/`@ApiResponses`; у операций есть
+  описания параметров, тел запросов, примеры и описания DTO-схем. Интерактивный UI:
+  `http://127.0.0.1:16768/swagger-ui/index.html`; JSON:
+  `http://127.0.0.1:16768/v3/api-docs`.
+- Снимок для портала хранится в `docs-portal/snapshots/0.0.1/openapi.json` и
+  проверяется `docs-portal/scripts/check-openapi.mjs` (82 операции, описания,
+  ответы, параметры, requestBody, примеры и схемы). Обзор API и порядок обновления
+  снимка — в [`docs/api/README.md`](../api/README.md).
+
 ### DTO и валидация
 
 - Входные/выходные контракты — в основном Java `record` с Jakarta Validation (`@Valid`, `@NotNull`, `@NotBlank`, `@Size`, `@Min`, `@Max`, `@Pattern`, `@Email`, `@AssertTrue`). Примеры: `GameModels`, `LobbyModels`, `PlayController` (вложенные record-запросы), `RegisterRequest`, `LoginRequest`.
@@ -461,7 +478,7 @@ flowchart LR
 
 - Access-JWT нельзя отозвать до истечения срока (до 15 минут); `/logout` отзывает только refresh-семью. При утечке access-токена он действует до `exp`.
 - Нет rate limiting для `/api/auth/login`, `/api/auth/register`, `/api/auth/refresh`; `LobbyJoinLimiter` действует только на join и хранится в памяти процесса.
-- Нет проверки сложности пароля сверх длины 8..72 и нет подтверждения email/сброса пароля; `username` не уникален; email сравнивается без нормализации регистра.
+- Нет проверки сложности пароля сверх длины 8..72 и нет подтверждения email/сброса пароля; `username` уникален на уровне PostgreSQL и проверяется при регистрации, но смена имени в профиле не преобразует конфликт уникальности в понятную ошибку API; email сравнивается без нормализации регистра.
 - `Role.ADMIN` не используется; отдельного административного контура и аудита административных действий нет.
 - Токены фронтенда хранятся в cookie, которыми управляет NuxtAuth (`67cards.token`, `67cards.refresh`); в `nuxt.config.ts` заданы `sameSite: 'lax'` и `maxAge`, `secure` выставляется на HTTPS плагином `00.auth-config.ts`, но `httpOnly` в конфигурации не задан. При XSS возможна кража токенов; CSP `nuxt-security` снижает поверхность, но не устраняет риск. CSRF отключён, поскольку API не использует автоматически отправляемые cookie для аутентификации (запросы несут `Authorization` вручную через `credentials: 'omit'`).
 - Токен игрока и сохранённые сессии лобби фронтенд хранит в `sessionStorage`/`localStorage` (`67cards:lobby:*`); это удобно для переподключения, но означает зависимость от XSS на том же origin.

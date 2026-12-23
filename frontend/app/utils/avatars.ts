@@ -19,6 +19,7 @@ import avatar18 from '~/assets/avatars/avatar-18.svg?url'
 import avatar19 from '~/assets/avatars/avatar-19.svg?url'
 import avatar20 from '~/assets/avatars/avatar-20.svg?url'
 
+/** Список предустановленных аватаров игрока с адресами SVG-ассетов. */
 export const AVATARS = [
   { id: 'avatar-01', url: avatar01 }, { id: 'avatar-02', url: avatar02 },
   { id: 'avatar-03', url: avatar03 }, { id: 'avatar-04', url: avatar04 },
@@ -32,6 +33,7 @@ export const AVATARS = [
   { id: 'avatar-19', url: avatar19 }, { id: 'avatar-20', url: avatar20 },
 ] as const
 
+/** Допустимый идентификатор аватара вида avatar-01…avatar-20. */
 export type AvatarId = (typeof AVATARS)[number]['id']
 
 const BY_ID = new Map<string, string>(AVATARS.map(item => [item.id, item.url]))
@@ -39,6 +41,7 @@ const TONES = ['#D95F3E', '#F29849', '#338E9B', '#7BAAA3', '#1C4D71', '#B94B30']
 
 const AVATAR_STORAGE_KEY = '67cards:avatar'
 
+/** Проверяет, что строка является известным идентификатором аватара. */
 export function isAvatarId(value: unknown): value is AvatarId {
   return typeof value === 'string' && BY_ID.has(value)
 }
@@ -51,23 +54,28 @@ export function fallbackAvatarId(seed: string | null | undefined): AvatarId {
   return AVATARS[Math.abs(hash) % AVATARS.length]!.id
 }
 
+/** Возвращает валидный аватар или стабильно подставляет запасной по seed. */
 export function resolvedAvatarId(avatar: string | null | undefined, seed?: string | null): AvatarId {
   return isAvatarId(avatar) ? avatar : fallbackAvatarId(seed)
 }
 
+/** Возвращает URL SVG-ассета для выбранного или запасного аватара. */
 export function avatarUrl(avatar: string | null | undefined, seed?: string | null): string {
   return BY_ID.get(resolvedAvatarId(avatar, seed))!
 }
 
+/** Возвращает цвет акцента для аватара по его номеру. */
 export function avatarTone(avatar: string | null | undefined, seed?: string | null): string {
   const id = resolvedAvatarId(avatar, seed)
   return TONES[(Number(id.slice(-2)) - 1) % TONES.length]!
 }
 
+/** Выбирает случайный аватар из предустановленного набора. */
 export function randomAvatarId(): AvatarId {
   return AVATARS[Math.floor(Math.random() * AVATARS.length)]!.id
 }
 
+/** Читает сохранённый аватар из localStorage; вне браузера или при ошибке возвращает null. */
 export function readStoredAvatar(): AvatarId | null {
   if (typeof window === 'undefined') return null
   try {
@@ -76,6 +84,7 @@ export function readStoredAvatar(): AvatarId | null {
   } catch { return null }
 }
 
+/** Сохраняет выбранный аватар в localStorage, игнорируя недоступность хранилища. */
 export function storeAvatar(id: AvatarId) {
   if (typeof window === 'undefined') return
   try { window.localStorage.setItem(AVATAR_STORAGE_KEY, id) } catch { /* localStorage may be unavailable */ }

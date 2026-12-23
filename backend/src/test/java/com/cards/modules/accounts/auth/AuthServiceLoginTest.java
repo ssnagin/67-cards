@@ -21,6 +21,10 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+/**
+ * Интеграционные тесты входа и refresh-токенов с настоящим DaoAuthenticationProvider:
+ * вход по имени или email, приоритет email, защита от перенаправления токенов и отзыв семьи.
+ */
 class AuthServiceLoginTest {
     private static final String EMAIL = "maria@example.com";
     private static final String NAME = "Мария";
@@ -38,6 +42,7 @@ class AuthServiceLoginTest {
         return user;
     }
 
+    /** Настраивает реальный провайдер аутентификации Spring и моки репозитория/токенов. */
     @BeforeEach
     void configureAuthentication() {
         // Real Spring authentication keeps the password check and principal mapping under test.
@@ -55,12 +60,14 @@ class AuthServiceLoginTest {
         when(tokens.issue(42L)).thenReturn("refresh");
     }
 
+    /** Проверяет, что вход по username и по email выдаёт пару токенов одному владельцу. */
     @ParameterizedTest
     @ValueSource(strings = {NAME, EMAIL})
     void bothIdentifiersIssueTokensForTheSameAccount(String identifier) {
         assertLogin(identifier);
     }
 
+    /** Проверяет успешный вход и выдачу access/refresh-токенов для указанного идентификатора. */
     private void assertLogin(String identifier) {
         assertThat(service.login(new LoginRequest(identifier, PASSWORD)))
             .isEqualTo(new LoginResponse("access", "Bearer", "refresh"));
@@ -69,12 +76,14 @@ class AuthServiceLoginTest {
         verify(tokens).issue(42L);
     }
 
+    /** Проверяет, что access-JWT выпущен для email-принципала с ролью ROLE_USER. */
     private void verifyPrincipal() {
         verify(jwt).generateAccessToken(argThat(details ->
             EMAIL.equals(details.getUsername()) && details.getAuthorities().stream()
                 .anyMatch(a -> "ROLE_USER".equals(a.getAuthority()))), eq(42L));
     }
 
+    /** Проверяет, что совпадение чужого username с email не перенаправляет токены другому аккаунту. */
     @Test
     void anotherUsernameMatchingThePrincipalEmailCannotRedirectTokens() {
         var other = account(99L, "other@example.com", EMAIL);
@@ -83,6 +92,7 @@ class AuthServiceLoginTest {
         verifyNoMoreInteractions(jwt, tokens);
     }
 
+    /** Проверяет, что при неверном пароле или неизвестном идентификаторе токены не выпускаются. */
     @ParameterizedTest
     @ValueSource(strings = {NAME, EMAIL, "unknown", "unknown@example.com"})
     void invalidCredentialsNeverIssueTokens(String identifier) {
@@ -91,6 +101,7 @@ class AuthServiceLoginTest {
         verifyNoInteractions(jwt, tokens);
     }
 
+    /** Проверяет, что исчезновение аккаунта во время аутентификации не приводит к выдаче токенов. */
     @Test
     void lostAccountDuringLoginCannotReceiveTokens() {
         when(users.findByUsername(NAME)).thenReturn(Optional.of(account)).thenReturn(Optional.empty());
@@ -101,6 +112,7 @@ class AuthServiceLoginTest {
         verifyNoInteractions(jwt, tokens);
     }
 
+    /** Проверяет ротацию refresh-токена для исходного пользователя и выдачу нового access-JWT. */
     @Test
     void rotatesForTheOriginalUser() {
         when(tokens.rotate("old")).thenReturn(new RefreshTokenService.Rotation(42L, UUID.randomUUID(), "new"));
@@ -110,6 +122,7 @@ class AuthServiceLoginTest {
         verifyNoMoreInteractions(tokens);
     }
 
+    /** Проверяет отказ в refresh, если владелец токена был удалён. */
     @Test
     void deletedAccountCannotRefresh() {
         when(tokens.rotate("old")).thenReturn(new RefreshTokenService.Rotation(99L, UUID.randomUUID(), "new"));
@@ -117,6 +130,7 @@ class AuthServiceLoginTest {
         verifyNoInteractions(jwt);
     }
 
+    /** Проверяет, что logout отзывает только переданную семью refresh-токенов. */
     @Test
     void logoutRevokesOnlyThePresentedFamily() {
         service.logout("current");

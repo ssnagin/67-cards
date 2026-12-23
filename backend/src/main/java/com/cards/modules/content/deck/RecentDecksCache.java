@@ -22,6 +22,17 @@ import lombok.extern.slf4j.Slf4j;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
+/**
+ * Кэш первой страницы недавних колод пользователя в Redis (Redisson).
+ * Ключ — {@code "cards:recent-decks:v1:" + ownerId}, TTL опубликованного снимка —
+ * 10 минут; страница фиксирована: 10 записей, сортировка по {@code updatedAt}
+ * (убывание) и {@code id} (возрастание). При промахе кэша один запрос занимает
+ * маркер загрузки ({@code loading:<uuid>}, TTL 2 секунды) и публикует результат
+ * через compare-and-set, чтобы инвалидация не была затёрта устаревшими данными;
+ * остальные запросы возвращают собственную выборку без публикации. Инвалидация
+ * удаляет ключ целиком. Ошибки Redis и сериализации логируются на уровне debug
+ * и не прерывают обработку запроса.
+ */
 @Component
 @RequiredArgsConstructor
 @Slf4j
@@ -35,6 +46,16 @@ class RecentDecksCache {
     private final RedissonClient redis;
     private final ObjectMapper json;
 
+    /**
+     * Возвращает первую страницу недавних колод: из кэша, если снимок валиден,
+     * иначе выполняет загрузку через {@code load}. Публикация в кэш выполняется
+     * только запросом, захватившим маркер загрузки, и только пока маркер не
+     * инвалидирован (compare-and-set по ожидаемому маркеру).
+     *
+     * @param ownerId идентификатор пользователя-владельца колод
+     * @param load    поставщик данных, загружающий страницу из источника
+     * @return первая страница недавних колод пользователя
+     */
     Page<Deck> getOrLoad(Long ownerId, Supplier<Page<Deck>> load) {
         RBucket<String> cache = bucket(ownerId);
         String marker = LOADING + UUID.randomUUID();
@@ -64,6 +85,12 @@ class RecentDecksCache {
         return page;
     }
 
+    /**
+     * Инвалидирует кэш недавних колод пользователя, удаляя ключ целиком.
+     * Вызывается при любых изменениях содержимого колод владельца.
+     *
+     * @param ownerId идентификатор пользователя-владельца колод
+     */
     void invalidate(Long ownerId) {
         try {
             bucket(ownerId).delete();
@@ -72,9 +99,22 @@ class RecentDecksCache {
         }
     }
 
+    /**
+     * Возвращает Redis-бакет снимка недавних колод пользователя.
+     *
+     * @param ownerId идентификатор владельца колод
+     * @return бакет для чтения, записи и инвалидации снимка
+     */
     private RBucket<String> bucket(Long ownerId) {
         return redis.getBucket("cards:recent-decks:v1:" + ownerId, StringCodec.INSTANCE);
     }
 
+    /**
+     * Сериализованный в Redis снимок первой страницы колод и общего числа записей.
+     * Нужен, чтобы восстановить {@link Page} без повторного обращения к MongoDB.
+     *
+     * @param decks колоды первой страницы
+     * @param total общее число колод владельца
+     */
     private record Snapshot(List<Deck> decks, long total) {}
 }

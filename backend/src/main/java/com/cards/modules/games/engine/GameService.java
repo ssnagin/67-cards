@@ -18,32 +18,90 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
+/**
+ * Сервис мероприятий (игр): управляет черновиками событий и их сценариями из этапов
+ * (квизы, «Своя игра», кейсы, рулетка, аукцион, рынок прогнозов), а также игровыми настройками.
+ * Публикует черновик в фиксированную версию сценария, по которой проводится живая игра:
+ * черновик редактируется свободно, опубликованная версия остаётся неизменяемым снимком.
+ */
 @Service
 public class GameService {
     private final JdbcTemplate db;
     private final GameVersionWriter versionWriter;
     private final GameDraftReader draftReader;
 
+    /**
+     * Создаёт сервис, связывая прямые запросы к таблицам мероприятий со вспомогательными компонентами:
+     * {@link GameVersionWriter} записывает опубликованные версии сценария,
+     * {@link GameDraftReader} собирает черновики из таблиц draft-этапов и их настроек.
+     *
+     * @param db     шаблон JDBC для операций с таблицами мероприятий
+     * @param cards  сервис колод для чтения карточек при публикации
+     * @param access сервис доступа для проверки прав на коллекции
+     * @param json   маппер JSON для снимков вопросов
+     */
     public GameService(JdbcTemplate db, CardService cards, AccessService access, ObjectMapper json) {
         this.db = db;
         this.versionWriter = new GameVersionWriter(db, cards, access, json);
         this.draftReader = new GameDraftReader(db);
     }
 
+    /**
+     * Возвращает все черновики мероприятий, принадлежащие указанному владельцу,
+     * отсортированные по дате обновления.
+     *
+     * @param owner идентификатор владельца; чужие мероприятия в выборку не попадают
+     * @return список черновиков мероприятий
+     */
     public List<Draft> list(Long owner) {
         return draftReader.list(owner);
     }
 
+    /**
+     * Возвращает черновик мероприятия по идентификатору вместе с этапами и настройками.
+     * Черновик находится только если он принадлежит указанному владельцу; проверка владения
+     * выполняется на уровне запроса к базе.
+     *
+     * @param id    идентификатор мероприятия
+     * @param owner идентификатор владельца (проверка владения)
+     * @return черновик мероприятия
+     * @throws NotFoundException если мероприятие не найдено или принадлежит другому пользователю
+     */
     public Draft get(UUID id, Long owner) {
         return draftReader.get(id, owner);
     }
 
+    /**
+     * Удаляет мероприятие и связанный с ним черновик в транзакции. Условие по owner_id гарантирует,
+     * что удалить можно только своё мероприятие; если строка не удалена, операция считается ошибкой.
+     *
+     * @param id    идентификатор мероприятия
+     * @param owner идентификатор владельца
+     * @throws NotFoundException если мероприятие не найдено или не принадлежит владельцу
+     */
     @Transactional
     public void delete(UUID id, long owner) {
         int removed = db.update("DELETE FROM events WHERE id=? AND owner_id=?", id, owner);
         if (removed == 0) throw new NotFoundException("Игра не найдена");
     }
 
+    /**
+     * Сохраняет черновик мероприятия целиком в транзакции. Сначала валидирует этапы и настройки
+     * динамического баланса. При revision == 0 создаёт новое мероприятие; повтор той же записи с тем же
+     * идентификатором и содержимым идемпотентно возвращает существующий черновик (защита от потерянного
+     * ответа), иначе сообщает, что идентификатор занят. При revision != 0 блокирует строку (FOR UPDATE)
+     * и сверяет ревизию: при конфликте с уже изменённым черновиком выбрасывается исключение.
+     * Этапы перезаписываются целиком; для старых клиентов без настроек квиза существующие настройки
+     * квиза сохраняются.
+     *
+     * @param id      идентификатор мероприятия (при создании — новый)
+     * @param owner   идентификатор владельца
+     * @param request содержимое черновика: название, этапы, стартовый баланс, настройки перехода и
+     *                динамического баланса, а также ожидаемая ревизия
+     * @return актуальный черновик мероприятия после сохранения
+     * @throws IllegalArgumentException если данные невалидны, идентификатор уже занят или ревизия устарела
+     * @throws NotFoundException        если при обновлении мероприятие не найдено или не принадлежит владельцу
+     */
     @Transactional
     public Draft save(UUID id, Long owner, SaveRequest request) {
         checkStages(request.stages());
@@ -93,6 +151,14 @@ public class GameService {
         return get(id, owner);
     }
 
+    /**
+     * Сохраняет настройки динамического баланса мероприятия и модификаторы очков по трём призовым местам.
+     * Обе таблицы перезаписываются через UPSERT, поэтому метод безопасен для повторного вызова
+     * в рамках одной транзакции сохранения.
+     *
+     * @param event    идентификатор мероприятия
+     * @param settings настройки динамического баланса: включение, порог отрыва лидера, штрафы лидера и бонусы отстающим
+     */
     private void saveDynamicBalance(UUID event, GameModels.DynamicBalance settings) {
         db.update("""
             INSERT INTO event_dynamic_balance(event_id,enabled,reduction_enabled,lead_threshold_percent,reduction_faces)
@@ -108,6 +174,14 @@ public class GameService {
             event, settings.leaderPenalties().get(2), settings.trailingBonuses().get(2));
     }
 
+    /**
+     * Нормализует список этапов для сравнения при идемпотентной проверке повторной записи: подставляет
+     * настройки квиза по умолчанию и упорядочивает цены категорий «Своей игры» по идентификатору карточки.
+     * Результат эквивалентен исходному списку для целей сравнения, но не зависит от порядка в данных.
+     *
+     * @param stages исходный список этапов
+     * @return нормализованный список этапов
+     */
     private List<Stage> normalizeStages(List<Stage> stages) {
         return stages.stream().map(stage -> {
             if (stage.type().equals("QUIZ") && stage.quiz() == null) return new Stage(stage.id(), stage.type(), stage.title(), stage.deckId(), new GameModels.QuizSettings(30, 100, 0, 0), null);
@@ -119,6 +193,14 @@ public class GameService {
         }).toList();
     }
 
+    /**
+     * Проверяет список этапов перед сохранением: допустимость типов этапов, настройки кейса, рулетки,
+     * аукциона, «Своей игры» и рынка прогнозов, а также отсутствие повторяющихся идентификаторов этапов.
+     * Вызывается до любых изменений в базе.
+     *
+     * @param stages список этапов сценария
+     * @throws IllegalArgumentException если тип неизвестен, настройки невалидны или этап повторяется
+     */
     private void checkStages(List<Stage> stages) {
         var ids = new HashSet<UUID>();
         for (Stage stage : stages) {
@@ -156,6 +238,14 @@ public class GameService {
         }
     }
 
+    /**
+     * Проверяет настройки кейса: от 1 до 50 секторов, допустимый режим запуска, уникальные идентификаторы
+     * и непустые названия секторов, корректные эффекты POINTS/PERCENT и суммарный вес больше нуля.
+     * Используется и при сохранении черновика, и при публикации версии.
+     *
+     * @param settings настройки кейса этапа
+     * @throws IllegalArgumentException если настройки кейса невалидны
+     */
     static void checkCase(GameModels.CaseSettings settings) {
         if (settings == null || settings.sectors() == null || settings.sectors().isEmpty() || settings.sectors().size() > 50) throw new IllegalArgumentException("Добавьте от одного до 50 секторов кейса");
         if (settings.launchMode() == null || !List.of("AUTO", "HOST").contains(settings.launchMode())) throw new IllegalArgumentException("Выберите режим запуска кейса");
@@ -173,6 +263,16 @@ public class GameService {
         if (totalWeight <= 0) throw new IllegalArgumentException("Хотя бы один сектор кейса должен иметь вес больше нуля");
     }
 
+    /**
+     * Записывает этапы сценария в таблицы черновика (event_draft_stages и настройки по типам этапов),
+     * полностью перезаписывая предыдущее состояние. Вызывается внутри транзакции сохранения; этапы
+     * должны быть уже проверены {@link #checkStages}. Для рынка прогнозов дополнительно проверяется,
+     * что видео принадлежит этому мероприятию.
+     *
+     * @param id     идентификатор мероприятия
+     * @param stages список этапов для записи в черновик
+     * @throws IllegalArgumentException если видео рынка не принадлежит мероприятию
+     */
     private void saveStages(UUID id, List<Stage> stages) {
         for (int position = 0; position < stages.size(); position++) {
             Stage stage = stages.get(position);
@@ -218,6 +318,17 @@ public class GameService {
         }
     }
 
+    /**
+     * Блокирует строку мероприятия на время транзакции (SELECT ... FOR UPDATE) и сверяет текущую ревизию
+     * с ожидаемой: так черновик защищён от конкурентных изменений и устаревших клиентов. Проверка владения
+     * выполняется вместе с блокировкой.
+     *
+     * @param id               идентификатор мероприятия
+     * @param owner            идентификатор владельца
+     * @param expectedRevision ревизия черновика, которую клиент считает актуальной
+     * @throws NotFoundException        если мероприятие не найдено или не принадлежит владельцу
+     * @throws IllegalArgumentException если черновик уже изменён (конфликт ревизий)
+     */
     private void lockDraft(UUID id, Long owner, long expectedRevision) {
         long revision = db.query("SELECT revision FROM events WHERE id = ? AND owner_id = ? FOR UPDATE",
             (rows, row) -> rows.getLong(1), id, owner).stream().findFirst()
@@ -227,16 +338,53 @@ public class GameService {
         }
     }
 
+    /**
+     * Публикует черновик мероприятия в версию сценария в транзакции. Если эта ревизия уже опубликована,
+     * повторный вызов ничего не меняет и возвращает текущий черновик (идемпотентность).
+     *
+     * @param id       идентификатор мероприятия
+     * @param owner    идентификатор владельца
+     * @param revision публикуемая ревизия черновика
+     * @return актуальный черновик мероприятия
+     * @throws IllegalArgumentException если сценарий пуст или содержимое невалидно
+     * @throws NotFoundException        если мероприятие не найдено или не принадлежит владельцу
+     */
     @Transactional
     public Draft publish(UUID id, Long owner, long revision) {
         return publish(id, owner, revision, false);
     }
 
+    /**
+     * Принудительно публикует черновик заново, даже если эта ревизия уже была опубликована ранее:
+     * создаёт новую версию сценария и переназначает её мероприятию. Работает в транзакции.
+     *
+     * @param id       идентификатор мероприятия
+     * @param owner    идентификатор владельца
+     * @param revision публикуемая ревизия черновика
+     * @return актуальный черновик мероприятия
+     * @throws IllegalArgumentException если сценарий пуст или содержимое невалидно
+     * @throws NotFoundException        если мероприятие не найдено или не принадлежит владельцу
+     */
     @Transactional
     public Draft publishFresh(UUID id, Long owner, long revision) {
         return publish(id, owner, revision, true);
     }
 
+    /**
+     * Общая реализация публикации: блокирует черновик и сверяет ревизию, проверяет наличие этапов,
+     * затем берёт транзакционные advisory-блокировки на все используемые коллекции в отсортированном
+     * порядке (чтобы параллельные публикации пересекающихся наборов не вызывали взаимные блокировки),
+     * записывает неизменяемую версию сценария через {@link GameVersionWriter} и привязывает её
+     * к мероприятию как опубликованную.
+     *
+     * @param id       идентификатор мероприятия
+     * @param owner    идентификатор владельца
+     * @param revision публикуемая ревизия черновика
+     * @param fresh    если true — публиковать заново даже при совпадении уже опубликованной ревизии
+     * @return актуальный черновик мероприятия
+     * @throws IllegalArgumentException если сценарий пуст или содержимое невалидно
+     * @throws NotFoundException        если мероприятие не найдено или не принадлежит владельцу
+     */
     private Draft publish(UUID id, Long owner, long revision, boolean fresh) {
         lockDraft(id, owner, revision);
         Draft draft = get(id, owner);

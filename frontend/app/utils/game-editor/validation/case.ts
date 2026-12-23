@@ -1,8 +1,13 @@
 import type { GameStage } from '../../../types/content/game.ts'
 import { invalidResult, issue, validResult, type ValidationResult } from './types.ts'
 
+/** Текст ошибки для блока кейса. */
 export const CASE_ERROR = 'Проверьте режим запуска, названия, веса и эффекты секторов кейса.'
 
+/** Валидирует настроек кейса: проверяет режим запуска, число и названия секторов, веса и параметры эффектов.
+ * @param caseSettings проверяемые настройки этапа
+ * @returns результат валидации без исключений
+ */
 export function validateCaseSettings(caseSettings: NonNullable<GameStage['caseSettings']>): ValidationResult {
   const launchValid = caseSettings.launchMode === 'AUTO' || caseSettings.launchMode === 'HOST'
   const countValid = caseSettings.sectors.length >= 1 && caseSettings.sectors.length <= 50

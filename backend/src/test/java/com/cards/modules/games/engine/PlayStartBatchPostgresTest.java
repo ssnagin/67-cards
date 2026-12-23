@@ -15,7 +15,12 @@ import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.spy;
 
+/**
+ * Тест старта игры на PostgreSQL: старт отклоняется без начального баланса, начисляет
+ * INITIAL только активным игрокам одним batch-INSERT и идемпотентен при повторе.
+ */
 class PlayStartBatchPostgresTest extends LobbyPostgresFixture {
+    /** Проверяет отказ без настройки баланса, один INSERT на 30 активных игроков и пропуск ушедшего игрока. */
     @Test
     void startCreditsOnlyActivePlayersOnce() {
         var room = openPublishedRoom();

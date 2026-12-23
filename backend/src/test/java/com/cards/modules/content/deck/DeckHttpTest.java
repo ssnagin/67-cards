@@ -26,6 +26,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+/**
+ * HTTP-тесты колод: права владельца и публичность, режимы игры, пагинация, категории, валидация и удаление.
+ */
 class DeckHttpTest extends AuthenticatedApiTest {
     private static final String DECKS = "/api/decks";
     private static final String DECK = DECKS + "/{id}";
@@ -36,6 +39,7 @@ class DeckHttpTest extends AuthenticatedApiTest {
     private String ownerToken;
     private String otherToken;
 
+    /** Проверяет сценарий: категории принадлежит в коллекция и не может быть удалён пока используется. */
     @Test
     void categoriesBelongToCollectionAndCannotBeDeletedWhileUsed() throws Exception {
         Deck deck = saveDeck(ownerId, "Поле", false); deck.setType(DeckType.JEOPARDY); deck = decks.save(deck);
@@ -49,6 +53,7 @@ class DeckHttpTest extends AuthenticatedApiTest {
         mvc.perform(delete(DECK + "/categories/{category}", deck.getId(), id).header("Authorization", ownerToken)).andExpect(status().isNoContent());
     }
 
+    /** Проверяет сценарий: владелец может переключает игра режим без изменение карточки. */
     @Test
     void ownerCanSwitchGameModeWithoutChangingCards() throws Exception {
         Deck deck = saveDeck(ownerId, "Викторина", false);
@@ -61,13 +66,16 @@ class DeckHttpTest extends AuthenticatedApiTest {
         mvc.perform(patch(DECK + "/game-mode", deck.getId()).header("Authorization", ownerToken)
             .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk())
             .andExpect(jsonPath("$.type").value("JEOPARDY")).andExpect(jsonPath("$.title").value("Категория"));
+      /** Проверяет сценарий: проверяет что. */
         assertThat(cards.findById(card.getId())).isPresent();
         mvc.perform(patch(DECK + "/game-mode", deck.getId()).header("Authorization", ownerToken)
             .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"Категория\",\"type\":\"QUIZ\"}"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.type").value("QUIZ"));
+      /** Проверяет сценарий: проверяет что. */
         assertThat(cards.findById(card.getId())).isPresent();
     }
 
+    /** Проверяет сценарий: создаёт аккаунты. */
     @BeforeEach
     void createAccounts() {
         String suffix = UUID.randomUUID() + "@example.com";
@@ -79,6 +87,7 @@ class DeckHttpTest extends AuthenticatedApiTest {
         otherToken = bearer(other);
     }
 
+    /** Проверяет сценарий: приватный колода требует владелец и аутентификация. */
     @Test
     void privateDeckRequiresOwnerAndAuthentication() throws Exception {
         Deck deck = saveDeck(ownerId, "Свой набор", false);
@@ -90,6 +99,7 @@ class DeckHttpTest extends AuthenticatedApiTest {
             .andExpect(status().isOk()).andExpect(jsonPath("$.title").value("Свой набор"));
     }
 
+    /** Проверяет сценарий: другой аккаунт может чтение публичный колода но не может обновление или удаляет это. */
     @Test
     void anotherAccountCanReadPublicDeckButCannotUpdateOrDeleteIt() throws Exception {
         Deck deck = saveDeck(ownerId, "Открытый набор", true);
@@ -105,16 +115,20 @@ class DeckHttpTest extends AuthenticatedApiTest {
             .andExpect(status().isForbidden());
 
         Deck saved = decks.findById(deck.getId()).orElseThrow();
+      /** Проверяет сценарий: проверяет что. */
         assertThat(saved.getTitle()).isEqualTo("Открытый набор");
+      /** Проверяет сценарий: проверяет что. */
         assertThat(saved.isPublic()).isTrue();
     }
 
+    /** Проверяет сценарий: отсутствующий колода возвращает не найден. */
     @Test
     void missingDeckReturnsNotFound() throws Exception {
         mvc.perform(get(DECK, "missing").header("Authorization", ownerToken))
             .andExpect(status().isNotFound());
     }
 
+    /** Проверяет сценарий: создаёт колода для аутентифицированный аккаунт с максимальный поле длины. */
     @Test
     void createsDeckForAuthenticatedAccountWithMaximumFieldLengths() throws Exception {
         String title = "а".repeat(200);
@@ -132,18 +146,26 @@ class DeckHttpTest extends AuthenticatedApiTest {
 
         String id = JSON.readTree(response.getContentAsByteArray()).get("id").asString();
         Deck saved = decks.findById(id).orElseThrow();
+      /** Проверяет сценарий: проверяет что. */
         assertThat(saved.getOwnerId()).isEqualTo(ownerId);
+      /** Проверяет сценарий: проверяет что. */
         assertThat(saved.getTitle()).isEqualTo(title);
+      /** Проверяет сценарий: проверяет что. */
         assertThat(saved.getDescription()).isEqualTo(description);
+      /** Проверяет сценарий: проверяет что. */
         assertThat(saved.isPublic()).isTrue();
+      /** Проверяет сценарий: проверяет что. */
         assertThat(saved.getCreatedAt()).isNotNull();
+      /** Проверяет сценарий: проверяет что. */
         assertThat(saved.getUpdatedAt()).isEqualTo(saved.getCreatedAt());
     }
 
+    /** Проверяет сценарий: перечисляет только принадлежащий колоды в запрошенный порядок и страницы. */
     @Test
     void listsOnlyOwnedDecksInRequestedOrderAndPages() throws Exception {
         Deck last = saveDeck(ownerId, "Второй набор", false);
         Deck first = saveDeck(ownerId, "Первый набор", true);
+      /** Проверяет сценарий: save колода. */
         saveDeck(otherId, "Чужой набор", true);
 
         mvc.perform(get(DECKS).header("Authorization", ownerToken)
@@ -162,6 +184,7 @@ class DeckHttpTest extends AuthenticatedApiTest {
             .andExpect(jsonPath("$.number").value(1));
     }
 
+    /** Проверяет сценарий: владелец обновляет поля и сохраняет колода идентичность. */
     @Test
     void ownerUpdatesFieldsAndKeepsDeckIdentity() throws Exception {
         Deck deck = saveDeck(ownerId, "Старое название", false);
@@ -181,14 +204,21 @@ class DeckHttpTest extends AuthenticatedApiTest {
             .andExpect(jsonPath("$.isPublic").value(true));
 
         Deck saved = decks.findById(deck.getId()).orElseThrow();
+      /** Проверяет сценарий: проверяет что. */
         assertThat(saved.getOwnerId()).isEqualTo(ownerId);
+      /** Проверяет сценарий: проверяет что. */
         assertThat(saved.getTitle()).isEqualTo("Новое название");
+      /** Проверяет сценарий: проверяет что. */
         assertThat(saved.getDescription()).isEqualTo("Карточки по истории");
+      /** Проверяет сценарий: проверяет что. */
         assertThat(saved.isPublic()).isTrue();
+      /** Проверяет сценарий: проверяет что. */
         assertThat(saved.getCreatedAt()).isEqualTo(originalTime);
+      /** Проверяет сценарий: проверяет что. */
         assertThat(saved.getUpdatedAt()).isAfter(originalTime);
     }
 
+    /** Проверяет сценарий: отклоняет некорректный создаёт и обновление тела. */
     @ParameterizedTest(name = "Некорректное поле {0}, длина {1}")
     @MethodSource("invalidDeckFields")
     void rejectsInvalidCreateAndUpdateBodies(String field, int length, String value) throws Exception {
@@ -208,13 +238,18 @@ class DeckHttpTest extends AuthenticatedApiTest {
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.message").value(startsWith(field + ": ")));
 
+      /** Проверяет сценарий: проверяет что. */
         assertThat(decks.findByOwnerId(ownerId)).singleElement().satisfies(saved -> {
+          /** Проверяет сценарий: проверяет что. */
             assertThat(saved.getId()).isEqualTo(deck.getId());
+          /** Проверяет сценарий: проверяет что. */
             assertThat(saved.getTitle()).isEqualTo("Исходный набор");
+          /** Проверяет сценарий: проверяет что. */
             assertThat(saved.getDescription()).isNull();
         });
     }
 
+    /** Проверяет сценарий: некорректный колода поля. */
     static Stream<Arguments> invalidDeckFields() {
         return Stream.of(
             Arguments.of("title", 3, "   "),
@@ -223,6 +258,7 @@ class DeckHttpTest extends AuthenticatedApiTest {
         );
     }
 
+    /** Проверяет сценарий: владелец удаляет только запрошенный колода и свой карточки. */
     @Test
     void ownerDeletesOnlyRequestedDeckAndItsCards() throws Exception {
         Deck target = saveDeck(ownerId, "Удаляемый набор", false);
@@ -233,9 +269,13 @@ class DeckHttpTest extends AuthenticatedApiTest {
         mvc.perform(delete(DECK, target.getId()).header("Authorization", ownerToken))
             .andExpect(status().isNoContent());
 
+      /** Проверяет сценарий: проверяет что. */
         assertThat(decks.findById(target.getId())).isEmpty();
+      /** Проверяет сценарий: проверяет что. */
         assertThat(cards.findById(targetCard.getId())).isEmpty();
+      /** Проверяет сценарий: проверяет что. */
         assertThat(decks.findById(other.getId())).isPresent();
+      /** Проверяет сценарий: проверяет что. */
         assertThat(cards.findById(otherCard.getId())).isPresent();
     }
 }

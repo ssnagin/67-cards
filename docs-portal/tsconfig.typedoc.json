@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": false,
+    "skipLibCheck": true,
+    "allowJs": true,
+    "noEmit": true,
+    "types": []
+  },
+  "include": [
+    "../frontend/app/**/*.ts",
+    "../frontend/app/**/*.vue"
+  ]
+}

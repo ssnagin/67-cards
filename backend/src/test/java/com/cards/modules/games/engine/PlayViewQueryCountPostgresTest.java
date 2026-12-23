@@ -1,6 +1,8 @@
 package com.cards.modules.games.engine;
 
 import com.cards.modules.games.model.LobbyModels;
+import com.cards.modules.games.model.GameModels;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -18,6 +20,43 @@ import static org.mockito.Mockito.spy;
 
 /** Counts JdbcTemplate executions in an isolated database, not Hibernate or transaction commands. */
 class PlayViewQueryCountPostgresTest extends LobbyPostgresFixture {
+    @Test
+    void countsMarketViewQueriesForHostAndPlayer() {
+        UUID event = UUID.randomUUID();
+        var settings = new GameModels.MarketSettings("Что произойдёт?", "Да", "Нет", 60, 1, 100,
+            true, false, "NONE", 0, "NONE", 0, null, 1);
+        games.save(event, owner, new GameModels.SaveRequest("Игра", 0L,
+            List.of(new GameModels.Stage(UUID.randomUUID(), "MARKET", "Прогноз", null, null, settings)), 100));
+        var lobby = lobbies.open(event, owner);
+        var guest = lobbies.join(new LobbyModels.JoinRequest(lobby.code(), "Анна", null), UUID.randomUUID(), joinSecret());
+        var round = play.start(lobby.id(), owner);
+        makeRoundReady(lobby.id(), round.roundId());
+        play.bet(lobby.id(), guest.token(), round.roundId(), 0, 40, 0);
+
+        JdbcTemplate counted = spy(db);
+        var entityManager = SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory.getObject());
+        var reader = new PlayService(counted, new JsonMapper(), transactionManager, entityManager);
+        clearInvocations(counted);
+        var playerView = reader.guestView(lobby.id(), guest.token());
+        System.out.printf("Guest MARKET OPEN view: %d JDBC queries%n", queryCount(counted));
+        assertThat(playerView.phase()).isEqualTo("OPEN");
+        assertThat(playerView.betA()).isEqualTo(40);
+        assertThat(playerView.marketStats()).isNull();
+        assertThat(queryCount(counted)).isEqualTo(15);
+
+        clearInvocations(counted);
+        var hostView = reader.hostView(lobby.id(), owner);
+        System.out.printf("Host MARKET OPEN view: %d JDBC queries%n", queryCount(counted));
+        assertThat(hostView.phase()).isEqualTo("OPEN");
+        assertThat(hostView.pool()).isEqualTo(40);
+        assertThat(queryCount(counted)).isEqualTo(13);
+
+        db.update("UPDATE event_version_market_settings SET show_pool=true");
+        clearInvocations(counted);
+        assertThat(reader.guestView(lobby.id(), guest.token()).pool()).isEqualTo(40);
+        assertThat(queryCount(counted)).isEqualTo(16);
+    }
+
     @Test
     void countsGuestQuizViewQueries() {
         var lobby = openPublishedRoom();

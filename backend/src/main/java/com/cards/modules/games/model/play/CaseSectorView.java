@@ -1,5 +1,20 @@
 package com.cards.modules.games.model.play;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.UUID;
 
-public record CaseSectorView(UUID id, String title, int weight, String kind, Long amount, Integer minPercent, Integer maxPercent) {}
+/**
+ * Описание одного сектора кейса для отрисовки колеса кейса на фронтенде.
+ * Собирается из версии этапа игры и одновременно служит источником
+ * случайного взвешенного выбора при подсчёте результатов кейса.
+ *
+ * @param id идентификатор сектора из версии этапа кейса
+ * @param title название сектора, отображаемое на колесе
+ * @param weight вес сектора при случайном выборе (относительная вероятность)
+ * @param kind тип сектора: фиксированная сумма или "PERCENT" (процент от баланса)
+ * @param amount фиксированная награда сектора в очках; null для процентных секторов
+ * @param minPercent нижняя граница диапазона процентов для процентных секторов
+ * @param maxPercent верхняя граница диапазона процентов для процентных секторов
+ */
+@Schema(description = "Описание одного сектора кейса для отрисовки колеса кейса на фронтенде. Собирается из версии этапа игры и одновременно служит источником случайного взвешенного выбора при подсчёте результатов кейса.")
+public record CaseSectorView(@Schema(description = "идентификатор сектора из версии этапа кейса", example = "550e8400-e29b-41d4-a716-446655440000") UUID id, @Schema(description = "название сектора, отображаемое на колесе", example = "История России") String title, @Schema(description = "вес сектора при случайном выборе (относительная вероятность)", example = "1") int weight, @Schema(description = "тип сектора: фиксированная сумма или \"PERCENT\" (процент от баланса)", example = "POINTS") String kind, @Schema(description = "фиксированная награда сектора в очках; null для процентных секторов", example = "100") Long amount, @Schema(description = "нижняя граница диапазона процентов для процентных секторов", example = "-10") Integer minPercent, @Schema(description = "верхняя граница диапазона процентов для процентных секторов", example = "50") Integer maxPercent) {}

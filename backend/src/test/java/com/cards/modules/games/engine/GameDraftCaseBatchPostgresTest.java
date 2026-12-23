@@ -11,7 +11,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.Mockito.*;
 
+/**
+ * Тест пакетного чтения черновиков с кейсом: секторы и настройки загружаются
+ * batch-запросами и не смешиваются при повторяющихся stage_id.
+ */
 class GameDraftCaseBatchPostgresTest extends LobbyPostgresFixture {
+    /** Проверяет один запрос секторов/настроек, корректный launchMode и ошибку при отсутствии настроек. */
     @Test
     void listsCasesAcrossEventsWithoutMixingRepeatedStageIds() {
         UUID stageId = UUID.randomUUID();

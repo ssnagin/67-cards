@@ -11,11 +11,20 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
 import static org.mockito.Mockito.mock;
 
+/**
+ * Минимальная Web-конфигурация для HTTP-теста регистрации: включает MVC, Security,
+ * контроллер аутентификации и глобальный обработчик ошибок без запуска хранилищ.
+ */
 @TestConfiguration(proxyBeanMethods = false)
 @EnableWebMvc
 @EnableWebSecurity
 @Import({AuthController.class, SecurityConfig.class, GlobalExceptionHandler.class})
 class RegistrationWebConfiguration {
+    /**
+     * Подменяет JWT-декодер пустым mock-бином, чтобы тест не зависел от ключей подписи.
+     *
+     * @return mock-декодер JWT
+     */
     @Bean
     JwtDecoder jwtDecoder() {
         return mock(JwtDecoder.class);

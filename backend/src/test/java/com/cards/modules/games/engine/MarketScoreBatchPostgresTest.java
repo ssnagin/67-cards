@@ -14,7 +14,12 @@ import tools.jackson.databind.json.JsonMapper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
+/**
+ * Тест расчёта рынка на PostgreSQL: штраф для десяти не поставивших игроков
+ * записывается одним INSERT ... ON CONFLICT DO NOTHING и повтор resolve идемпотентен.
+ */
 class MarketScoreBatchPostgresTest extends LobbyPostgresFixture {
+    /** Проверяет один batch-INSERT на 10 игроков, штраф -5 каждому и отсутствие дублей при повторном resolve. */
     @Test
     void settlesTenNonBettorsOnce() {
         UUID event = UUID.randomUUID();

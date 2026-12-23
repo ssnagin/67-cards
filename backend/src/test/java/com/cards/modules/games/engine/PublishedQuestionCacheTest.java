@@ -19,7 +19,12 @@ import org.redisson.client.RedisException;
 import org.redisson.client.codec.StringCodec;
 import tools.jackson.databind.json.JsonMapper;
 
+/**
+ * Тесты кэша опубликованного вопроса: попадание/промах, запись с TTL 10 минут
+ * и деградация к загрузчику при отказе Redis.
+ */
 class PublishedQuestionCacheTest {
+    /** Проверяет однократную загрузку, повторное чтение из кэша и fallback при исключениях Redis. */
     @Test
     void cachesPublishedContentAndFallsBackWhenRedisFails() {
         RedissonClient redis = mock(RedissonClient.class);

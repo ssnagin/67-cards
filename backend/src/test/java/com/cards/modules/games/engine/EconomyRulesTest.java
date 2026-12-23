@@ -7,7 +7,12 @@ import java.util.List;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.*;
 
+/**
+ * Тесты формул EconomyRules: начисление за ответ викторины и распределение
+ * банка рынка прогнозов с граничными политиками.
+ */
 class EconomyRulesTest {
+    /** Проверяет бонус за скорость, штраф за ошибку и отказ при ответе ровно в дедлайн. */
     @Test void quizRewardsFastCorrectAnswersAndRejectsLateOnes() {
         assertThat(EconomyRules.quiz(true, 500, 200, 30, 0, 1000)).isEqualTo(700);
         assertThat(EconomyRules.quiz(true, 500, 200, 30, 500, 1000)).isEqualTo(600);
@@ -15,6 +20,7 @@ class EconomyRulesTest {
         assertThatIllegalArgumentException().isThrownBy(() -> EconomyRules.quiz(true, 500, 200, 0, 1000, 1000));
     }
 
+    /** Проверяет сохранение суммы банка, дробление остатка и политики без победителей/без ставок. */
     @Test void distributesTheWholePotAndHandlesNoWinnerAndNoBets() {
         UUID a = new UUID(0, 1), b = new UUID(0, 2), c = new UUID(0, 3);
         var players = List.of(a, b, c);

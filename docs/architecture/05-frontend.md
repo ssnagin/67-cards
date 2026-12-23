@@ -159,7 +159,7 @@ flowchart TD
 | `sessions` (ведущий) | `open(eventId)`, `get`, `active`, `join`, `close`, `kick`, `autoAdvance`/`setAutoAdvance`, `game`, `jeopardy`, `jeopardySelect`, `jeopardyCloseVote`, `jeopardyJudge`, `displayJeopardy`, `adjustments`, `adjust`, `start`, `next`, `closeRound`, `resolve`, `revealPreset`, `startMarketVideo`, `finishMarketVideo`, `skipMarketVideo`, `auction`, `auctionClose`, `roulette`, `case`, `caseSpin` |
 | `lobby` (игрок, гостевой контур) | `join`, `get`, `leave`, `game`, `answer`, `bet`, `jeopardy`, `jeopardySelect`, `jeopardyReady`, `jeopardyAnswer`, `auction`, `auctionBid`, `roulette`, `rouletteBet`, `case` |
 
-В этом же файле объявлены доменные View-типы протокола: `GameView`, `JeopardyView`, `AuctionView`, `RouletteView`, `CaseView`, `ScoreAdjustment`, `MarketStats`, `LeaderDraw`, `LobbySession`, `HostLobbySession`, `ActiveLobby`, `JoinLobbyResponse`, `DeckCategory` и др.
+В этом же файле объявлены доменные типы экранов: `GameView`, `JeopardyView`, `AuctionView`, `RouletteView`, `CaseView`, `ScoreAdjustment`, `MarketStats`, `LeaderDraw`, `LobbySession`, `HostLobbySession`, `ActiveLobby`, `JoinLobbyResponse`, `DeckCategory` и др. HTTP-контракт общего игрового снимка — вложенный `PlayViewResponse` в `utils/normalizeGameView.ts`: `useApi.request` преобразует его в `GameView` только на маршрутах с `gameView: true`, включая ответы команд. Отдельные состояния аукциона, рулетки, кейса и «Своей игры» не преобразуются.
 
 ### 5.5.2. `useApi`
 
@@ -314,7 +314,7 @@ Tuna при первом открытии домена в браузере мо�
 
 ## 5.8. Игровые панели и лобби
 
-Страница ведущего и страница игрока используют один набор компонентов `components/lobby/`. Модель состояний: сервер отдаёт снимок `GameView` (вопрос, варианты, фаза `PREPARING`/`OPEN`/`AWAIT_RESULT`/`RESULT`, дедлайны `opensAt`/`deadline`, `serverNow`, балансы и т.д.); клиент синхронизирует часы по `serverNow` (`offset = Date.parse(serverNow) - Date.now()`) и опрашивает сервер. Результаты случайных механик (рулетка, кейс, кубик) всегда определены сервером; клиентская анимация лишь откладывает их показ.
+Страница ведущего и страница игрока используют один набор компонентов `components/lobby/`. Модель состояний: сервер отдаёт вложенный `PlayViewResponse` (общие данные и `round.stage` текущего режима); клиентский адаптер `normalizeGameView` предоставляет экранам `GameView` (вопрос, варианты, фаза `PREPARING`/`OPEN`/`AWAIT_RESULT`/`RESULT`, дедлайны `opensAt`/`deadline`, `serverNow`, балансы и т.д.). Клиент синхронизирует часы по `serverNow` (`offset = Date.parse(serverNow) - Date.now()`) и опрашивает сервер. Результаты случайных механик (рулетка, кейс, кубик) всегда определены сервером; клиентская анимация лишь откладывает их показ.
 
 ### 5.8.1. Опрос и синхронизация
 

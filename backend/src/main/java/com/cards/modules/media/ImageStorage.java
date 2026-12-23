@@ -32,7 +32,18 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
-/** Image validation and private object storage. Keys are scoped by the caller. */
+/**
+ * Валидация изображений и частное объектное хранилище: ключи объекта
+ * ограничивает областью вызывающей стороны ({@code scope}). Входной поток
+ * проверяется по формату (только JPEG и PNG), размеру (до 10 МБ) и числу
+ * пикселей (до 20 млн); затем изображение конвертируется во WebP внешним
+ * процессом {@code cwebp} и сохраняется в S3-совместимое хранилище (Garage)
+ * под случайным UUID. Одновременная обработка ограничена семафором на два
+ * потока: при перегрузке запрос отклоняется с HTTP 429. Клиент S3 создаётся
+ * лениво и переиспользуется до остановки приложения.
+ *
+ * <p>Image validation and private object storage. Keys are scoped by the caller.
+ */
 @Service
 public class ImageStorage {
     private static final long MAX_BYTES = 10L * 1024 * 1024;
@@ -41,6 +52,15 @@ public class ImageStorage {
     private final String endpoint, bucket, accessKey, secretKey;
     private volatile S3Client sharedClient;
 
+    /**
+     * Сохраняет параметры подключения к объектному хранилищу. Проверка
+     * учётных данных откладывается до первого фактического обращения.
+     *
+     * @param endpoint  адрес S3-совместимого хранилища
+     * @param bucket    имя целевого бакета
+     * @param accessKey ключ доступа; пустое значение приводит к ошибке конфигурации при первом обращении
+     * @param secretKey секретный ключ доступа; пустое значение приводит к ошибке конфигурации при первом обращении
+     */
     public ImageStorage(@Value("${app.storage.endpoint}") String endpoint,
                         @Value("${app.storage.bucket}") String bucket,
                         @Value("${app.storage.access-key}") String accessKey,
@@ -51,6 +71,18 @@ public class ImageStorage {
         this.secretKey = secretKey;
     }
 
+    /**
+     * Загружает изображение из multipart-файла: проверяет пустоту и размер,
+     * занимает слот обработки и конвертирует файл в WebP перед записью.
+     *
+     * @param scope область ключей хранилища (ограничивает пространство имён вызывающей стороны)
+     * @param file  загружаемый файл изображения
+     * @return UUID сохранённого объекта в хранилище
+     * @throws IllegalArgumentException если файл пуст или превышает 10 МБ
+     * @throws ResponseStatusException  если все слоты обработки заняты (HTTP 429)
+     * @throws IOException              при ошибке чтения файла, конвертации или записи в хранилище
+     * @throws InterruptedException     если ожидание конвертера прервано
+     */
     public UUID upload(String scope, MultipartFile file) throws IOException, InterruptedException {
         if (file.isEmpty() || file.getSize() > MAX_BYTES) throw new IllegalArgumentException("Размер изображения должен быть не больше 10 МБ");
         acquire();
@@ -62,16 +94,46 @@ public class ImageStorage {
         }
     }
 
+    /**
+     * Загружает изображение из байтового массива: занимает слот обработки
+     * и конвертирует данные в WebP перед записью в хранилище.
+     *
+     * @param scope  область ключей хранилища
+     * @param source байты исходного изображения
+     * @return UUID сохранённого объекта в хранилище
+     * @throws IllegalArgumentException если размер данных недопустим или формат не поддерживается
+     * @throws ResponseStatusException  если все слоты обработки заняты (HTTP 429)
+     * @throws IOException              при ошибке чтения, конвертации или записи в хранилище
+     * @throws InterruptedException     если ожидание конвертера прервано
+     */
     public UUID upload(String scope, byte[] source) throws IOException, InterruptedException {
         acquire();
         try { return process(scope, source); }
         finally { ENCODERS.release(); }
     }
 
+    /**
+     * Пытается немедленно занять слот обработки изображений; при отсутствии
+     * свободного слота отклоняет запрос с HTTP 429, не блокируя вызывающий поток.
+     */
     private void acquire() {
         if (!ENCODERS.tryAcquire()) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Загрузка изображений занята. Повторите попытку.");
     }
 
+    /**
+     * Полный конвейер обработки изображения: валидация размера, проверка
+     * формата (JPEG/PNG) и числа пикселей, чтение изображения, конвертация
+     * во WebP процессом {@code cwebp} с таймаутом 30 секунд и загрузка в
+     * хранилище. Временные файлы удаляются при любой ветке выполнения.
+     *
+     * @param scope  область ключей хранилища
+     * @param source байты исходного изображения
+     * @return UUID сохранённого объекта в хранилище
+     * @throws IllegalArgumentException если данные не являются допустимым JPEG/PNG
+     *                                  или превышают лимиты по размеру и пикселям
+     * @throws IOException              при сбое чтения, конвертации или записи в хранилище
+     * @throws InterruptedException     если ожидание завершения {@code cwebp} прервано
+     */
     private UUID process(String scope, byte[] source) throws IOException, InterruptedException {
         if (source.length == 0 || source.length > MAX_BYTES) throw new IllegalArgumentException("Размер изображения должен быть не больше 10 МБ");
         BufferedImage image;
@@ -111,6 +173,14 @@ public class ImageStorage {
         }
     }
 
+    /**
+     * Читает объект изображения из хранилища по области и идентификатору.
+     *
+     * @param scope область ключей хранилища
+     * @param id    UUID изображения
+     * @return байты WebP-изображения
+     * @throws NotFoundException если объект с таким ключом отсутствует (404)
+     */
     public byte[] read(String scope, UUID id) {
         try {
             return client().getObjectAsBytes(GetObjectRequest.builder().bucket(bucket).key(key(scope, id)).build()).asByteArray();
@@ -120,7 +190,21 @@ public class ImageStorage {
         }
     }
 
+    /**
+     * Строит ключ объекта в хранилище: {@code <scope>/<id>.webp}.
+     *
+     * @param scope область ключей хранилища
+     * @param id идентификатор игровой сессии
+     * @return результат выполнения операции
+     */
     private String key(String scope, UUID id) { return scope + "/" + id + ".webp"; }
+    /**
+     * Лениво создаёт и кэширует клиент S3 с path-style-доступом и отключённым
+     * чанк-кодированием (требование совместимости с Garage).
+     *
+     * @return готовый к работе {@link S3Client}
+     * @throws IllegalStateException если учётные данные хранилища не настроены
+     */
     private synchronized S3Client client() {
         if (sharedClient != null) return sharedClient;
         if (accessKey.isBlank() || secretKey.isBlank()) throw new IllegalStateException("Garage credentials are not configured");
@@ -132,6 +216,7 @@ public class ImageStorage {
         return sharedClient;
     }
 
+    /** Закрывает клиент S3 при остановке приложения; повторный вызов безопасен. */
     @jakarta.annotation.PreDestroy
     public void close() { if (sharedClient != null) sharedClient.close(); }
 }

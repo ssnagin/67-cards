@@ -15,18 +15,40 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import static com.cards.modules.games.engine.PlayService.conflict;
 
 import com.cards.modules.games.rules.CaseRules;
-/** CaseMode operations run inside the session transaction managed by PlayService. */
+/**
+ * Операции режима «Кейс»: открытие раунда, взвешенное испытание и раскрытие результатов.
+ * Класс инкапсулирует бизнес-логику кейса поверх транзакции сессии, которой управляет PlayService.
+ * Жизненный цикл раунда: PREPARING (отсчёт, режим AUTO) или AWAIT_RESULT (ожидание ведущего, режим HOST) → RESULT.
+ * Каждый активный игрок получает независимый взвешенный результат; запись идемпотентна (ON CONFLICT DO NOTHING).
+ */
 public final class CaseMode {
     private final PlayService play;
     private final JdbcTemplate db;
     private final PlayRepository repository;
     private static final java.security.SecureRandom CASE_RANDOM = new java.security.SecureRandom();
     private final com.cards.modules.games.persistence.RankingSnapshotRepository rankingSnapshots;
+    /**
+     * Сохраняет зависимости режима: сервис игры (транзакции и баллы), JDBC-шаблон,
+     * репозиторий сессий и репозиторий снимков рейтинга раундов.
+     *
+     * @param play сервис игры, предоставляющий транзакции и операции с балансом
+     * @param db JDBC-шаблон для прямых запросов к таблице кейсов и испытаний
+     * @param repository доступ к сессиям и участникам
+     * @param rankingSnapshots репозиторий снимков рейтинга для раскрытия результатов
+     */
     public CaseMode(PlayService play, JdbcTemplate db, PlayRepository repository, com.cards.modules.games.persistence.RankingSnapshotRepository rankingSnapshots) {
         this.play = play; this.db = db; this.repository = repository; this.rankingSnapshots = rankingSnapshots;
     }
 
-    /** AUTO keeps the shared six-second countdown and reveals the stored roll by itself; HOST waits for spinCase. */
+    /**
+     * Открывает новый раунд кейса и фиксирует снимок рейтинга на момент открытия.
+     * В режиме AUTO раунд переходит в PREPARING с общим шестисекундным отсчётом,
+     * в режиме HOST — сразу в AWAIT_RESULT и ждёт вызова {@link #spinCase}.
+     *
+     * @param session идентификатор игровой сессии
+     * @param stage идентификатор этапа-кейса
+     * @param sequence порядковый номер раунда внутри этапа
+     */
     public void openCase(UUID session, UUID stage, int sequence) {
         String launchMode = db.queryForObject("SELECT launch_mode FROM event_version_case_settings WHERE stage_id=?", String.class, stage);
         Instant now = repository.dbNow();
@@ -40,7 +62,16 @@ public final class CaseMode {
         rankingSnapshots.snapshot(session, roundId);
     }
 
-    /** Every active player gets an independent weighted roll, then the positive result goes through rank modifiers. */
+    /**
+     * Проводит расчёт раунда: каждый активный игрок получает независимый взвешенный сектор,
+     * затем положительный результат пропускается через модификаторы ранга (DynamicBalance).
+     * Запись результатов идемпотентна: ON CONFLICT DO NOTHING + RETURNING гарантирует,
+     * что баллы начисляются только игрокам с новой записью, повторный расчёт безопасен.
+     * Переводит фазу раунда в RESULT.
+     *
+     * @param session идентификатор игровой сессии
+     * @param round раунд кейса в фазе расчёта
+     */
     public void settleCase(UUID session, Round round) {
         record Sector(UUID id, String title, int weight, String kind, Long amount, Integer minPercent, Integer maxPercent) {}
         var sectors = db.query("SELECT id,title,weight,kind,amount,min_percent,max_percent FROM event_version_case_sectors WHERE stage_id=? ORDER BY position",
@@ -92,12 +123,29 @@ public final class CaseMode {
         db.update("UPDATE game_rounds SET phase='RESULT', result_at=clock_timestamp() WHERE id=?", round.id());
     }
 
+    /**
+     * Состояние кейса для ведущего: проверяет владение сессией, при необходимости
+     * доворешивает отложенный расчёт и возвращает полное состояние раунда.
+     *
+     * @param id идентификатор сессии
+     * @param owner идентификатор ведущего
+     * @return состояние кейса со списком секторов и результатов всех игроков
+     */
     public CaseState caseHost(UUID id, long owner) {
         Session session = repository.hostSession(id, owner);
         if (session.status().equals("RUNNING") && repository.needsSettlement(id)) play.settleLocked(id);
         return play.inRead(() -> caseState(id, null));
     }
 
+    /**
+     * Состояние кейса для гостя: проверяет токен игрока и возвращает только его результат.
+     * При отложенном расчёте выполняет его под блокировкой сессии.
+     *
+     * @param id идентификатор сессии
+     * @param token токен участника
+     * @return состояние кейса с личным результатом игрока
+     * @throws IllegalStateException если сессия не запущена или токен не найден
+     */
     public CaseState caseGuest(UUID id, String token) {
         Session session = repository.session(id, false);
         if (!session.status().equals("RUNNING")) throw conflict("Игра не идёт");
@@ -106,6 +154,17 @@ public final class CaseMode {
         return play.inRead(() -> caseState(id, player));
     }
 
+    /**
+     * Ручной запуск кейса ведущим в режиме HOST. Проверяет оптимистическую версию раунда
+     * (ожидаемый roundId против текущего) и идемпотентен: повторный вызов в фазе RESULT
+     * просто возвращает состояние. Требует фазу AWAIT_RESULT и режим запуска HOST.
+     *
+     * @param id идентификатор сессии
+     * @param owner идентификатор ведущего
+     * @param expected roundId раунда, который ведущий ожидал увидеть
+     * @return состояние кейса после расчёта
+     * @throws IllegalStateException если раунд изменился, не является кейсом или не в AWAIT_RESULT
+     */
     public CaseState spinCase(UUID id, long owner, UUID expected) {
         Session session = repository.hostLock(id, owner);
         if (!session.status().equals("RUNNING")) throw conflict("Игра не идёт");
@@ -120,6 +179,14 @@ public final class CaseMode {
         return caseState(id, null);
     }
 
+    /**
+     * Собирает состояние кейса для отображения. В фазе RESULT при viewer=null
+     * возвращает результаты всех игроков (вид ведущего), иначе — только результат зрителя.
+     *
+     * @param session идентификатор сессии
+     * @param viewer идентификатор игрока-зрителя или null для общего вида
+     * @return состояние кейса с секторами, результатами и текущим временем
+     */
     private CaseState caseState(UUID session, UUID viewer) {
         Round round = repository.current(session);
         if (round == null || !repository.stageType(round).equals("CASE")) throw conflict("Сейчас не кейс");

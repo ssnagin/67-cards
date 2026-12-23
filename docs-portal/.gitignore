@@ -1,0 +1,10 @@
+node_modules/
+docs/.vitepress/cache/
+docs/.vitepress/dist/
+docs/frontend/
+docs/wiki/
+docs/api/
+docs/public/api/
+docs/public/javadoc/
+docs/public/versions.json
+.generated/

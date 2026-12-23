@@ -1,0 +1,90 @@
+name: Build and deploy documentation to GitHub Pages
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+      - 'docs-v*'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve documentation version
+        id: version
+        run: |
+          raw="${GITHUB_REF_NAME#docs-v}"
+          raw="${raw#v}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ -z "$raw" ]; then
+            raw=$(node -p "require('./docs-portal/package.json').version")
+          fi
+          echo "version=$raw" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+
+      - name: Generate Javadoc
+        working-directory: backend
+        run: ./gradlew --no-daemon javadoc
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: docs-portal/package-lock.json
+
+      - name: Build VitePress portal
+        working-directory: docs-portal
+        env:
+          DOCS_VERSION: ${{ steps.version.outputs.version }}
+          DOCS_BASE: /67-cards/${{ steps.version.outputs.version }}/
+        run: |
+          npm ci --no-audit --no-fund
+          npm run docs:build
+          npm run check
+
+      - name: Assemble versioned Pages artifact
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p _site/"$VERSION"
+          cp -R docs-portal/docs/.vitepress/dist/. _site/"$VERSION"/
+          cat > _site/index.html <<HTML
+          <!doctype html>
+          <html lang="ru">
+          <head><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=./$VERSION/"><title>67 Cards Docs</title></head>
+          <body><a href="./$VERSION/">Открыть документацию 67 Cards ($VERSION)</a></body>
+          </html>
+          HTML
+          printf '{"current":"%s","versions":["%s"]}\n' "$VERSION" "$VERSION" > _site/versions.json
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

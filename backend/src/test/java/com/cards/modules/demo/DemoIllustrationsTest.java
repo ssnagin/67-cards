@@ -7,7 +7,12 @@ import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/**
+ * Проверяет генератор демонстрационных иллюстраций: размеры PNG 800×450 и
+ * различающиеся цветовые схемы для космоса и океана.
+ */
 class DemoIllustrationsTest {
+    /** Проверяет, что обе иллюстрации декодируются как PNG 800×450 с ожидаемыми цветами фона. */
     @Test
     void createsBothOriginalPngIllustrations() throws Exception {
         var space = ImageIO.read(new ByteArrayInputStream(DemoIllustrations.illustration(false)));

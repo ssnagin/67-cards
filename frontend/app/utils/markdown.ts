@@ -1,13 +1,21 @@
 import MarkdownIt from 'markdown-it'
 import DOMPurify from 'dompurify'
 
-// Один экземпляр markdown-it на всё приложение.
-// html: false — сырой HTML в контенте не разворачивается (защита от XSS до sanitize).
-// linkify + breaks — ссылки и одиночные переносы строк, как привычно в заметках.
+/**
+ * Общий экземпляр markdown-it для всего приложения.
+ * HTML отключён, ссылки и одиночные переносы строк включены для привычного
+ * отображения заметок; итоговый HTML дополнительно очищается через DOMPurify.
+ */
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
 
-// Рендерит markdown-строку в безопасный HTML.
-// v-html допустимо только с результатом этой функции: DOMPurify удаляет скрипты/события.
+/**
+ * Рендерит markdown-строку в безопасный HTML для вставки через `v-html`.
+ * DOMPurify удаляет скрипты и обработчики событий, поэтому сырой HTML из
+ * пользовательского контента не исполняется.
+ *
+ * @param source исходный markdown-текст карточки или вопроса
+ * @returns очищенный HTML
+ */
 export function renderMarkdown(source: string): string {
   const raw = md.render(source ?? '')
   return DOMPurify.sanitize(raw)

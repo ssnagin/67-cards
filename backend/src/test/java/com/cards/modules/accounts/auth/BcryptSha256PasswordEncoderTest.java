@@ -6,9 +6,14 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/**
+ * Тесты совместимости BcryptSha256PasswordEncoder с Passlib bcrypt_sha256 v2,
+ * legacy-bcrypt и обработки пароля без промежуточного String.
+ */
 class BcryptSha256PasswordEncoderTest {
     private final BcryptSha256PasswordEncoder encoder = new BcryptSha256PasswordEncoder();
 
+    /** Проверяет эталонный Passlib-хеш для пароля password и отказ для неверного пароля. */
     @Test
     void verifiesPasslibV2ReferenceHash() {
         // Published Passlib example for the password "password".
@@ -19,6 +24,7 @@ class BcryptSha256PasswordEncoderTest {
         assertThat(encoder.matches(CharBuffer.wrap("password".toCharArray()), hash)).isTrue();
     }
 
+    /** Проверяет Unicode-пароль в char[] и проверку старого обычного bcrypt-хеша. */
     @Test
     void acceptsMutableUnicodeInputAndLegacyBcryptHashes() {
         char[] input = "Пароль123🔐".toCharArray();
@@ -28,6 +34,7 @@ class BcryptSha256PasswordEncoderTest {
         assertThat(encoder.matches(CharBuffer.wrap("old-password".toCharArray()), oldHash)).isTrue();
     }
 
+    /** Проверяет, что CharSequence с запрещённым toString() не приводит к вызову toString. */
     @Test
     void currentFormatDoesNotConvertRawInputToString() {
         CharSequence secret = new CharSequence() {

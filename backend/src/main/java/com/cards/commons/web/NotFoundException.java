@@ -5,6 +5,11 @@ package com.cards.commons.web;
  */
 public class NotFoundException extends RuntimeException {
 
+    /**
+     * Создаёт исключение «ресурс не найден».
+     *
+     * @param message человекочитаемое описание ненайденного ресурса
+     */
     public NotFoundException(String message) {
         super(message);
     }

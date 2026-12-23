@@ -9,7 +9,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 
+/**
+ * Тесты входной валидации MarketVideoStorage: пустой и не-MP4 файлы
+ * отклоняются без обращения к базе данных и S3.
+ */
 class MarketVideoStorageTest {
+    /** Проверяет отказ для пустого файла и файла с некорректным MP4-содержимым. */
     @Test
     void rejectsEmptyAndNonMp4ContentBeforeStorage() {
         JdbcTemplate db = mock(JdbcTemplate.class);

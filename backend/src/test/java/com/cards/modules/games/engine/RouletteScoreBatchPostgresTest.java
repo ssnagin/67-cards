@@ -15,7 +15,12 @@ import tools.jackson.databind.json.JsonMapper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
+/**
+ * Тест расчёта рулетки на PostgreSQL: выигрыши и проигрыши десяти игроков
+ * записываются одним batch-INSERT и повторное закрытие раунда не дублирует баллы.
+ */
 class RouletteScoreBatchPostgresTest extends LobbyPostgresFixture {
+    /** Проверяет один batch-INSERT на 10 игроков, ожидаемые суммы ставок и идемпотентность settleTimed. */
     @Test
     void settlesTenPlayersOnce() {
         var weights = new ArrayList<>(Collections.nCopies(37, 0));

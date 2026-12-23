@@ -11,7 +11,26 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+/**
+ * Читает черновики мероприятий из реляционных таблиц draft-слоя (events, event_draft_stages,
+ * event_game_settings, event_dynamic_balance и настроек по типам этапов) и собирает их в модель
+ * {@link GameModels.Draft}, которую API мероприятий отдаёт клиенту в JSON-ответах.
+ * Класс пакетный и создаётся только внутри {@link GameService}: наружу читатель не экспортируется.
+ *
+ * <p>Инварианты чтения: любой запрос фильтруется по владельцу (owner_id), чужие черновики не читаются;
+ * для старых черновиков без части настроек подставляются значения по умолчанию (coalesce в
+ * {@link #DRAFT_ROWS} и запасной конфиг «Своей игры»); дочерние коллекции — категории с ценами
+ * «Своей игры», лоты аукциона, сектора и множители рулетки, сектора кейса — догружаются пакетными
+ * запросами по паре (мероприятие, этап); отсутствие настроек аукциона, рулетки или кейса
+ * считается ошибкой целостности данных.
+ */
 final class GameDraftReader {
+    /**
+     * Ключ пары (мероприятие, этап): изолирует одинаковые идентификаторы стадий разных мероприятий.
+     *
+     * @param event идентификатор события
+     * @param stage стадия события
+     */
     private record DraftStageKey(UUID event, UUID stage) {}
     private static final String DRAFT_ROWS = """
         SELECT e.id, e.title, e.updated_at, e.revision, e.published_version_id, e.published_revision, coalesce(gs.initial_balance, 0) AS initial_balance,
@@ -34,24 +53,60 @@ final class GameDraftReader {
 
     private final JdbcTemplate db;
 
+    /**
+     * Создаёт читатель черновиков.
+     *
+     * @param db шаблон JDBC для чтения мероприятий и их draft-настроек
+     */
     GameDraftReader(JdbcTemplate db) {
         this.db = db;
     }
 
+    /**
+     * Возвращает все черновики мероприятий указанного владельца, отсортированные по дате обновления
+     * (сначала более свежие); этапы внутри черновика идут в порядке своих позиций.
+     *
+     * @param owner идентификатор владельца; чужие мероприятия в выборку не попадают
+     * @return список черновиков мероприятий
+     */
     public List<GameModels.Draft> list(Long owner) {
         return db.query(DRAFT_ROWS + " ORDER BY e.updated_at DESC, e.id, s.position", this::readDrafts, owner);
     }
 
+    /**
+     * Возвращает черновик мероприятия по идентификатору вместе со всеми этапами и настройками.
+     *
+     * @param id    идентификатор мероприятия
+     * @param owner идентификатор владельца; проверка владения выполняется на уровне запроса к базе
+     * @return черновик мероприятия
+     * @throws NotFoundException если мероприятие не найдено или принадлежит другому пользователю
+     */
     public GameModels.Draft get(UUID id, Long owner) {
         return find(id, owner).orElseThrow(() -> new NotFoundException("Мероприятие не найдено"));
     }
 
+    /**
+     * Ищет черновик мероприятия среди мероприятий указанного владельца.
+     *
+     * @param id    идентификатор мероприятия
+     * @param owner идентификатор владельца
+     * @return черновик мероприятия или пустой {@link Optional}, если мероприятие не найдено или чужое
+     */
     Optional<GameModels.Draft> find(UUID id, Long owner) {
         return db.query(DRAFT_ROWS + " AND e.id = ? ORDER BY s.position", this::readDrafts, owner, id).stream()
             .findFirst();
     }
 
-    /** Batch only events already selected for the requesting owner. */
+    /**
+     * Разбивает идентификаторы мероприятий, у которых есть этапы указанного типа, на пачки не более
+     * 500 элементов и вызывает действие для каждой пачки: так пакетные выборки лотов, секторов,
+     * категорий и настроек не раздувают список параметров IN. Идентификаторы берутся из черновиков,
+     * уже отфильтрованных по владельцу.
+     *
+     * @param drafts черновики, отобранные для текущего владельца
+     * @param type   тип этапа, ради которого нужны мероприятия (например, AUCTION, ROULETTE или CASE)
+     * @param action действие, принимающее пачку идентификаторов мероприятий
+     */
     private void forEventBatches(List<GameModels.Draft> drafts, String type, java.util.function.Consumer<List<UUID>> action) {
         var events = drafts.stream().filter(d -> d.stages().stream().anyMatch(s -> s.type().equals(type)))
             .map(GameModels.Draft::id).distinct().toList();
@@ -59,6 +114,19 @@ final class GameDraftReader {
             action.accept(events.subList(start, Math.min(start + 500, events.size())));
     }
 
+    /**
+     * Собирает черновики из строк запроса (используется как RowMapper): каждая строка — одна стадия,
+     * строки одного мероприятия объединяются в {@link GameModels.Draft} с настройками перехода,
+     * динамического баланса и настройками квиза и рынка; затем для этапов «Своей игры», аукциона,
+     * рулетки и кейса догружаются категории с ценами, лоты, сектора, множители и настройки
+     * пакетными запросами. Для старых черновиков без настроек «Своей игры» подставляется запасной
+     * конфиг по умолчанию; отсутствие настроек аукциона, рулетки или кейса считается повреждёнными данными.
+     *
+     * @param rows курсор результатов запроса черновиков
+     * @return список собранных черновиков мероприятий
+     * @throws SQLException                                     если ошибка чтения из базы
+     * @throws org.springframework.dao.EmptyResultDataAccessException если у этапа аукциона, рулетки или кейса нет строки настроек
+     */
     private List<GameModels.Draft> readDrafts(ResultSet rows) throws SQLException {
         var drafts = new ArrayList<GameModels.Draft>();
         GameModels.Draft current = null;

@@ -24,6 +24,10 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+/**
+ * Модульные тесты регистрации в AuthService: обрезка имени, хеширование пароля,
+ * проверки уникальности email/username и обработка SQL-гонок без запуска БД.
+ */
 class AuthServiceTest {
     private static final RegisterRequest REQUEST =
         new RegisterRequest("maria@example.com", "  Мария  ", "Abcdef12");
@@ -43,6 +47,7 @@ class AuthServiceTest {
     @InjectMocks
     private AuthService authService;
 
+    /** Проверяет успешную регистрацию: имя обрезано, пароль захеширован, роль USER, токены не выдаются. */
     @Test
     void registersUserWithTrimmedNameAndEncodedPassword() {
         when(passwordEncoder.encode(REQUEST.password())).thenReturn("encoded-password");
@@ -62,6 +67,7 @@ class AuthServiceTest {
         verifyNoInteractions(authenticationManager, jwtService);
     }
 
+    /** Проверяет отказ при занятом email до хеширования пароля и сохранения. */
     @Test
     void rejectsExistingEmailBeforeEncodingOrSaving() {
         when(userRepository.existsByEmail(REQUEST.email())).thenReturn(true);
@@ -74,6 +80,7 @@ class AuthServiceTest {
         verify(userRepository, never()).save(any(Users.class));
     }
 
+    /** Проверяет преобразование гонки уникальности email (SQLState 23505) в понятное сообщение. */
     @Test
     void reportsEmailOccupiedByConcurrentRegistration() {
         var failure = new DataIntegrityViolationException("unique constraint", new SQLException("duplicate", "23505"));
@@ -87,6 +94,7 @@ class AuthServiceTest {
             .hasCause(failure);
     }
 
+    /** Проверяет, что нарушение другого уникального ограничения пробрасывается без подмены текста. */
     @Test
     void propagatesUnrelatedUniqueConstraintViolation() {
         var failure = new DataIntegrityViolationException("unique constraint", new SQLException("duplicate", "23505"));
@@ -96,6 +104,7 @@ class AuthServiceTest {
         assertThatThrownBy(() -> authService.register(REQUEST)).isSameAs(failure);
     }
 
+    /** Проверяет, что прочие ошибки сохранения пробрасываются и email повторно не проверяется. */
     @Test
     void propagatesOtherSaveFailuresWithoutRecheckingEmail() {
         var failure = new DataIntegrityViolationException("invalid data", new SQLException("not null", "23502"));
@@ -106,6 +115,7 @@ class AuthServiceTest {
         verify(userRepository).existsByEmail(REQUEST.email());
     }
 
+    /** Проверяет, что DataIntegrityViolationException без SQL-причины не оборачивается в IllegalArgumentException. */
     @Test
     void preservesNonSqlIntegrityErrors() {
         var failure = new DataIntegrityViolationException("mapping failure");
@@ -113,6 +123,7 @@ class AuthServiceTest {
         assertThatThrownBy(() -> authService.register(REQUEST)).isSameAs(failure);
     }
 
+    /** Проверяет отказ при занятом имени после обрезки пробелов до сохранения пользователя. */
     @Test
     void rejectsTakenTrimmedUsernameBeforeSaving() {
         when(userRepository.existsByUsername("Мария")).thenReturn(true);

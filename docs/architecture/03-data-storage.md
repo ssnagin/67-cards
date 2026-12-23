@@ -50,7 +50,7 @@ flowchart LR
 - Параметры: `spring.datasource.url=jdbc:postgresql://${DB_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:cards_db}`, пользователь/пароль из env (`POSTGRES_USER`, `POSTGRES_PASSWORD`), `spring.jpa.open-in-view=false`, `spring.jpa.hibernate.ddl-auto=validate` (`backend/src/main/resources/application.properties`). Hibernate только проверяет соответствие сущностей схеме, но не меняет её.
 - Схемой управляет **Flyway**. В `backend/src/main/resources/db/migration/` в текущем репозитории находится единственный файл `V1__baseline.sql` — схлопнутый baseline (дамп PostgreSQL 18.6), включающий все домены: аккаунты, контент-ссылки, мероприятия, лобби, живые игры всех шести режимов и refresh-токены. В нём **58 таблиц** (включая `refresh_tokens`, `demo_installation`, `users`).
 - В шапке `V1__baseline.sql` зафиксировано правило: **после применения файл нельзя редактировать**; любые изменения схемы оформляются новыми миграциями `V2__*.sql`, `V3__*.sql` и т. д. (комментарий в `application.properties` и `V1__baseline.sql`). Объекты создаются без указания схемы — Flyway применяет их к схеме, выбранной конфигурацией.
-- Исторические документы (`PLAN_DB.md`, `docs/live-games-plan.md`) упоминают цепочки V2–V5, `V32__case.sql` и `db/legacy-migration`; в текущем дереве этих файлов нет — актуальна единая история с `V1__baseline.sql`.
+- Исторические заметки (включая `PLAN_DB.md` и архивные ссылки на удалённый `docs/live-games-plan.md`) описывают цепочки V2–V5, `V32__case.sql` и `db/legacy-migration`; этих файлов в текущем дереве нет. Актуальна единая история с `V1__baseline.sql`.
 
 ### 2.2 Домены таблиц и ER верхнего уровня
 
@@ -375,7 +375,7 @@ Compose задаёт healthcheck `redis-cli ping` для контейнера, �
 
 - Все обращения к Redis в обоих кэшах обёрнуты в `try/catch (RedisException | JacksonException)`: при недоступности Redis, таймауте или битом JSON чтение/запись кэша игнорируются, запрос обслуживается из основного хранилища (MongoDB для списка коллекций, PostgreSQL для опубликованного вопроса). Ошибка Redis не приводит к ошибке API или остановке игры.
 - **Правило восстановления:** Redis — расходуемый кэш. После перезапуска, очистки или вытеснения по LRU ключи пересоздаются из источника правды: `cards:recent-decks:*` — из MongoDB, `cards:published-question:*` — из PostgreSQL. Никакие подтверждённые действия, ставки, ответы, дедлайны, права и балансы в Redis не хранятся.
-- План из `REDIS.md` (снимок активной комнаты `cards:session:v1:*`, кэш настроек версии, сводки рынка/рейтинга, presence, rate limiting в Redis, очередь дедлайнов на ZSET) **не реализован**; в коде и Compose его нет.
+- Снимок активной комнаты `cards:session:v1:*`, кэш настроек версии, сводки рынка/рейтинга, presence, rate limiting в Redis и очередь дедлайнов на ZSET **не реализованы**; в коде и Compose их нет. Возможные направления развития — в [карте рисков](./10-risks-and-roadmap.md).
 
 ---
 
@@ -501,7 +501,7 @@ Compose (`docker-compose.yml`): сервис `garage`, образ `dxflrs/garage
 5. **Завершение игры не создаёт отдельного снимка финала**: итог — статус `FINISHED` и агрегация ledger; время завершения и «замороженный» рейтинг отдельной таблицей не хранятся.
 6. **Удаление аккаунта**: `refresh_tokens` удаляются каскадом, но выданные access-JWT становятся недействительны только при обращении к API (пользователь не находится в `users` → `NotFoundException`), без централизованного списка отзыва; `session_players.user_id` обнуляется, но имя/токен игрока в чужих сессиях остаются (см. HANDBOOK, §8).
 7. **Аватар игрока** (`AvatarRegistry`) хранится только в памяти процесса (`ConcurrentHashMap<UUID, String>`), не в БД; после перезапуска backend аватары теряются, клиент показывает запасной. Это осознанное временное решение в коде.
-8. **Документационные расхождения**: `docs/live-games-plan.md` и `PLAN_DB.md` описывают исторические миграции V2–V5/V32 и `db/legacy-migration`; в репозитории только `V1__baseline.sql`. `docs/ER/current-implementation.md` — исторический снимок, его следует сверять с кодом и этой главой.
+8. **Документационные расхождения**: `PLAN_DB.md` и архивные ссылки на удалённый `docs/live-games-plan.md` описывают исторические миграции V2–V5/V32 и `db/legacy-migration`; в репозитории только `V1__baseline.sql`. `docs/ER/current-implementation.md` — исторический снимок на 30 ноября 2026 года, его следует сверять с кодом и этой главой.
 
 ---
 

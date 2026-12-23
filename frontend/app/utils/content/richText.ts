@@ -7,10 +7,12 @@ import type { ContentBlock, Card, CardSide, RichTextData } from '~/types/content
 
 // Имя узла-разделителя (вопрос | ответ). Используем проверенный узел horizontalRule
 // из StarterKit вместо кастомного — он гарантированно не ломает схему документа.
+/** Тип узла-разделителя вопроса и ответа в richText-документе. */
 export const ANSWER_DIVIDER = 'horizontalRule'
 
 // --- helpers над JSONContent ---
 
+/** Возвращает эталонный пустой документ с вопросом, разделителем и ответом. */
 export function emptyDoc(): JSONContent {
   return {
     type: 'doc',
@@ -157,6 +159,13 @@ function ensureValidDoc(doc: JSONContent | null | undefined): JSONContent {
 }
 
 // Legacy-карточка (или уже richText) → один документ: вопрос + разделитель + ответ.
+/**
+ * Преобразует карточку в единый richText-документ: существующий richText или legacy-блоки
+ * вопроса и ответа с разделителем.
+ *
+ * @param card исходная карточка колоды
+ * @returns нормализованный ProseMirror-документ
+ */
 export function cardToDoc(card: Card): JSONContent {
   const frontBlock = card.front?.blocks?.[0]
   const frontDoc = blockDoc(frontBlock)
@@ -169,6 +178,12 @@ export function cardToDoc(card: Card): JSONContent {
 }
 
 // Документ → блоки для сохранения: единственный richText-блок в front, back пустой.
+/**
+ * Упаковывает richText-документ обратно в единственный блок лицевой стороны карточки.
+ *
+ * @param doc ProseMirror-документ карточки
+ * @returns стороны карточки для сохранения
+ */
 export function cardContentFromDoc(doc: JSONContent): { front: CardSide; back: CardSide } {
   return {
     front: { blocks: [{ type: 'richText', data: { doc } as RichTextData }] },
@@ -178,19 +193,28 @@ export function cardContentFromDoc(doc: JSONContent): { front: CardSide; back: C
 
 // --- richText-блок ---
 
+/** Проверяет, что блок является richText-блоком с документом Tiptap. */
 export function isRichTextBlock(block: ContentBlock | undefined | null): block is ContentBlock & { data: RichTextData } {
   return !!block && block.type === 'richText' && !!block.data && typeof block.data === 'object' && 'doc' in block.data
 }
 
+/** Возвращает документ из richText-блока или null для остальных типов. */
 export function blockDoc(block: ContentBlock | undefined | null): JSONContent | null {
   return isRichTextBlock(block) ? block.data.doc : null
 }
 
 // --- разделение на вопрос/ответ (для тренировки и read-only) ---
 
+/** Документ, разделённый на вопрос и ответ по узлу-разделителю. */
 export interface SplitDoc { question: JSONContent; answer: JSONContent }
 
 // Разрезает документ по первому узлу-разделителю: до него — вопрос, после — ответ.
+/**
+ * Разрезает документ по первому разделителю на вопрос и ответ.
+ *
+ * @param doc полный документ карточки
+ * @returns части вопроса и ответа; пустые части нормализуются
+ */
 export function splitDoc(doc: JSONContent): SplitDoc {
   const content = Array.isArray(doc.content) ? doc.content : []
   const idx = content.findIndex(node => node?.type === ANSWER_DIVIDER)
@@ -211,6 +235,12 @@ function emptyDocAnswer(): JSONContent {
 }
 
 // Документ из одной строки (вопрос) + разделитель + пустой ответ — для создания карточки.
+/**
+ * Создаёт документ карточки из одной строки вопроса и пустого ответа.
+ *
+ * @param text текст вопроса (поддерживает inline-markdown)
+ * @returns ProseMirror-документ с разделителем
+ */
 export function docFromText(text: string): JSONContent {
   const question = text.trim() ? [paragraph(inlineNodes(text))] : [paragraph()]
   return { type: 'doc', content: [...question, divider(), paragraph()] }
