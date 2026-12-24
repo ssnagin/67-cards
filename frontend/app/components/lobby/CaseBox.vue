@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Decorative case box. The server has already fixed every roll; this component only visualises
-// waiting, the reveal and the resulting tone. State text is always rendered outside it.
+// Декоративный кейс: сервер уже определил каждый исход, компонент лишь визуализирует
+// ожидание, раскрытие и итоговый тон. Текст состояния всегда рисуется рядом, не внутри кейса.
 defineProps<{ state?: 'idle' | 'spinning' | 'open'; tone?: 'positive' | 'negative' | 'neutral'; size?: 'panel' | 'display' }>()
 </script>
 

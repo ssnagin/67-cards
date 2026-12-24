@@ -1,9 +1,18 @@
+/**
+ * Коллекции автора (колоды-игры, доступные как этапы) и проверка доступности колод,
+ * уже использованных в игре. Generation-счётчики защищают от устаревших ответов
+ * при смене пользователя (storageKey) или быстром изменении состава этапов.
+ */
 import { computed, ref, watch, type ComputedRef } from 'vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints } from '~/utils/apiEndpoints'
 import type { Deck } from '~/types/content/deck'
 import type { GameStage } from '~/types/content/game'
 
+/**
+ * Composable списка коллекций и статусов колод, привязанных к этапам.
+ * Возвращает списки коллекций, карту по id, статусы доступности и действия загрузки.
+ */
 export function useGameCollections(options: {
   stages: () => readonly GameStage[]
   storageKey: ComputedRef<string | null>
@@ -15,16 +24,22 @@ export function useGameCollections(options: {
   const collectionsError = ref('')
   const deckStatuses = ref<Record<string, 'checking' | 'available' | 'unavailable' | 'unknown'>>({})
   const adding = ref(false)
+  // Generation для параллельных проверок доступности колод: после смены пользователя
+  // или состава этапов поздние ответы не должны переписать свежие статусы.
   let deckCheckGeneration = 0
 
   const collectionsById = computed(() => new Map(collections.value.map(deck => [deck.id, deck])))
+  // Уже выбранные в этапах колоды скрываем из списка «доступных для добавления».
   const availableCollections = computed(() => {
     const selectedIds = new Set(options.stages().map(stage => stage.deckId))
     return collections.value.filter(deck => !selectedIds.has(deck.id))
   })
 
+  /** Загружает все страницы колод автора (постранично, только QUIZ/JEOPARDY) в collections. */
   async function loadCollections() {
     if (loadingCollections.value || !options.storageKey.value) return
+    // Фиксируем ключ пользователя: за время долгой постраничной загрузки он мог смениться —
+    // тогда результат уже не наш и применять его нельзя.
     const key = options.storageKey.value
     loadingCollections.value = true
     collectionsError.value = ''
@@ -41,6 +56,7 @@ export function useGameCollections(options: {
         pageNumber++
       } while (pageNumber < totalPages)
       if (key !== options.storageKey.value) return
+      // Дедупликация по id: страницы могли пересечься при изменениях на сервере.
       collections.value = [...new Map(all.map(deck => [deck.id, deck])).values()]
       loadedCollections.value = true
     } catch {
@@ -67,6 +83,9 @@ export function useGameCollections(options: {
     void loadCollections()
   }, { immediate: true, flush: 'sync' })
 
+  // Проверка доступности колод, привязанных к этапам: 403/404 — недоступна,
+  // прочая ошибка — unknown (не считаем её потерей доступа). Результаты применяются
+  // только пока generation и storageKey не изменились.
   watch([() => options.stages().map(stage => stage.deckId ?? '').join('|'), options.storageKey], async () => {
     const generation = ++deckCheckGeneration
     const key = options.storageKey.value

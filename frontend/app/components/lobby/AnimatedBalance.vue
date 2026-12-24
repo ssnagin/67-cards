@@ -13,7 +13,7 @@ function animate() {
   const from = target - props.change
   if (!props.change || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { displayed.value = target; return }
   displayed.value = from
-  // The result is already fixed by the server; animation only reveals that value.
+  // Результат уже определён сервером; анимация лишь показывает его.
   timer = setTimeout(() => {
     const start = performance.now()
     const step = (now: number) => {

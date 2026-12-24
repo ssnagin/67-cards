@@ -1,9 +1,15 @@
+/**
+ * Фабрики этапов по умолчанию для каждого типа игры (викторина, своя игра, рынок,
+ * рулетка, кейс, аукцион) и дефолты вложенных настроек. Каждая фабрика возвращает
+ * новый объект с новым UUID — этапы не делят между собой id и вложенные массивы.
+ */
 import type { Card } from '../../types/content/card'
 import type { DynamicBalance, GameStage } from '../../types/content/game'
 
 // Каждая фабрика создаёт независимый объект: вложенные массивы и секторы не разделяются между этапами.
 export type StageDeck = { id: string; title: string }
 
+/** Значения динамического баланса по умолчанию; используются и при создании, и как база сравнения. */
 export function defaultDynamicBalance(): DynamicBalance {
   return {
     enabled: false,
@@ -15,6 +21,7 @@ export function defaultDynamicBalance(): DynamicBalance {
   }
 }
 
+/** Этап-викторина из колоды автора: заголовок берётся из колоды, настройки — дефолтные. */
 export function createQuizStage(deck: StageDeck): GameStage {
   return {
     id: crypto.randomUUID(),
@@ -25,6 +32,7 @@ export function createQuizStage(deck: StageDeck): GameStage {
   }
 }
 
+/** Этап «Своей игры» из колоды: категории добавляются автором позже, список пуст. */
 export function createJeopardyStage(deck: StageDeck): GameStage {
   return {
     id: crypto.randomUUID(),
@@ -35,6 +43,7 @@ export function createJeopardyStage(deck: StageDeck): GameStage {
   }
 }
 
+/** Этап «Рынок прогнозов»: вопрос и исходы заполняет автор, ставки ограничены лимитами. */
 export function createMarketStage(): GameStage {
   return {
     id: crypto.randomUUID(),
@@ -58,6 +67,10 @@ export function createMarketStage(): GameStage {
   }
 }
 
+/**
+ * Этап «Рулетка». weights: 37 ячеек (зеро + 36 номеров) с равным весом 1 — честный
+ * шанс 1/37 на каждую; multipliers: 36 для зеро, 2 для номера — выплата при выигрыше.
+ */
 export function createRouletteStage(): GameStage {
   return {
     id: crypto.randomUUID(),
@@ -75,6 +88,7 @@ export function createRouletteStage(): GameStage {
 
 export type CaseSector = NonNullable<NonNullable<GameStage['caseSettings']>['sectors']>[number]
 
+/** Пустой сектор кейса для добавления автором. */
 export function createCaseSector(): CaseSector {
   return {
     id: crypto.randomUUID(),
@@ -87,6 +101,10 @@ export function createCaseSector(): CaseSector {
   }
 }
 
+/**
+ * Этап «Кейс» с шестью готовыми секторами (плюс, потеря, крупный выигрыш,
+ * процентные риск/удача, нейтральный) — стартовая точка, которую автор правит под себя.
+ */
 export function createCaseStage(): GameStage {
   return {
     id: crypto.randomUUID(),
@@ -108,6 +126,7 @@ export function createCaseStage(): GameStage {
 
 export type AuctionLot = NonNullable<NonNullable<GameStage['auction']>['lots']>[number]
 
+/** Пустой лот аукциона для добавления автором. */
 export function createAuctionLot(): AuctionLot {
   return {
     id: crypto.randomUUID(),
@@ -119,6 +138,7 @@ export function createAuctionLot(): AuctionLot {
   }
 }
 
+/** Этап «Аукцион» с настройками торгов по умолчанию; лоты добавляет автор. */
 export function createAuctionStage(): GameStage {
   return {
     id: crypto.randomUUID(),
@@ -139,6 +159,10 @@ export function createAuctionStage(): GameStage {
 
 export type JeopardyCategory = NonNullable<NonNullable<GameStage['jeopardy']>['categories']>[number]
 
+/**
+ * Категория «Своей игры» из колоды и её карточек. Цены расставляются по порядку
+ * (100, 200, …) с потолком 1 000 000, чтобы длинная колода не давала нереальных значений.
+ */
 export function createJeopardyCategory(deck: StageDeck, cards: readonly Card[]): JeopardyCategory {
   return {
     id: crypto.randomUUID(),

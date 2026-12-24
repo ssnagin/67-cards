@@ -43,7 +43,8 @@ async function sendAdjustment() {
   } catch (failure) {
     const response = failure as { statusCode?: number; status?: number; data?: { message?: string } }
     const status = response.statusCode ?? response.status
-    // A timeout or server error may have occurred after commit, so keep the same command for retry.
+    // Команда могла дойти до сервера, но ответ потерялся (таймаут/ошибка) —
+    // сохраняем ту же команду для точного повтора, чтобы не задвоить списание.
     adjustmentUncertain.value = status === 409 ? false : adjustmentUncertain.value || !status || status >= 500
     if (!adjustmentUncertain.value) sessionStorage.removeItem(pendingKey)
     adjustmentError.value = response.data?.message || 'Не удалось подтвердить корректировку. Повторите тот же запрос.'

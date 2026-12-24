@@ -2,6 +2,11 @@ import { computed, reactive, ref } from 'vue'
 import type { GameDraft } from '../../../types/content/game'
 import type { GameSavePayload, SaveOutcome } from './useGameDocument.ts'
 
+/**
+ * Единый контроллер записи игры: debounce-автосохранение по логическим областям,
+ * сериализованная очередь запросов и защита от устаревших планов сохранения.
+ * Гарантирует, что на сервер уходит всегда самый свежий подготовленный payload.
+ */
 export type AutosaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error' | 'conflict'
 export type SaveBuilder = (base: GameDraft) => GameSavePayload | null
 export type PreparedSave = {
@@ -9,6 +14,9 @@ export type PreparedSave = {
   onSaved?: (game: GameDraft, fresh: boolean) => void
 }
 
+// Задача автосохранения одной области (key: 'stage', 'settings', 'title').
+// version — счётчик правок: план из очереди считается устаревшим, если версия
+// изменилась (пользователь успел редактировать дальше). waiting — план уже в очереди.
 type Task = {
   prepare: () => PreparedSave | null
   timer?: ReturnType<typeof setTimeout>
@@ -26,6 +34,8 @@ type QueueItem = {
 }
 
 // Единый контроллер записи: debounce, сериализация, trailing-сохранение свежих правок.
+// epoch инкрементируется при reset()/dispose(): результат уже отправленного запроса,
+// вернувшегося после сброса, отбрасывается и не трогает состояние нового документа.
 export function useGameAutosave(options: {
   getConfirmed: () => GameDraft | undefined
   write: (payload: GameSavePayload) => Promise<SaveOutcome>
@@ -41,6 +51,8 @@ export function useGameAutosave(options: {
   let failing = false
   let epoch = 0
 
+  // Есть ли несохранённые изменения в любой области (учитывая и очередь).
+  /** true, если хотя бы одна задача dirty или в очереди остался невыполненный план. */
   const hasDirty = computed(() => {
     for (const task of tasks.values()) if (task.dirty) return true
     return queue.length > 0
@@ -72,6 +84,10 @@ export function useGameAutosave(options: {
     void drain()
   }
 
+  // Обработка очереди: строго последовательно, один запрос за раз.
+  // План, ставший устаревшим (version изменился или задача не dirty), молча
+  // пропускается. build() вызывается на самом свежем подтверждённом документе,
+  // поэтому конкурентные правки разных областей не затирают друг друга.
   async function runDrain(): Promise<boolean> {
     let ok = true
     failing = false
@@ -109,13 +125,20 @@ export function useGameAutosave(options: {
       saving.value = true
       saveFailed.value = false
       saveConflict.value = false
+      // Фиксируем epoch до отправки: если за время запроса случился reset()/dispose(),
+      // вернувшийся результат игнорируется (документ уже другой).
       const outcomeRunEpoch = epoch
       const outcome = await options.write(payload)
       saving.value = false
       if (outcomeRunEpoch !== epoch) { item.resolve?.(false, false); break }
+      // fresh — правки этой задачи не менялись с момента постановки в очередь;
+      // если менялись, onSaved не должен закрывать форму или обновлять её.
       const fresh = tasks.get(item.key) === task && task.version === item.version
       task.waiting = queue.some(entry => entry.key === item.key)
       if (!outcome.ok) {
+        // stale — документ сменился под нами, очередь прерывается без ошибки;
+        // conflict — серверная версия устарела (409), дальше не пишем до переноса;
+        // прочая ошибка — помечаем задачу dirty и сбрасываем всю остаточную очередь.
         if (outcome.stale) { item.resolve?.(false, false); break }
         ok = false
         failing = true
@@ -137,6 +160,8 @@ export function useGameAutosave(options: {
     return ok && !failing
   }
 
+  // Single-flight: параллельные вызовы drain() переиспользуют один промис,
+  // а по его завершении при непустой очереди запускают ещё один проход.
   function drain(): Promise<boolean> {
     if (drainPromise) return drainPromise
     drainPromise = (async () => {
@@ -150,6 +175,11 @@ export function useGameAutosave(options: {
     return drainPromise
   }
 
+  /**
+   * Ставит дебаунс-сохранение задачи с ключом key: prepare() вызывается через delay мс,
+   * и если версия задачи не устарела — её план попадает в очередь отправки.
+   * Повторный вызов до истечения таймера перезапускает отсчёт (классический debounce).
+   */
   function schedule(key: string, delay: number, prepare: () => PreparedSave | null) {
     if (disposed || saveConflict.value) return
     const task = ensureTask(key)
@@ -169,6 +199,11 @@ export function useGameAutosave(options: {
     }, delay)
   }
 
+  /**
+   * Немедленное сохранение задачи: план строится сразу и отправляется без ожидания.
+   * Возвращает промис с результатом (успех/неудача) — им пользуются вызывающие
+   * операции (закрытие формы, удаление этапа, переход в лобби).
+   */
   function saveNow(key: string, prepare: () => PreparedSave | null): Promise<boolean> {
     if (disposed) return Promise.resolve(false)
     if (saveConflict.value) return Promise.resolve(false)
@@ -187,6 +222,12 @@ export function useGameAutosave(options: {
     })
   }
 
+  /**
+   * Синхронный flush всех областей: отменяет таймеры, отправляет накопленное и
+   * дожидается, пока очередь опустеет. Цикл (до 60 попыток) нужен потому, что
+   * за время drain() пользователь мог успеть что-то изменить — такие правки
+   * подхватываются следующим проходом, пока есть dirty-задачи.
+   */
   async function flush(): Promise<boolean> {
     if (disposed) return false
     if (saveConflict.value) return false
@@ -218,6 +259,7 @@ export function useGameAutosave(options: {
     return false
   }
 
+  /** Полностью отменяет задачу области: и отложенный таймер, и уже поставленные в очередь планы. */
   function cancelScheduled(key: string) {
     const task = tasks.get(key)
     if (!task) return
@@ -233,6 +275,7 @@ export function useGameAutosave(options: {
     }
   }
 
+  /** Повторяет сохранение после ошибки (сбрасывает флаг ошибки и выполняет flush). */
   function retry(): Promise<boolean> {
     saveFailed.value = false
     return flush()
@@ -242,6 +285,8 @@ export function useGameAutosave(options: {
     saveFailed.value = false
   }
 
+  // Сброс к исходному состоянию (например, при смене игры в роуте): epoch++
+  // обесценивает результат уже отправленного запроса, очередь разрешается отказом.
   function reset() {
     epoch++
     for (const task of tasks.values()) clearTimer(task)

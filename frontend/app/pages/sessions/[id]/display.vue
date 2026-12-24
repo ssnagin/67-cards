@@ -1,4 +1,7 @@
 <script setup lang="ts">
+// Экран презентации игры (общий экран, 1920×1080): поллинг сессии и игры раз в секунду,
+// масштабирование фиксированного холста под любой экран, отложенный показ результатов
+// рулетки и кейса (сервер уже решил исход, клиент лишь выжидает конец анимации).
 import BlocksView from '~/components/content/BlocksView.vue'
 import MediaImage from '~/components/content/MediaImage.vue'
 import RouletteWheel from '~/components/lobby/RouletteWheel.vue'
@@ -112,7 +115,7 @@ async function refresh() {
   finally { if (!stopped) timer = setTimeout(refresh, 1000) }
 }
 watch(() => route.params.id, () => {
-  // Never keep a previous room's content visible under a different session URL.
+  // Контент чужой комнаты не должен оставаться видимым при смене URL сессии.
   session.value = undefined; game.value = undefined; board.value = undefined
   auction.value = undefined; roulette.value = undefined; caseState.value = undefined; error.value = ''
 })
