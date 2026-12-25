@@ -99,14 +99,29 @@ export default defineNuxtConfig({
     port: 3000,
   },
 
+  // Vite dev-сервер по умолчанию отклоняет запросы с внешних Host-заголовков.
+  // Разрешаем домены Tuna, чтобы открывать локальный фронт через туннель.
+  vite: {
+    server: {
+      allowedHosts: ['tmc2co-159-195-114-1.a.2na.am', '.2na.am'],
+    },
+  },
+
   experimental: {
     payloadExtraction: false,
   },
 
+  // Прокси API через Nuxt: один порт 3000 обслуживает и фронтенд, и backend.
+  // Нужен при публикации через туннель (Tuna), когда наружу проброшен только порт фронта.
+  routeRules: {
+    '/api/**': { proxy: 'http://127.0.0.1:16768/api/**' },
+  },
+
   runtimeConfig: {
     public: {
-      // Адрес бэкенда. Позже вынесем в переменную окружения (NUXT_PUBLIC_API_BASE).
-      apiBase: 'http://127.0.0.1:16768',
+      // Пустое значение = запросы к API идут на тот же origin через routeRules выше.
+      // Для отдельного адреса API задайте NUXT_PUBLIC_API_BASE (например, при статической сборке).
+      apiBase: '',
     }
   }
 })

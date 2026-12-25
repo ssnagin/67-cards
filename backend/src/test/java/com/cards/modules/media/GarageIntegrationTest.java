@@ -16,7 +16,12 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 
 @EnabledIfEnvironmentVariable(named = "CARDS_TEST_GARAGE", matches = "true")
+/**
+ * Условный интеграционный тест Garage: включается только при CARDS_TEST_GARAGE=true
+ * и проверяет загрузку PNG→WebP и чтение объекта из реального S3-совместимого хранилища.
+ */
 class GarageIntegrationTest {
+    /** Загружает тестовое изображение, проверяет сигнатуру WebP и удаляет объект из Garage. */
     @Test void writesAndReadsWebpFromGarage() throws Exception {
         String access = System.getenv("GARAGE_ACCESS_KEY"), secret = System.getenv("GARAGE_SECRET_KEY");
         String endpoint = "http://127.0.0.1:3900", bucket = "cards-images", scope = "integration-test";

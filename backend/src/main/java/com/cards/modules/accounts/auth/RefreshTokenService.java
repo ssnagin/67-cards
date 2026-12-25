@@ -30,6 +30,12 @@ public class RefreshTokenService {
     private final Duration ttl;
     private final TransactionTemplate writeTx;
 
+    /**
+     * Создаёт сервис refresh-токенов с транзакционным шаблоном.
+     *
+     * @param db  шаблон JDBC для чтения и записи таблицы refresh_tokens
+     * @param ttl срок жизни refresh-токена из app.jwt.refresh-token-ttl (по умолчанию P30D)
+     */
     public RefreshTokenService(JdbcTemplate db, @Value("${app.jwt.refresh-token-ttl:P30D}") Duration ttl) {
         this.db = db;
         this.ttl = ttl;
@@ -37,22 +43,54 @@ public class RefreshTokenService {
         this.writeTx = dataSource == null ? null : new TransactionTemplate(new JdbcTransactionManager(dataSource));
     }
 
+    /**
+     * Результат ротации: пользователь, семейство входа и новый refresh-токен.
+     *
+     * @param userId идентификатор пользователя
+     * @param familyId идентификатор семейства refresh-токенов
+     * @param refreshToken значение refresh-токена
+     */
     public record Rotation(Long userId, UUID familyId, String refreshToken) {}
 
+    /**
+     * Строка таблицы refresh_tokens, прочитанная под блокировкой.
+     *
+     * @param id идентификатор записи токена
+     * @param userId идентификатор владельца
+     * @param familyId идентификатор семейства входа
+     * @param expiresAt момент истечения срока
+     * @param revokedAt момент отзыва или null
+     * @param replacedBy идентификатор заменившей записи или null
+     */
     private record Stored(UUID id, Long userId, UUID familyId, Instant expiresAt, Instant revokedAt, UUID replacedBy) {}
 
+    /**
+     * Выпускает refresh-токен и начинает новое семейство (familyId) для входа.
+     * В БД попадает только SHA-256-хеш; наружу возвращается исходный токен.
+     *
+     * @param userId идентификатор пользователя
+     * @return свежий opaque refresh-токен
+     */
     public String issue(Long userId) {
         return inTx(() -> insert(userId, UUID.randomUUID()));
     }
 
-    /** Returns the rotated token or throws when the presented token is no longer valid. */
+    /** Returns the rotated token or throws when the presented token is no longer valid.
+     *
+     * @param rawToken refresh-токен, предъявленный клиентом
+     * @return пользователь, семейство и новый refresh-токен
+     * @throws InvalidRefreshTokenException если токен неизвестен, истёк, отозван или повторно использован
+     */
     public Rotation rotate(String rawToken) {
         Rotation result = inTx(() -> doRotate(rawToken));
         if (result == null) throw new InvalidRefreshTokenException();
         return result;
     }
 
-    /** Revokes the login chain the token belongs to; safe to call with an unknown or empty token. */
+    /** Revokes the login chain the token belongs to; safe to call with an unknown or empty token.
+     *
+     * @param rawToken refresh-токен, семейство которого нужно отозвать; null/пустая строка — no-op
+     */
     public void revokeFamily(String rawToken) {
         if (rawToken == null || rawToken.isBlank()) return;
         inTx(() -> {
@@ -63,7 +101,10 @@ public class RefreshTokenService {
         });
     }
 
-    /** Used after credential changes: all devices must obtain a fresh session. */
+    /** Used after credential changes: all devices must obtain a fresh session.
+     *
+     * @param userId пользователь, у которого отзываются все активные refresh-токены
+     */
     public void revokeAllForUser(Long userId) {
         inTx(() -> {
             db.update("UPDATE refresh_tokens SET revoked_at=clock_timestamp() WHERE user_id=? AND revoked_at IS NULL", userId);
@@ -71,6 +112,14 @@ public class RefreshTokenService {
         });
     }
 
+    /**
+     * Ротирует токен внутри транзакции SELECT ... FOR UPDATE.
+     * Повторное использование уже заменённого/отозванного токена считается утечкой:
+     * отзывается всё семейство, возвращается null.
+     *
+     * @param rawToken исходный refresh-токен
+     * @return результат ротации или null, если токен недействителен
+     */
     private Rotation doRotate(String rawToken) {
         if (rawToken == null || rawToken.isBlank()) return null;
         var stored = db.query("""
@@ -99,6 +148,13 @@ public class RefreshTokenService {
         return new Rotation(stored.userId(), stored.familyId(), newToken);
     }
 
+    /**
+     * Вставляет хеш нового токена в БД.
+     *
+     * @param userId   пользователь-владелец токена
+     * @param familyId идентификатор семейства входа
+     * @return исходный токен для отправки клиенту
+     */
     private String insert(Long userId, UUID familyId) {
         Instant now = Instant.now();
         UUID id = UUID.randomUUID();
@@ -108,6 +164,12 @@ public class RefreshTokenService {
         return token;
     }
 
+    /**
+     * Отзывает все активные токены одного семейства (один вход на одном устройстве).
+     *
+     * @param userId   пользователь-владелец токенов
+     * @param familyId семейство входа
+     */
     private void revokeFamilyRows(Long userId, UUID familyId) {
         db.update("UPDATE refresh_tokens SET revoked_at=clock_timestamp() WHERE user_id=? AND family_id=? AND revoked_at IS NULL", userId, familyId);
     }
@@ -122,12 +184,25 @@ public class RefreshTokenService {
         }
     }
 
+    /**
+     * Генерирует 32 криптографически стойких случайных байта
+     * в base64url без выравнивания — готовый opaque-токен.
+     *
+     * @return новый refresh-токен
+     */
     private static String generate() {
         byte[] bytes = new byte[32];
         RANDOM.nextBytes(bytes);
         return ENCODER.encodeToString(bytes);
     }
 
+    /**
+     * Считает SHA-256-хеш токена; в БД никогда не попадает исходный токен.
+     *
+     * @param token токен в открытом виде
+     * @return 32-байтовый хеш для поиска в refresh_tokens.token_hash
+     * @throws IllegalStateException если алгоритм SHA-256 недоступен
+     */
     private static byte[] hash(String token) {
         try {
             return MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
@@ -136,6 +211,14 @@ public class RefreshTokenService {
         }
     }
 
+    /**
+     * Выполняет действие в транзакции записи; если транзакционный менеджер
+     * недоступен (нет DataSource), выполняет его без транзакции.
+     *
+     * @param action действие над БД
+     * @return результат действия
+     * @param <T> тип результата операции
+     */
     private <T> T inTx(Supplier<T> action) {
         return writeTx == null ? action.get() : writeTx.execute(status -> action.get());
     }

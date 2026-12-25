@@ -8,6 +8,9 @@ import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type GameView, type JeopardyView } from '~/utils/apiEndpoints'
 import type { ContentBlock } from '~/types/content/card'
 
+// Панель «Своей игры» в лобби: поллинг состояния поля (2 с), выбор вопроса,
+// приём готовности игроков и оценка ответа ведущим. Отсчёты — по серверным часам
+// (поправка clockOffset от serverNow).
 const props = defineProps<{ sessionId: string; game: GameView; host?: boolean; token?: string; disconnected?: boolean }>()
 const emit = defineEmits<{ updated: [game: GameView] }>()
 const api = useApi()
@@ -27,22 +30,31 @@ const matchingGame = computed(() => {
   const current = state.value
   if (!current || current.roundId !== props.game.roundId || !props.game.phase) return false
   if (current.phase === props.game.phase) return true
-  // The question snapshot arrives with the game poll before this panel's field refresh completes.
+  // Снимок вопроса приходит с опросом игры раньше, чем эта панель доопросит своё
+  // поле: локальная фаза PREPARING при уже продвинутой удалённой — допустимый
+  // промежуток, чтобы не мигать «Обновляем вопрос…» на каждый переход фазы.
   return current.phase === 'PREPARING' && ['OPEN', 'AWAIT_RESULT', 'RESULT'].includes(props.game.phase)
 })
 const boardRows = computed(() => makeBoardRows(state.value?.categories ?? []))
+// generation защищает от наложения запросов: ответ применяется, только если это
+// ещё последний отправленный запрос; stopped — от применения после размонтирования.
 let generation = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 let stopped = false
+// Поллинг поля — раз в 2 с: состояние «Своей игры» меняется редко (выбор вопроса,
+// готовность), чаще не нужно; переходы фазы подхватываются немедленным refresh().
 async function refresh() {
   const request = ++generation
   clearTimeout(timer)
   try {
     const result = props.host ? await api.request(apiEndpoints.sessions.jeopardy(props.sessionId)) : await api.request(apiEndpoints.lobby.jeopardy(props.sessionId), { headers: { 'X-Player-Token': props.token ?? '' } })
     if (stopped || request !== generation) return
+    // Смена отвечающего обнуляет подтверждение оценки: оно относилось к прошлого игрока.
     const respondentChanged = state.value?.respondentId !== result.respondentId
     if (respondentChanged) confirmation.value = null
     state.value = result
+    // Если раунд/фаза разошлись с тем, что видит родитель, — перечитываем и игровой
+    // снимок, чтобы родительская панель не отставала от состояния поля.
     if (respondentChanged || result.roundId !== props.game.roundId || result.phase !== props.game.phase) {
       const game = props.host ? await api.request(apiEndpoints.sessions.game(props.sessionId)) : await api.request(apiEndpoints.lobby.game(props.sessionId), { headers: { 'X-Player-Token': props.token ?? '' } })
       if (stopped || request !== generation) return
@@ -52,14 +64,16 @@ async function refresh() {
   } catch { if (!stopped && request === generation) error.value = 'Не удалось обновить игровое поле. Проверьте соединение.' }
   finally { if (!stopped && request === generation) timer = setTimeout(refresh, 2000) }
 }
+// Часы 250 мс — плавный отсчёт до закрытия готовности; при размонтировании
+// гасим и таймер поллинга, и тик, и обесцениваем летящие ответы.
 onMounted(() => { clock = setInterval(() => { now.value = Date.now() }, 250); void refresh() })
 onBeforeUnmount(() => { stopped = true; generation++; clearTimeout(timer); clearInterval(clock) })
 watch([() => props.game.roundId, () => props.game.phase], ([roundId, phase], [previousRound, previousPhase]) => {
   if (roundId !== previousRound) { readyPosition.value = null; confirmation.value = null; confirmClose.value = false; state.value = undefined; backgroundRefresh(); return }
   if (phase && phase !== previousPhase) backgroundRefresh()
 })
-// The command response is applied immediately; the panel state follows in the background so
-// the clicked control never waits for an extra round trip.
+// Ответ команды применяется мгновенно (applyPhase), а полное состояние поля
+// подтягивается в фоне: нажатому элементу управления не нужно ждать лишний круг.
 function applyPhase(phase: string | null | undefined) {
   if (phase && state.value) state.value = { ...state.value, phase }
 }
@@ -113,8 +127,8 @@ async function judge() {
 </script>
 
 <template>
-  <section class="retro-panel !p-3 sm:!p-6" aria-label="Своя игра">
-    <div class="flex flex-wrap items-center justify-between gap-2">
+  <section class="retro-panel !p-3 max-sm:text-center sm:!p-6" aria-label="Своя игра">
+    <div class="flex flex-wrap items-center justify-between gap-2 max-sm:justify-center">
       <h2 class="heading-display text-xl">{{ game.stageTitle }} · Своя игра</h2>
       <StatusBadge tone="terracotta">{{ state?.phase === 'BOARD' ? 'Поле' : state?.phase === 'RESULT' ? 'Итог вопроса' : state?.phase === 'PREPARING' ? 'Отсчёт' : 'Вопрос' }}</StatusBadge>
     </div>
@@ -167,7 +181,7 @@ async function judge() {
         </div>
       </div>
       <template v-else>
-        <div class="mt-4 rounded-control border-2 border-divider bg-raised p-4">
+        <div class="mt-4 rounded-control border-2 border-divider bg-raised p-4 max-sm:text-center">
           <BlocksView v-if="matchingGame && Array.isArray(game.question)" :blocks="game.question as ContentBlock[]" emphasis />
           <p v-if="!matchingGame" class="text-muted" role="status">Обновляем вопрос…</p>
           <MediaImage v-if="matchingGame && state.phase === 'RESULT' && game.image" class="mt-3" :path="host ? `/api/sessions/${sessionId}/game/images/${game.image.id}` : `/api/lobby/${sessionId}/game/images/${game.image.id}`" :player-token="host ? undefined : token" alt="Изображение ответа" />

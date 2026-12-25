@@ -30,6 +30,15 @@ public class BcryptSha256PasswordEncoder implements PasswordEncoder {
 
     private final BCryptPasswordEncoder legacy = new BCryptPasswordEncoder();
 
+    /**
+     * Хэширует пароль по схеме Passlib bcrypt_sha256 v2: пароль сначала
+     * препроцессится HMAC-SHA256 с солью bcrypt (обход ограничения bcrypt
+     * на 72 байта и защита от длинных паролей), результат фиксированной
+     * длины base64 хэшируется bcrypt с cost 10.
+     *
+     * @param rawPassword пароль в открытом виде; null — возвращается null
+     * @return хеш в формате "$bcrypt-sha256$v=2,t=2b,r=10$соль$хеш"
+     */
     @Override
     public String encode(CharSequence rawPassword) {
         if (rawPassword == null) return null;
@@ -39,6 +48,16 @@ public class BcryptSha256PasswordEncoder implements PasswordEncoder {
         return FORMAT_PREFIX + ROUNDS + "$" + salt + "$" + bcryptHash.substring(bcryptSalt.length());
     }
 
+    /**
+     * Проверяет пароль против сохранённого хеша. Хеши формата bcrypt_sha256
+     * пересчитываются тем же препроцессингом; хеши старого формата проверяются
+     * legacy-кодировщиком Spring Security (для поддержки миграции). Пустые
+     * значения и неверный формат возвращают false, не бросая исключений.
+     *
+     * @param rawPassword     пароль в открытом виде
+     * @param encodedPassword сохранённый хеш пароля
+     * @return true если пароль соответствует хешу
+     */
     @Override
     public boolean matches(CharSequence rawPassword, String encodedPassword) {
         if (rawPassword == null || rawPassword.length() == 0 || encodedPassword == null || encodedPassword.isEmpty()) return false;
@@ -61,6 +80,17 @@ public class BcryptSha256PasswordEncoder implements PasswordEncoder {
         return BCrypt.checkpw(prehash(rawPassword, salt), bcryptHash);
     }
 
+    /**
+     * Препроцессинг пароля перед bcrypt: HMAC-SHA256 от UTF-8 байтов пароля
+     * с ключом-солью (US-ASCII), результат — base64 фиксированной длины.
+     * Временные буферы затираются в finally, чтобы свести к минимуму
+     * время жизни секретных данных в памяти.
+     *
+     * @param password пароль в открытом виде
+     * @param salt     соль bcrypt (часть хеша между "$2b$00$" и "$")
+     * @return base64-строка для передачи в bcrypt
+     * @throws IllegalStateException если не удалось инициализировать HmacSHA256
+     */
     private static String prehash(CharSequence password, String salt) {
         ByteBuffer encoded = null;
         byte[] digest = null;

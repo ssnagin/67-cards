@@ -17,9 +17,14 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 
 @EnabledIfEnvironmentVariable(named = "CARDS_TEST_GARAGE", matches = "true")
+/**
+ * Условный интеграционный тест демо-данных: при CARDS_TEST_GARAGE=true и включённом
+ * демо-режиме проверяет создание опубликованной игры шести механик с изображениями.
+ */
 class DemoIntegrationTest extends AuthenticatedApiTest {
     @Autowired GameService games;
 
+    /** Включает демо-режим и передаёт учётные данные Garage в тестовый Spring-контекст. */
     @DynamicPropertySource
     static void demoProperties(DynamicPropertyRegistry registry) {
         registry.add("app.demo.enabled", () -> "true");
@@ -28,6 +33,7 @@ class DemoIntegrationTest extends AuthenticatedApiTest {
         registry.add("app.storage.secret-key", () -> System.getenv("GARAGE_SECRET_KEY"));
     }
 
+    /** Проверяет состав этапов демо-игры, выбранный режим Jeopardy и наличие изображений, затем удаляет созданные объекты. */
     @Test void initializesPublishedGameWithImages() {
         var user = users.findByEmail("demo@example.invalid").orElseThrow();
         var ownerDecks = decks.findByOwnerId(user.getId());

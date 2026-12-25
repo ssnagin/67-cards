@@ -16,10 +16,12 @@ import { apiEndpoints } from '~/utils/apiEndpoints'
 import type { HostLobbySession, LobbyPlayer, GameView } from '~/utils/apiEndpoints'
 import auth from '~/middleware/auth/auth'
 
+// Лобби ведущего: создание и управление игровой сессией (код комнаты, игроки, запуск раундов).
+// Поллинг сессии: раз в 3 с в покое, раз в 1 с когда игра идёт (RUNNING).
 definePageMeta({ middleware: auth })
 useHead({ title: '67 Cards — Лобби ведущего' })
 const route = useRoute()
-// The display is a nested Nuxt route; render it without the host controls.
+// Экран — вложенный маршрут Nuxt; рисуем его без элементов управления ведущего.
 const isDisplay = computed(() => route.path.replace(/\/+$/, '').endsWith('/display'))
 const api = useApi()
 const session = ref<HostLobbySession>()
@@ -59,17 +61,6 @@ const statusMeta = computed<{ label: string; tone: StatusTone; icon: IconName }>
     default: return { label: 'Лобби ведущего', tone: 'neutral', icon: 'users' }
   }
 })
-const pageSubtitle = computed(() => {
-  if (loading.value && !session.value) return 'Загружаем данные лобби…'
-  switch (session.value?.status) {
-    case 'LOBBY': return 'Пригласите игроков: отправьте ссылку или продиктуйте код комнаты. Игру можно начать, когда в лобби войдёт хотя бы один игрок.'
-    case 'RUNNING': return 'Игра идёт. Следите за текущим этапом и управляйте переходом между раундами.'
-    case 'FINISHED': return 'Игра завершена. Итоговый рейтинг и результаты — ниже.'
-    case 'CLOSED': return 'Сессия закрыта. Игроки больше не могут присоединиться, а приглашение не действует.'
-    case 'EXPIRED': return 'Срок действия лобби истёк. Создайте новое лобби из игры, чтобы пригласить игроков снова.'
-    default: return error.value ? 'Не удалось получить данные лобби. Проверьте соединение и повторите попытку.' : 'Подготовка лобби…'
-  }
-})
 const closeActionLabel = computed(() => session.value?.status === 'RUNNING' ? 'Завершить сессию досрочно' : 'Закрыть лобби')
 
 function pollInterval() {
@@ -79,7 +70,7 @@ async function poll() {
   const current = ++generation
   const id = String(route.params.id)
   try {
-    // During play the game endpoint already carries the session status, so the lobby snapshot is skipped.
+    // Во время игры игровой эндпоинт уже несёт статус сессии, поэтому снимок лобби пропускаем.
     if (session.value && (session.value.status === 'RUNNING' || session.value.status === 'FINISHED')) {
       const state = await api.request(apiEndpoints.sessions.game(id))
       if (current !== generation) return
@@ -164,7 +155,7 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
         Мои игры
       </NuxtLink>
 
-      <PageHeader class="mt-2" eyebrow="Лобби ведущего" title="Лобби ведущего" :subtitle="pageSubtitle">
+      <PageHeader class="mt-2" title="Лобби ведущего">
         <template #actions>
           <NuxtLink
             v-if="session"
@@ -248,13 +239,12 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
                   <div class="w-36 shrink-0 rounded-control border-2 border-divider bg-white p-1"><InviteQr :url="inviteUrl" /></div>
                   <div class="min-w-0 flex-1">
                     <a :href="inviteUrl" class="link block break-all text-sm leading-5">{{ inviteUrl }}</a>
-                    <button type="button" class="btn-secondary mt-3 min-h-11" :disabled="!inviteUrl" @click="copyInvite">
-                      <AppIcon name="link" :size="15" /> Скопировать ссылку
+                    <button type="button" class="btn-secondary !px-3" :disabled="!inviteUrl" aria-label="Скопировать ссылку" title="Скопировать ссылку" @click="copyInvite">
+                      <AppIcon name="link" :size="15" />
                     </button>
                     <p v-if="copyStatus" class="mt-2 text-sm text-muted" role="status">{{ copyStatus }}</p>
                   </div>
                 </div>
-                <p class="mt-3 text-sm leading-6 text-muted">Игроки могут отсканировать QR-код, открыть ссылку или ввести код игры.</p>
               </div>
             </section>
 
@@ -346,10 +336,6 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
                   <span class="inline-flex items-center gap-1.5">
                     <AppIcon name="users" :size="15" />
                     Игроков: <strong class="text-content">{{ session.players.length }}/30</strong>
-                  </span>
-                  <span class="inline-flex items-center gap-1.5">
-                    <AppIcon name="clock" :size="15" />
-                    Обновление: каждую секунду
                   </span>
                 </p>
               </div>

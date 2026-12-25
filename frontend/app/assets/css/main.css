@@ -159,6 +159,21 @@
     @apply rounded-card border border-divider bg-surface shadow-retro transition-all duration-200 hover:-translate-y-1 hover:border-brand-primary hover:shadow-retro-hover;
   }
 
+  /* Карточки рабочего пространства слегка приподнимаются, не перекрывая соседей. */
+  .workspace-tile {
+    transition: transform 180ms ease-out, box-shadow 180ms ease-out, border-color 180ms ease-out;
+  }
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .workspace-tile:hover {
+      transform: translateY(-5px) rotate(-0.4deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .workspace-tile:hover {
+      transform: none;
+    }
+  }
+
   .retro-panel {
     @apply rounded-card border-2 border-divider bg-surface p-5 shadow-retro sm:p-6;
   }
@@ -221,5 +236,23 @@
   /* Скелетон */
   .skeleton {
     @apply rounded-control bg-[linear-gradient(90deg,var(--color-raised)_25%,var(--color-surface)_50%,var(--color-raised)_75%)] bg-[length:200%_100%] motion-safe:animate-shimmer;
+  }
+
+  /* Поля форм редактора игр: единая ретро-рамка для страницы и вынесенных компонентов механик. */
+  .settings-input {
+    @apply mt-1 w-full;
+  }
+
+  .settings-input:not(.number-input) input,
+  .settings-input:not(.number-input) textarea {
+    @apply !min-h-11 !w-full !rounded-control !border-2 !border-divider !bg-surface !px-3.5 !py-2 !text-[15px] !leading-5 !text-content !shadow-none !ring-0 placeholder:!text-muted transition-colors hover:!border-navy-300 focus:!border-teal-500 focus:!ring-2 focus:!ring-teal-500/35 focus:!outline-none disabled:!cursor-not-allowed disabled:!opacity-60;
+  }
+
+  .settings-input.number-input {
+    @apply mt-1;
+  }
+
+  .settings-input select {
+    @apply !min-h-11 !w-full !rounded-control !border-2 !border-divider !bg-surface !pl-3.5 !pr-10 !py-2 !text-[15px] !leading-5 !text-content !shadow-none !ring-0 transition-colors hover:!border-navy-300 focus:!border-teal-500 focus:!ring-2 focus:!ring-teal-500/35 focus:!outline-none disabled:!cursor-not-allowed disabled:!opacity-60;
   }
 }

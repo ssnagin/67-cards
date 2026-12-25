@@ -1,4 +1,8 @@
 <script setup lang="ts">
+/**
+ * Основной layout приложения: растягивает контент на высоту экрана и следит
+ * за потерей подтверждённой сессии, перенаправляя пользователя на вход.
+ */
 import useAppAuth from '~/composables/auth/useAppAuth'
 
 const { user } = useAppAuth()

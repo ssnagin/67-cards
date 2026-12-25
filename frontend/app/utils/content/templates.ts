@@ -1,8 +1,11 @@
 import type { Card } from '~/types/content/card'
 
 type Fact = [question: string, answer: string]
+/** Категория шаблона коллекции для группировки карточек. */
 export type CollectionTemplateCategory = { key: string; title: string }
+/** Готовый шаблон коллекции: режим игры, категории и заготовки карточек. */
 export type CollectionTemplate = { id: string; title: string; mode: 'normal' | 'game'; categories?: CollectionTemplateCategory[]; cards: Partial<Card>[] }
+/** Название категории по умолчанию для шаблонов без явных групп. */
 export const defaultCategoryTitle = 'Общие вопросы'
 const history: Fact[] = [
   ['В каком году произошло Крещение Руси?', '988'], ['В каком году состоялась Куликовская битва?', '1380'],
@@ -137,6 +140,7 @@ function assignCategories(cards: Partial<Card>[], groups: TemplateGroup[]): Part
 }
 const toCategories = (groups: TemplateGroup[]): CollectionTemplateCategory[] => groups.map(({ key, title }) => ({ key, title }))
 
+/** Набор встроенных шаблонов коллекций для быстрого создания контента. */
 export const collectionTemplates: CollectionTemplate[] = [
   { id: 'history', title: 'История России · 20 вопросов', mode: 'game', categories: toCategories(historyGroups), cards: assignCategories(quiz(history), historyGroups) },
   { id: 'itmo', title: 'ИТМО и технологии · 20 вопросов', mode: 'game', categories: toCategories(itmoGroups), cards: assignCategories(quiz(itmo, itmoWrong), itmoGroups) },

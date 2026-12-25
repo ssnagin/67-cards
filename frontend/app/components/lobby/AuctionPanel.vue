@@ -6,6 +6,10 @@ import NumberInput from '~/components/ui/NumberInput.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type AuctionView } from '~/utils/apiEndpoints'
 
+// Панель аукциона для лобби и ведущего: поллинг состояния торгов, ставка с
+// идемпотентным повтором (commandId переживает перезагрузку страницы) и отсчёты
+// по серверным часам. Команды дедуплицируются сервером, поэтому неуспешную
+// отправку можно повторять тем же запросом, не опасаясь двойного списания.
 const props = defineProps<{ sessionId: string; host?: boolean; token?: string; disconnected?: boolean }>()
 const api = useApi()
 const auction = ref<AuctionView>()
@@ -16,6 +20,9 @@ const pending = ref(false)
 const error = ref('')
 const notice = ref('')
 const confirmClose = ref(false)
+// Ставка хранится в sessionStorage как команда (roundId + commandId + сумма):
+// если страница перезагрузилась до ответа сервера, повторный запрос уйдёт с тем же
+// commandId и сервер не создаст вторую ставку. Ключ привязан к сессии.
 const pendingKey = `67cards:pending-auction-bid:${props.sessionId}`
 type Attempt = { roundId: string; commandId: string; amount: number }
 let attempt: Attempt | undefined
@@ -33,13 +40,15 @@ function readAttempt() {
     const value = JSON.parse(raw) as Attempt
     if (typeof value?.roundId === 'string' && typeof value?.commandId === 'string' && Number.isInteger(value?.amount)) attempt = value
     else sessionStorage.removeItem(pendingKey)
-  } catch { try { sessionStorage.removeItem(pendingKey) } catch { /* storage unavailable */ } }
+  } catch { try { sessionStorage.removeItem(pendingKey) } catch { /* хранилище недоступно */ } }
 }
 function saveAttempt() {
-  try { if (attempt) sessionStorage.setItem(pendingKey, JSON.stringify(attempt)); else sessionStorage.removeItem(pendingKey) } catch { /* storage unavailable */ }
+  try { if (attempt) sessionStorage.setItem(pendingKey, JSON.stringify(attempt)); else sessionStorage.removeItem(pendingKey) } catch { /* хранилище недоступно */ }
 }
 function clearAttempt() { attempt = undefined; saveAttempt() }
 
+// Отсчёты считаются по серверным часам: clockOffset — поправка локальных часов
+// относительно serverNow из ответа, иначе дедлайны «плывут» при расхождении времени.
 const remainingMs = computed(() => {
   const deadline = auction.value?.deadline
   return deadline ? Math.max(0, Date.parse(deadline) - now.value - clockOffset.value) : 0
@@ -76,10 +85,12 @@ function applyState(result: AuctionView) {
     error.value = ''
     notice.value = ''
     confirmClose.value = false
+    // Команды старого раунда уже неактуальны: не переносим их в новый лот.
     if (attempt && attempt.roundId !== result.roundId) clearAttempt()
     amount.value = attempt ? attempt.amount : null
   }
-  // A saved command may have reached the server before the page was reloaded.
+  // Сохранённая команда могла уйти на сервер ещё до перезагрузки страницы:
+  // если сервер уже принял нашу ставку — гасим её и сообщаем игроку.
   if (attempt && !props.host && result.myBid !== null && result.myBid >= attempt.amount) {
     const confirmed = attempt
     clearAttempt()
@@ -89,6 +100,8 @@ function applyState(result: AuctionView) {
   if (result.phase === 'RESULT') confirmClose.value = false
 }
 
+// Поллинг сам перепланирует себя через 1 с после каждого ответа; refreshing
+// защищает от наложения запросов, stopped — от применения ответа после размонтирования.
 async function refresh() {
   if (stopped || refreshing) return
   refreshing = true
@@ -111,7 +124,9 @@ async function refresh() {
   }
 }
 
-// The countdown is local and approximate; reaching zero only asks the server for the settled state.
+// Отсчёт локальный и приблизительный: его ноль лишь провоцирует запрос к серверу
+// за подтверждённым состоянием, решение о закрытии торгов принимает сервер.
+// Тик 250 мс даёт плавный отсчёт; порог 500 мс не даёт спамить запросом near дедлайна.
 function tick() {
   now.value = Date.now()
   const current = auction.value
@@ -121,6 +136,8 @@ function tick() {
   if (due && Date.now() - lastFetch > 500) void refresh()
 }
 
+// Два таймера: 250-мс тик для плавного отсчёта и опрос-таймер поллинга;
+// оба гасятся при размонтировании, stopped запрещает поздние ответы.
 onMounted(() => {
   readAttempt()
   if (attempt) amount.value = attempt.amount
@@ -129,6 +146,8 @@ onMounted(() => {
 })
 onBeforeUnmount(() => { stopped = true; clearTimeout(timer); clearInterval(ticker) })
 
+// Изменение суммы делает сохранённую команду уже не «повтором», а новой ставкой:
+// сбрасываем её и предупреждаем игрока.
 watch(amount, value => {
   if (attempt && value !== attempt.amount) {
     clearAttempt()
@@ -141,6 +160,8 @@ async function bid() {
   if (!current || pending.value || props.disconnected || !openEnough.value) return
   if (amount.value === null || amountError.value) { error.value = amountError.value || 'Укажите сумму ставки.'; return }
   const value = amount.value
+  // Та же раунд+сумма — та же команда (тот же commandId): сервер дедуплицирует
+  // повтор и не принимает ставку дважды. Новый commandId — только при смене раунда или суммы.
   if (!attempt || attempt.roundId !== current.roundId || attempt.amount !== value) {
     attempt = { roundId: current.roundId, commandId: crypto.randomUUID(), amount: value }
   }
@@ -162,8 +183,9 @@ async function bid() {
   } catch (failure) {
     const response = failure as { statusCode?: number; status?: number; data?: { message?: string } }
     const status = response.statusCode ?? response.status
-    // Only an uncertain transport or server failure keeps the command for an exact retry.
-    // A definitive rejection starts a fresh command on the next attempt.
+    // Команду сохраняем только при неопределённом исходе (обрыв связи или 5xx):
+    // повтор уйдёт с тем же commandId. Определённый отказ (4xx) означает, что
+    // сервер ставку отверг — следующая попытка начнёт новый commandId.
     if (status && status < 500) clearAttempt()
     error.value = response.data?.message || (status && status < 500 ? 'Ставка отклонена.' : 'Не удалось подтвердить ставку. Повторите тот же запрос.')
   } finally {
@@ -191,8 +213,8 @@ async function close() {
 </script>
 
 <template>
-  <section class="retro-panel" aria-label="Аукцион">
-    <div class="flex flex-wrap items-center justify-between gap-2">
+  <section class="retro-panel max-sm:text-center" aria-label="Аукцион">
+    <div class="flex flex-wrap items-center justify-between gap-2 max-sm:justify-center">
       <h2 class="heading-display text-xl">Аукцион</h2>
       <StatusBadge tone="navy">{{ auction?.phase === 'RESULT' ? 'Итог лота' : auction?.phase === 'PREPARING' ? 'Отсчёт' : 'Торги' }}</StatusBadge>
     </div>
@@ -211,7 +233,7 @@ async function close() {
       <p v-if="auction.phase === 'PREPARING'" class="mt-3 text-sm font-semibold text-teal-700" role="status">Приготовьтесь: торги откроются через {{ opensIn }} сек.</p>
       <p v-else-if="auction.phase === 'OPEN' && auction.closeMode === 'TIMED' && remainingMs > 0" class="mt-3 text-sm font-semibold text-teal-700" aria-live="off">До завершения торгов: примерно {{ remainingSeconds }} сек.</p>
       <p v-else-if="auction.phase === 'OPEN' && auction.closeMode === 'TIMED'" class="mt-3 text-sm font-semibold text-orange-700" role="status">Время вышло. Ожидаем подтверждения сервера.</p>
-      <p v-else-if="auction.phase === 'OPEN' && host" class="mt-3 text-sm text-muted" role="status">Торги идут. Завершите их, когда будете готовы.</p>
+
 
       <dl class="mt-4 grid gap-2 text-sm sm:grid-cols-3">
         <div class="rounded-control border-2 border-divider bg-surface px-3 py-2"><dt class="text-xs font-semibold uppercase tracking-wider text-muted">Начальная цена</dt><dd class="mt-0.5 text-lg font-bold tabular-nums">{{ auction.lot.startPrice }} баллов</dd></div>
@@ -224,7 +246,7 @@ async function close() {
           </dd>
         </div>
       </dl>
-      <p v-if="auction.phase !== 'RESULT' && auction.closeMode === 'TIMED'" class="mt-2 text-xs text-muted">Минимальную следующую ставку проверяет сервер.</p>
+
 
       <template v-if="!host">
         <div class="mt-4 flex flex-wrap gap-2 text-sm">
@@ -261,8 +283,7 @@ async function close() {
       <div v-if="host && openEnough" class="mt-4 space-y-3 border-t-2 border-dashed border-divider pt-4">
         <div v-if="auction.bids.length" class="space-y-2">
           <p class="font-bold">Принятые ставки</p>
-          <p class="text-sm text-muted">Побеждает наибольшая ставка.</p>
-          <ul class="max-h-64 space-y-1.5 overflow-y-auto">
+            <ul class="max-h-64 space-y-1.5 overflow-y-auto">
             <li v-for="entry in auction.bids" :key="entry.id" class="flex flex-wrap items-center justify-between gap-2 break-words rounded-control border-2 border-divider bg-surface px-3 py-2 text-sm">
               <span class="flex min-w-0 items-center gap-2 break-words font-semibold">
                 <PlayerAvatar :avatar="entry.playerAvatar" :name="entry.playerName" size="sm" />

@@ -12,7 +12,12 @@ import com.cards.modules.media.ImageStorage;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
+/**
+ * Тесты идемпотентной установки демо-данных: существующий демо-аккаунт не
+ * изменяется и не запускает повторное создание контента.
+ */
 class DemoDataTest {
+    /** Убеждается, что при наличии демо-аккаунта сервисы контента не вызываются. */
     @Test void existingAccountIsNeverChanged() {
         var users = mock(UserRepository.class);
         var auth = mock(AuthService.class);

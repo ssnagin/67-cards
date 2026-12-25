@@ -8,7 +8,7 @@ Unbounded is the product of a joint collaboration between [Studio Koto](https://
 
 [unbounded.polkadot.network](https://unbounded.polkadot.network/)
 
-![Unbounded preview](./Unbounded.gif)
+![Unbounded preview](./Unbounded.png)
 
 ## Available font styles
 

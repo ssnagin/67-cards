@@ -1,4 +1,8 @@
 <script setup lang="ts">
+// Страница входа игрока в лобби по шестизначному коду (или инвайту):
+// восстановление сохранённой сессии, вход-команда с X-Join-Request-Id/Secret (идемпотентность),
+// поллинг состояния лобби и игры. Учётные данные живут в sessionStorage (вкладка)
+// и localStorage (запомненные комнаты, ключ 67cards:lobby:rooms).
 import LobbyPlayers from '~/components/lobby/LobbyPlayers.vue'
 import GamePanel from '~/components/lobby/GamePanel.vue'
 import BrandLogo from '~/components/brand/BrandLogo.vue'
@@ -62,11 +66,11 @@ function rememberedSessions(): SavedSession[] {
 }
 function remember(saved: SavedSession) {
   try { localStorage.setItem(rememberedKey, JSON.stringify([...rememberedSessions().filter(item => item.id !== saved.id || (item.accountId ?? null) !== (saved.accountId ?? null)), saved])) }
-  catch { /* The current tab can still reconnect using sessionStorage. */ }
+  catch { /* Текущая вкладка может переподключиться и без localStorage — через sessionStorage. */ }
 }
 function forget(id: string) {
   try { localStorage.setItem(rememberedKey, JSON.stringify(rememberedSessions().filter(item => item.id !== id || (item.accountId ?? null) !== accountId.value))) }
-  catch { /* The server has already invalidated the credential. */ }
+  catch { /* Сервер уже отозвал учётные данные — чистить локальную копию не обязательно. */ }
 }
 
 function makeSecret() {
@@ -101,7 +105,7 @@ async function join() {
   pending.value = true
   error.value = ''
   try {
-    // Reuse the credential for this room after a tab was closed or reopened.
+    // Переиспользуем учётные данные этой комнаты, если вкладку закрыли и открыли заново.
     const saved = !attempt.value ? rememberedSessions().find(item => (item.accountId ?? null) === accountId.value && item.code === code.value && (!inviteId || code.value !== initialCode || item.inviteId === inviteId)) : undefined
     if (saved) {
       try {
@@ -145,11 +149,16 @@ async function join() {
     error.value = e.data?.message || 'Не удалось подтвердить вход. Повторите запрос с теми же данными.'
   } finally { pending.value = false }
 }
+/**
+ * Поллинг лобби: раз в 3 с в ожидании, раз в 1 с во время игры. generation отбрасывает
+ * устаревшие ответы; 401/410 означают, что доступ истёк (лотерейный вход закрыт),
+ * прочие ошибки — временная потеря связи, продолжаем поллить.
+ */
 async function poll() {
   if (!session.value || !token.value) return
   const current = ++generation
   try {
-    // During play the game endpoint already validates the token and reports session status.
+    // Во время игры игрок ходит через игровой эндпоинт: он и токен проверяет, и статус сессии сообщает.
     const result = session.value.status === 'RUNNING' ? session.value : await api.request(apiEndpoints.lobby.get(session.value.id), { headers: { 'X-Player-Token': token.value } })
     if (current !== generation) return
     session.value = result
@@ -168,7 +177,7 @@ async function poll() {
     expired.value = status === 401 || status === 410
     error.value = expired.value ? 'Доступ к лобби истёк. Вернитесь ко входу и получите новый код у ведущего.' : 'Связь с лобби потеряна. Повторяем подключение; данные могут устареть.'
   } finally {
-    // Poll more frequently than the shortest result interval so connected players can see it.
+    // Поллим чаще, чем минимальный интервал результата, чтобы подключённые игроки успели его увидеть.
     if (current === generation && !expired.value) timer = setTimeout(poll, resultPollInterval())
   }
 }
@@ -209,7 +218,8 @@ async function resetAttempt() {
   pending.value = true
   const request = attempt.value
   try {
-    // Resolve an uncertain join before abandoning its receipt, then leave that seat.
+    // Сначала выясняем судьбу непройденного входа (иначе будет два игрока в одной комнате),
+    // затем освобождаем занятое им место.
     try {
       const headers = { 'X-Join-Request-Id': request.joinId, 'X-Join-Request-Secret': request.token }
       const result = signedIn.value
@@ -241,13 +251,13 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
       <div class="flex justify-center"><BrandLogo to="/join" /></div>
 
       <template v-if="session">
-        <div class="mt-6 flex flex-wrap items-end justify-between gap-3">
-          <div>
+        <div class="mt-6 flex flex-col items-center gap-2 text-center sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:gap-3 sm:text-left">
+          <div class="min-w-0">
             <p class="eyebrow">67 Cards · игра</p>
             <h1 class="heading-display mt-1 text-3xl sm:text-4xl">Лобби игрока</h1>
           </div>
-          <button type="button" class="btn-ghost" :disabled="pending" @click="returnToJoin">
-            <AppIcon name="arrow-left" :size="15" /> {{ pending ? 'Выходим…' : expired ? 'Вернуться ко входу' : 'Выйти из лобби' }}
+          <button type="button" class="icon-btn" :disabled="pending" :aria-label="pending ? 'Выходим…' : expired ? 'Вернуться ко входу' : 'Выйти из лобби'" :title="pending ? 'Выходим…' : expired ? 'Вернуться ко входу' : 'Выйти из лобби'" @click="returnToJoin">
+            <AppIcon name="arrow-left" :size="15" />
           </button>
         </div>
 
@@ -267,9 +277,7 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
 
       <template v-else>
         <div class="mt-6 text-center">
-          <p class="eyebrow">Вход по коду</p>
-          <h1 class="heading-display mt-1 text-4xl sm:text-5xl">Вход в игру</h1>
-          <p class="mx-auto mt-3 max-w-sm text-[15px] leading-6 text-muted">Введите шестизначный код с экрана ведущего — или откройте ссылку из QR-кода.</p>
+          <h1 class="heading-display text-4xl sm:text-5xl">Вход в игру</h1>
         </div>
 
         <form class="retro-panel mt-6 space-y-5 !shadow-retro-lg" @submit.prevent="join">
@@ -285,9 +293,7 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
               placeholder="000000"
               :disabled="pending || !!attempt"
               class="retro-field mt-1.5 text-center font-display text-[32px] tracking-[0.28em] placeholder:text-muted/50 sm:text-[38px]"
-              aria-describedby="join-code-hint"
             >
-            <span id="join-code-hint" class="mt-1.5 block text-xs text-muted">Шесть цифр, например 482 913</span>
           </label>
 
           <div v-if="signedIn" class="flex items-center gap-3 rounded-control border-2 border-sage-300 bg-sage-50 px-4 py-3 text-sm font-semibold text-sage-800">
@@ -298,12 +304,10 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
           <label v-else class="block">
             <span class="text-sm font-bold">Ваше имя</span>
             <input v-model="name" autocomplete="nickname" maxlength="80" placeholder="Как вас объявить" :disabled="pending || !!attempt" class="retro-field mt-1.5">
-            <span class="mt-1.5 block text-xs text-muted">Имя увидят ведущий и остальные игроки. Можно войти под своим именем или гостем.</span>
           </label>
 
           <div v-if="signedIn || identityReady" class="block">
             <span class="text-sm font-bold">Ваш аватар</span>
-            <p class="mt-1 text-xs leading-5 text-muted">Выберите смешного персонажа — он будет виден в лобби, в рейтинге и на общем экране.</p>
             <div class="mt-2 grid grid-cols-5 gap-2" role="group" aria-label="Выбор аватара">
               <button
                 v-for="(avatar, index) in AVATARS"
@@ -328,8 +332,8 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
 
           <div class="flex flex-col gap-2">
             <button v-if="!identityReady" type="button" class="link self-start text-sm" @click="initializeIdentity">Повторить проверку профиля</button>
-            <button type="submit" :disabled="pending || !identityReady" class="btn-primary w-full !min-h-12 !text-base">
-              <AppIcon name="play" :size="16" /> {{ pending ? 'Подключаем…' : attempt ? 'Повторить вход' : 'Войти в игру' }}
+            <button type="submit" :disabled="pending || !identityReady" class="btn-primary w-full !min-h-12 !text-base" :aria-label="pending ? 'Подключаем…' : attempt ? 'Повторить вход' : 'Войти в игру'" :title="pending ? 'Подключаем…' : attempt ? 'Повторить вход' : 'Войти в игру'">
+              <AppIcon name="play" :size="16" />
             </button>
             <button v-if="attempt" type="button" :disabled="pending" class="btn-ghost" @click="resetAttempt">Изменить данные</button>
           </div>

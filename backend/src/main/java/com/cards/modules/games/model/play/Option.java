@@ -2,4 +2,14 @@ package com.cards.modules.games.model.play;
 
 
 
-public record Option(int position, String text) {}
+import io.swagger.v3.oas.annotations.media.Schema;
+/**
+ * Вариант ответа вопроса викторины в порядке отображения.
+ * Используется в {@link View} для отрисовки вариантов ответа, а также в снимках
+ * опубликованного вопроса при сборке views раунда.
+ *
+ * @param position позиция варианта в списке (индекс, начиная с 0)
+ * @param text текст варианта, отображаемый игроку
+ */
+@Schema(description = "Вариант ответа вопроса викторины в порядке отображения. Используется в View для отрисовки вариантов ответа, а также в снимках опубликованного вопроса при сборке views раунда.")
+public record Option(@Schema(description = "позиция варианта в списке (индекс, начиная с 0)", example = "0") int position, @Schema(description = "текст варианта, отображаемый игроку", example = "Санкт-Петербург был основан в 1703 году.") String text) {}

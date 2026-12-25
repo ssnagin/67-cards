@@ -3,12 +3,22 @@ import { useApi } from '~/composables/api/useApi'
 import type { GameDraft, LegacyGame } from '~/types/content/game'
 import { apiEndpoints } from '~/utils/apiEndpoints'
 
+/**
+ * Преобразует ошибку API в понятное сообщение для экрана черновиков.
+ * Отдельно обрабатывает конфликт 409 (черновик изменён/уже существует).
+ */
 export function gameError(failure: unknown) {
   const e = failure as { statusCode?: number; data?: { message?: string } }
   if (e.statusCode === 409) return e.data?.message || 'Черновик изменён или уже существует на сервере. Обновите страницу и проверьте данные перед повтором.'
   return e.data?.message || 'Не удалось выполнить запрос. Проверьте соединение и повторите.'
 }
 
+/**
+ * Состояние списка черновиков игр пользователя: серверные черновики,
+ * локальные legacy-черновики из localStorage и операции обновления/создания.
+ *
+ * @param options `list: false` — не загружать список автоматически при монтировании
+ */
 export function useGameDrafts(options: { list?: boolean } = {}) {
   const { user } = useAppAuth()
   const api = useApi()
@@ -22,6 +32,7 @@ export function useGameDrafts(options: { list?: boolean } = {}) {
   let createId: string | undefined
   const storageKey = computed(() => user.value ? `67cards:game-drafts:${user.value.id}` : null)
 
+  /** Читает локальные legacy-черновики текущего пользователя и валидирует их формат. */
   function loadLegacy() {
     legacy.value = []
     legacyRaw.value = ''
@@ -37,6 +48,11 @@ export function useGameDrafts(options: { list?: boolean } = {}) {
     } catch { error.value = 'Не удалось прочитать локальные черновики. Данные в браузере сохранены.' }
     finally { legacyLoaded.value = true }
   }
+
+  /**
+   * Перезагружает серверные черновики и локальные legacy-записи.
+   * Запросы, устаревшие из-за смены пользователя или поколения, игнорируются.
+   */
   async function refresh() {
     if (!storageKey.value) return
     const key = storageKey.value
@@ -50,6 +66,11 @@ export function useGameDrafts(options: { list?: boolean } = {}) {
     } catch (failure) { if (key === storageKey.value && generation === requestGeneration) error.value = gameError(failure) }
     finally { if (generation === requestGeneration) pending.value = false }
   }
+
+  /**
+   * Создаёт новый черновик «Новая игра» с идемпотентным id,
+   * повторяемым при ошибке до успешного ответа сервера.
+   */
   async function create() {
     if (pending.value) return
     pending.value = true
@@ -67,6 +88,7 @@ export function useGameDrafts(options: { list?: boolean } = {}) {
     finally { if (generation === requestGeneration) pending.value = false }
   }
   // Удаляем только неизменившуюся запись того же пользователя после подтверждения сервера.
+  /** Удаляет локальный legacy-черновик, только если он не изменился с момента снимка. */
   function removeTransferred(snapshot: LegacyGame, key: string) {
     if (storageKey.value !== key) return false
     try {

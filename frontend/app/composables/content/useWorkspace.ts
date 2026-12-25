@@ -4,6 +4,10 @@ import type { Deck, CreateDeckPayload } from '~/types/content/deck'
 
 const PAGE_SIZE = 10
 
+/**
+ * Состояние рабочей области ведущего: постраничный список колод,
+ * создание колоды и защита от устаревших ответов при быстрых перезагрузках.
+ */
 export function useWorkspace() {
   const api = useApi()
   const collections = ref<Deck[]>([])
@@ -15,6 +19,10 @@ export function useWorkspace() {
   const hasMore = ref(false)
   let requestVersion = 0
 
+  /**
+   * Загружает страницу колод. При `append=true` дописывает элементы
+   * и сохраняет уже загруженные колоды по id; устаревшие ответы игнорируются.
+   */
   async function fetchPage(append: boolean) {
     const version = ++requestVersion
     const pageNumber = append ? nextPage.value : 0
@@ -45,6 +53,7 @@ export function useWorkspace() {
     }
   }
 
+  /** Создаёт колоду и обновляет список с первой страницы. */
   async function createDeck(payload: CreateDeckPayload) {
     const deck = await api.request(apiEndpoints.decks.create, { body: payload })
     await fetchPage(false)

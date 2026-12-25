@@ -15,17 +15,10 @@ import com.cards.modules.games.engine.GameService;
 import com.cards.commons.web.NotFoundException;
 import com.cards.modules.media.ImageController;
 import com.cards.modules.media.ImageStorage;
-import java.awt.Color;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
-import javax.imageio.ImageIO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -34,7 +27,18 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
-/** Creates sample content only when explicitly enabled for a fresh demo account. */
+/**
+ * Автоматическая установка демонстрационного контента при старте приложения;
+ * включается только явным свойством {@code app.demo.enabled}. Создаёт аккаунт
+ * {@code demo@example.invalid} с колодой викторины и иллюстрациями,
+ * сгенерированными {@link DemoIllustrations}, затем формирует черновик игры
+ * со всеми типами этапов (викторина, рынок, джердепди, аукцион, рулетка, кейс)
+ * и публикует его. Прогресс сохраняется в {@link DemoInstallation}, поэтому
+ * повторный запуск не дублирует контент и никогда не привязывает демо-материалы
+ * к чужому существующему аккаунту.
+ *
+ * <p>Creates sample content only when explicitly enabled for a fresh demo account.
+ */
 @Component
 @ConditionalOnProperty(name = "app.demo.enabled", havingValue = "true")
 @RequiredArgsConstructor
@@ -50,6 +54,16 @@ public class DemoData implements ApplicationRunner {
     private final DemoInstallationRepository installations;
     @Value("${app.demo.password:}") private String password;
 
+    /**
+     * Точка входа установки демо-контента: валидирует пароль, идемпотентно
+     * создаёт аккаунт, запись установки, колоду и карточки викторины с
+     * иллюстрациями, формирует черновик игры со всеми этапами и публикует его,
+     * после чего отмечает установку завершённой. Прерванный на прошлом шаге
+     * процесс продолжается по сохранённому прогрессу {@link DemoInstallation}.
+     *
+     * @param args аргументы запуска приложения (не используются)
+     * @throws IllegalStateException если демо-режим включён, а пароль некорректной длины (8–72 символа)
+     */
     @Override public void run(ApplicationArguments args) throws Exception {
         if (password.length() < 8 || password.length() > 72) {
             throw new IllegalStateException("DEMO_PASSWORD must contain 8–72 characters when demo is enabled");
@@ -77,19 +91,19 @@ public class DemoData implements ApplicationRunner {
         int existingCards = cards.list(deckId, owner).size();
         if (existingCards < 1) {
             var saturn = question("Какая планета известна своими кольцами?", "Сатурн", "Марс");
-            saturn.setImageId(images.upload(ImageController.deckScope(deckId), illustration(false)).toString());
+            saturn.setImageId(images.upload(ImageController.deckScope(deckId), DemoIllustrations.illustration(false)).toString());
             cards.create(deckId, owner, saturn);
         }
         if (existingCards < 2) {
             var ocean = question("Какой океан самый большой?", "Тихий", "Атлантический");
-            ocean.setImageId(images.upload(ImageController.deckScope(deckId), illustration(true)).toString());
+            ocean.setImageId(images.upload(ImageController.deckScope(deckId), DemoIllustrations.illustration(true)).toString());
             cards.create(deckId, owner, ocean);
         }
         UUID id = installation.getEventId();
         GameModels.Draft draft;
         try { draft = games.get(id, owner); }
         catch (NotFoundException missing) {
-        UUID marketImage = images.upload(ImageController.eventScope(id), illustration(false));
+        UUID marketImage = images.upload(ImageController.eventScope(id), DemoIllustrations.illustration(false));
         var quiz = new GameModels.Stage(UUID.randomUUID(), "QUIZ", "Викторина", deckId);
         var market = new GameModels.Stage(UUID.randomUUID(), "MARKET", "Рынок прогнозов", null, null,
             new GameModels.MarketSettings("Угадаете ли вы следующий ответ?", "Да", "Нет", 60, 0, 1000, true, true, "RETURN", 0, "NONE", 0, marketImage));
@@ -118,6 +132,15 @@ public class DemoData implements ApplicationRunner {
         log.info("Created demo account and published demo game");
     }
 
+    /**
+     * Создаёт карточку викторины: вопрос на лицевой стороне, правильный ответ
+     * на обороте; правильный вариант — первый в списке.
+     *
+     * @param text      текст вопроса
+     * @param correct   правильный ответ (первый вариант)
+     * @param incorrect неправильный ответ (второй вариант)
+     * @return готовая карточка с сторонами и вариантами ответа
+     */
     private static Card question(String text, String correct, String incorrect) {
         var card = new Card();
         card.setFront(side(text));
@@ -127,6 +150,12 @@ public class DemoData implements ApplicationRunner {
         return card;
     }
 
+    /**
+     * Оборачивает текст в сторону карточки с единственным текстовым блоком.
+     *
+     * @param text текстовое содержимое стороны карточки
+     * @return сторона карточки с одним текстовым блоком
+     */
     private static CardSide side(String text) {
         var block = new ContentBlock();
         block.setType("text");
@@ -134,30 +163,5 @@ public class DemoData implements ApplicationRunner {
         var side = new CardSide();
         side.setBlocks(List.of(block));
         return side;
-    }
-
-    // Generate small original illustrations without fetching remote assets.
-    private static byte[] illustration(boolean ocean) throws IOException {
-        var image = new BufferedImage(800, 450, BufferedImage.TYPE_INT_RGB);
-        Graphics2D g = image.createGraphics();
-        try {
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g.setColor(ocean ? new Color(18, 87, 130) : new Color(24, 22, 65));
-            g.fillRect(0, 0, 800, 450);
-            g.setColor(ocean ? new Color(63, 180, 191) : new Color(234, 178, 101));
-            g.fillOval(260, 85, 280, 280);
-            g.setColor(ocean ? new Color(177, 229, 205) : new Color(247, 221, 175));
-            if (ocean) {
-                g.fillOval(300, 130, 130, 70);
-                g.fillOval(395, 230, 90, 60);
-            } else {
-                g.rotate(-0.2, 400, 225);
-                g.drawOval(175, 175, 450, 100);
-                g.drawOval(170, 170, 460, 110);
-            }
-        } finally { g.dispose(); }
-        var output = new ByteArrayOutputStream();
-        ImageIO.write(image, "png", output);
-        return output.toByteArray();
     }
 }

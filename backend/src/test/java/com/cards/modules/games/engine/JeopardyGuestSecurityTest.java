@@ -10,7 +10,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Guest routes must reach room-token validation without requiring an account JWT. */
+/**
+ * Тесты разграничения доступа к гостевым маршрутам лобби и игры: проверяют,
+ * что аккаунтный вход требует JWT, а гостевые запросы доходят до проверки токена комнаты.
+ */
 class JeopardyGuestSecurityTest extends AuthenticatedApiTest {
+    /** Проверяет 401 без JWT для /api/sessions/join и 404 после аутентификации для неизвестной комнаты. */
     @Test
     void accountJoinRequiresAuthentication() throws Exception {
         String body = "{\"code\":\"123456\"}";
@@ -23,6 +28,7 @@ class JeopardyGuestSecurityTest extends AuthenticatedApiTest {
             .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isNotFound());
     }
 
+    /** Проверяет, что гостевые GET/POST рулетки доступны без JWT и доходят до проверки комнаты. */
     @Test
     void rouletteGuestEndpointsReachRoomValidationWithoutAccount() throws Exception {
         UUID room = UUID.randomUUID(); UUID round = UUID.randomUUID();
@@ -31,6 +37,7 @@ class JeopardyGuestSecurityTest extends AuthenticatedApiTest {
             .content("{\"roundId\":\"" + round + "\",\"commandId\":\"" + UUID.randomUUID() + "\",\"kind\":\"RED\",\"amount\":1}")).andExpect(status().isNotFound());
     }
 
+    /** Проверяет доступность гостевых маршрутов Jeopardy и 401 при отсутствии токена игрока в ready. */
     @Test
     void guestRoutesAreAccessibleToRoomTokensWithoutAccountAuthentication() throws Exception {
         UUID room = UUID.randomUUID();

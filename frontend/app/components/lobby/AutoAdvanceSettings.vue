@@ -1,4 +1,7 @@
 <script setup lang="ts">
+// Настройка автоматического перехода к следующему раунду (только для ведущего):
+// seconds === null означает «переход ручной»; delay — задержка перед автопереходом (3–120 с).
+// savedDelay нужен, чтобы кнопка «Применить» была активна лишь при реальном изменении.
 import AppIcon from '~/components/base/AppIcon.vue'
 import NumberInput from '~/components/ui/NumberInput.vue'
 import InlineAlert from '~/components/ui/InlineAlert.vue'

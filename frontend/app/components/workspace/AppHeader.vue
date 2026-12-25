@@ -67,15 +67,19 @@ async function signOut() {
 
       <template v-if="variant === 'workspace'">
         <nav aria-label="Рабочие разделы" class="order-3 w-full sm:order-none sm:ml-4 sm:w-auto">
-          <div class="grid grid-cols-2 gap-1 rounded-full border-2 border-navy-600/15 bg-raised/70 p-1 sm:inline-flex">
+          <div class="relative grid grid-cols-2 rounded-full border-2 border-navy-600/15 bg-raised/70 p-1">
+            <span
+              v-if="tabs.some(isActive)"
+              aria-hidden="true"
+              class="pointer-events-none absolute bottom-1 left-1 top-1 w-[calc((100%-0.5rem)/2)] rounded-full bg-navy-600 shadow-retro-sm transition-transform duration-[220ms] ease-out motion-reduce:transition-none"
+              :class="{ 'translate-x-full': isActive(tabs[1]!) }"
+            />
             <NuxtLink
               v-for="tab in tabs"
               :key="tab.to"
               :to="tab.to"
-              class="inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-3 text-[13px] font-bold leading-none transition-all duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:px-4 sm:text-sm"
-              :class="isActive(tab)
-                ? 'bg-navy-600 text-peach-100 shadow-retro-sm'
-                : 'text-content hover:-translate-y-0.5 hover:bg-surface hover:text-brand-primary hover:shadow-retro-sm active:translate-y-0'"
+              class="relative z-10 inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-full px-3 text-[13px] font-bold leading-none transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:px-4 sm:text-sm"
+              :class="isActive(tab) ? 'text-peach-100' : 'text-content'"
               :aria-current="isActive(tab) ? 'page' : undefined"
             >
               <AppIcon :name="tab.icon" :size="16" />

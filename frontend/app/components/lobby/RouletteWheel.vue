@@ -23,7 +23,7 @@ function renderResult() {
 watch(() => props.result, renderResult)
 onMounted(async () => {
   try {
-    // The source scene is loaded only in the browser; it has a CSS fallback for WebGL failure.
+    // Исходная сцена грузится только в браузере; при отказе WebGL остаётся CSS-запасной вариант.
     const [{ build }, studio] = await Promise.all([import('~/utils/roulette-scene/roulette.js'), import('~/utils/roulette-scene/studio.js')])
     if (stopped || !host.value) return
     const canvas = document.createElement('canvas'); const context = canvas.getContext('webgl2', { antialias: true, alpha: false })

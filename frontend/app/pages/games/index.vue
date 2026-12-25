@@ -4,6 +4,7 @@ import AppIcon from '~/components/base/AppIcon.vue'
 import PageHeader from '~/components/ui/PageHeader.vue'
 import EmptyState from '~/components/ui/EmptyState.vue'
 import InlineAlert from '~/components/ui/InlineAlert.vue'
+import ErrorToast from '~/components/ui/ErrorToast.vue'
 import StatusBadge from '~/components/ui/StatusBadge.vue'
 import ConfirmInline from '~/components/ui/ConfirmInline.vue'
 import useAppAuth from '~/composables/auth/useAppAuth'
@@ -26,6 +27,7 @@ const gamesLimit = ref(10)
 const query = ref('')
 const activeLobbies = ref<ActiveLobby[]>([])
 const lobbyError = ref('')
+let retryLobbyError: (() => Promise<void>) | undefined
 const lobbyLoading = ref(true)
 const openingGame = ref('')
 const deletingGame = ref('')
@@ -62,11 +64,13 @@ onBeforeUnmount(() => clearTimeout(noticeTimer))
 
 async function refreshLobbies() {
   lobbyLoading.value = true
+  lobbyError.value = ''
   try {
     activeLobbies.value = await api.request(apiEndpoints.sessions.active)
     lobbyError.value = ''
   } catch {
     lobbyError.value = 'Не удалось проверить активные лобби. Проверьте соединение и повторите.'
+    retryLobbyError = refreshLobbies
   } finally {
     lobbyLoading.value = false
   }
@@ -90,6 +94,7 @@ async function playGame(id: string) {
     if (lobby) await navigateTo(`/sessions/${lobby.id}`)
   } catch (failure) {
     lobbyError.value = (failure as { data?: { message?: string } }).data?.message || 'Не удалось открыть лобби. Повторите попытку.'
+    retryLobbyError = () => playGame(id)
     await refreshLobbiesAfterFailure()
   } finally {
     openingGame.value = ''
@@ -100,6 +105,7 @@ async function deleteGame() {
   if (!confirmDeleteGame.value || deletingGame.value) return
   const game = confirmDeleteGame.value
   deletingGame.value = game.id
+  lobbyError.value = ''
   try {
     await api.request(apiEndpoints.events.delete(game.id))
     confirmDeleteGame.value = null
@@ -107,6 +113,7 @@ async function deleteGame() {
     showNotice(`Игра «${game.title}» удалена.`)
   } catch (failure) {
     lobbyError.value = (failure as { data?: { message?: string } }).data?.message || 'Не удалось удалить игру.'
+    retryLobbyError = deleteGame
   } finally {
     deletingGame.value = ''
   }
@@ -118,14 +125,15 @@ onMounted(() => { void refreshLobbies() })
 <template>
   <div class="min-h-dvh">
     <AppHeader />
+    <ErrorToast :message="lobbyError" :retryable="!!retryLobbyError" :busy="!!openingGame || !!deletingGame || lobbyLoading" @retry="retryLobbyError?.()" />
 
     <main class="mx-auto w-full max-w-[1312px] px-4 pb-20 pt-8 sm:px-8 lg:px-16">
       <PageHeader
         title="Мои игры"
       >
         <template #actions>
-          <button type="button" class="btn-primary" :disabled="!user || gamesPending" @click="openGameEditor">
-            <AppIcon name="plus" :size="16" /> {{ gamesPending ? 'Создаём…' : 'Создать игру' }}
+          <button type="button" class="btn-primary !px-3" :disabled="!user || gamesPending" :aria-label="gamesPending ? 'Создаём…' : 'Создать игру'" :title="gamesPending ? 'Создаём…' : 'Создать игру'" @click="openGameEditor">
+            <AppIcon name="plus" :size="16" />
           </button>
         </template>
       </PageHeader>
@@ -146,15 +154,11 @@ onMounted(() => { void refreshLobbies() })
                 <span>Игроков: <strong class="text-content">{{ lobby.playerCount }}/30</strong></span>
               </p>
             </div>
-            <NuxtLink :to="`/sessions/${lobby.id}`" class="btn-primary relative z-10">
-              <AppIcon name="play" :size="15" /> Вернуться в лобби
+            <NuxtLink :to="`/sessions/${lobby.id}`" class="btn-primary relative z-10 !px-3" aria-label="Вернуться в лобби" title="Вернуться в лобби">
+              <AppIcon name="arrow-left" :size="15" />
             </NuxtLink>
           </div>
         </div>
-        <InlineAlert v-if="lobbyError" :tone="lobbyError ? 'error' : 'info'" class="mt-3">
-          {{ lobbyError }}
-          <template #actions><button type="button" class="btn-secondary !min-h-9 !px-3 !py-1.5" @click="refreshLobbies">Повторить</button></template>
-        </InlineAlert>
       </section>
 
       <div v-if="notice" class="mt-4 rounded-control border-2 border-sage-400 bg-sage-50 px-4 py-3 text-sm font-semibold text-sage-800" role="status">{{ notice }}</div>
@@ -209,7 +213,7 @@ onMounted(() => { void refreshLobbies() })
 
         <ul v-else class="mt-4 grid gap-4 lg:grid-cols-2">
           <li v-for="game in visibleGames" :key="game.id" class="min-w-0 animate-fade-up">
-            <article class="retro-card-hover group flex h-full flex-col p-5">
+            <article class="retro-card-hover workspace-tile group flex h-full flex-col p-5">
               <div class="flex items-start justify-between gap-3">
                 <div class="min-w-0">
                   <NuxtLink :to="`/games/${game.id}`" class="inline-flex min-h-11 items-center gap-2.5 break-words text-[19px] font-bold leading-6 text-content transition-colors hover:text-brand-primary">
@@ -217,7 +221,7 @@ onMounted(() => { void refreshLobbies() })
                     <span class="min-w-0 break-words">{{ game.title }}</span>
                   </NuxtLink>
                 </div>
-                <StatusBadge :tone="game.publishedVersionId ? 'sage' : 'navy'">{{ game.publishedVersionId ? 'Опубликована' : 'Черновик' }}</StatusBadge>
+                <StatusBadge v-if="game.publishedVersionId" tone="sage">Опубликована</StatusBadge>
               </div>
 
               <div class="mt-3 flex flex-wrap gap-1.5" aria-label="Этапы игры">
@@ -238,11 +242,11 @@ onMounted(() => { void refreshLobbies() })
                 />
               </div>
               <div v-else class="mt-auto flex flex-wrap items-center gap-2 border-t-2 border-dashed border-divider pt-4">
-                <button type="button" class="btn-primary flex-1 basis-32" :disabled="!!openingGame" :aria-label="`Открыть лобби игры «${game.title}»`" @click="playGame(game.id)">
-                  <AppIcon name="play" :size="15" /> {{ openingGame === game.id ? 'Открываем…' : 'Играть' }}
+                <button type="button" class="btn-primary !px-3" :disabled="!!openingGame" :aria-label="openingGame === game.id ? `Открываем лобби игры «${game.title}»…` : `Играть в игру «${game.title}»`" :title="openingGame === game.id ? 'Открываем…' : 'Играть'" @click="playGame(game.id)">
+                  <AppIcon name="play" :size="15" />
                 </button>
-                <NuxtLink :to="`/games/${game.id}`" class="btn-secondary" :aria-label="`Редактировать игру «${game.title}»`">
-                  <AppIcon name="pen" :size="15" /> Изменить
+                <NuxtLink :to="`/games/${game.id}`" class="btn-secondary !px-3" :aria-label="`Редактировать игру «${game.title}»`" :title="`Редактировать игру «${game.title}»`">
+                  <AppIcon name="pen" :size="15" />
                 </NuxtLink>
                 <button type="button" class="icon-btn hover:!border-danger/40 hover:!text-danger" :aria-label="`Удалить игру «${game.title}»`" :disabled="!!deletingGame" @click="confirmDeleteGame = { id: game.id, title: game.title }">
                   <AppIcon name="trash" :size="16" />

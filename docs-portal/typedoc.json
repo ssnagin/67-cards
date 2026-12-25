@@ -1,0 +1,34 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "entryPoints": [
+    "../frontend/app/composables",
+    "../frontend/app/utils",
+    "../frontend/app/types",
+    "../frontend/app/components",
+    "../frontend/app/plugins",
+    "../frontend/app/middleware",
+    "../frontend/app/layouts",
+    "../frontend/app/pages",
+    "../frontend/app/app.vue"
+  ],
+  "entryPointStrategy": "expand",
+  "plugin": [
+    "typedoc-plugin-markdown",
+    "typedoc-plugin-vue"
+  ],
+  "tsconfig": "./tsconfig.typedoc.json",
+  "out": "docs/frontend",
+  "readme": "none",
+  "githubPages": false,
+  "skipErrorChecking": true,
+  "excludePrivate": true,
+  "excludeInternal": true,
+  "hideGenerator": true,
+  "useCodeBlocks": true,
+  "expandObjects": true,
+  "parametersFormat": "table",
+  "propertiesFormat": "table",
+  "enumMembersFormat": "table",
+  "typeDeclarationFormat": "table",
+  "indexFormat": "table"
+}
