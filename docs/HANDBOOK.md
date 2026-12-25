@@ -987,13 +987,12 @@ no access, stale data, «действие принято и заблокиров
 Сервисы: `redis-db`, `postgresql`, `mongo`, `spring-app`, `frontend`. Все БД имеют healthcheck,
 backend ждёт `service_healthy` PostgreSQL и MongoDB. Redisson открывает соединение при первой операции.
 Внутри сети Compose используются внутренние порты,
-а не хостовые. Образ backend собирается из заранее собранного `backend/build/libs/app.jar` —
-Docker не собирает Java.
+а не хостовые. Локально Dockerfile собирает JAR из исходников. При деплое
+`deploy/Dockerfile.runtime` копирует готовый `backend/build/libs/app.jar` с GitHub Runner.
 
 ```bash
-# полный путь: собрать JAR локально, затем поднять всё
+# Полная локальная сборка
 cp credentials.env.example credentials.env     # заполнить
-cd backend && ./gradlew clean build && cd ..
 docker compose --env-file credentials.env up -d --build
 ```
 
@@ -1011,7 +1010,7 @@ Spring **не читает** `backend/.env` — переменные надо п
 
 | Файл | Что делает |
 |---|---|
-| `.github/workflows/backend.yml` | запуск при пуше в `main` (и вручную через `workflow_dispatch`) в окружении `production`. Проверяет секреты и Compose, собирает Gradle без тестов (`-x test`), передаёт исходники и конфигурацию, собирает образ до обновления контейнеров |
+| `.github/workflows/backend.yml` | запуск при пуше в `main` (и вручную через `workflow_dispatch`) в окружении `production`. Проверяет секреты и Compose, собирает `bootJar` на GitHub Runner, передаёт JAR и конфигурацию, собирает образ на сервере до обновления контейнеров |
 | `.github/workflows/frontend.yml` | Node 24, `npm ci`, `npm run lint`, `npm run generate` с `apiBase=https://backend-ssnagin.ssngn.ru/67-cards`, публикация `frontend/.output/public` через SSH |
 
 Следствия, которые важно помнить:

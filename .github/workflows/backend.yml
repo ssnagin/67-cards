@@ -78,17 +78,16 @@ jobs:
         run: chmod +x backend/gradlew
 
       # 4. Собираем чистый .jar файл приложения
-      - name: Build with Gradle
+      - name: Build Spring Boot JAR
         working-directory: ./backend
-        # Деплой не ждёт тестов: проверяем только сборку, тесты запускаются отдельно локально/в отдельном CI.
-        run: ./gradlew clean build -x test
+        run: ./gradlew clean bootJar
 
       - name: Package deploy context
         run: |
           umask 077
-          tar -czf backend-release.tar.gz \
-            backend/gradlew backend/build.gradle.kts backend/settings.gradle.kts \
-            backend/gradle backend/src Dockerfile .dockerignore \
+          # Compose ожидает Dockerfile в корне распакованного архива.
+          tar -czf backend-release.tar.gz --transform='s|^deploy/Dockerfile.runtime$|Dockerfile|' \
+            backend/build/libs/app.jar deploy/Dockerfile.runtime .dockerignore \
             docker-compose.yml redis.conf garage.toml credentials.env
 
       - name: Copy files via SSH (SCP)

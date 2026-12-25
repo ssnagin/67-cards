@@ -187,8 +187,8 @@ Tuna даёт один HTTPS-туннель на локальный порт. П
 ### Backend: `.github/workflows/backend.yml`
 
 1. Из секретов GitHub environment `production` собирается `credentials.env`: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `JWT_SECRET`, `GARAGE_RPC_SECRET`, `GARAGE_ACCESS_KEY`, `GARAGE_SECRET_KEY`; из переменной `CORS_ALLOWED_ORIGINS`.
-2. Runner с JDK 25 собирает `backend-release.tar.gz` (исходники backend, `Dockerfile`, `docker-compose.yml`, `redis.conf`, `garage.toml`, `credentials.env`).
-3. По SSH архив копируется на сервер в `~/67-cards`, там выполняется `docker compose -p 67-cards ... build spring-app` и `up -d --no-build`.
+2. Runner с JDK 25 выполняет `./gradlew clean bootJar` в `backend`. В `backend-release.tar.gz` входят `backend/build/libs/app.jar`, `deploy/Dockerfile.runtime` под именем `Dockerfile`, `.dockerignore`, `docker-compose.yml`, `redis.conf`, `garage.toml` и `credentials.env`.
+3. По SSH архив копируется на сервер в `~/67-cards`. Во временном каталоге `docker compose -p 67-cards ... build spring-app` упаковывает готовый JAR без запуска Gradle. После успешной сборки workflow обновляет конфигурацию и выполняет `up -d --no-build`.
 4. После старта workflow **автоматически инициализирует Garage**: ждёт готовности RPC, проверяет layout (при необходимости назначает узел в `dc1` с ёмкостью `100G` и применяет layout), создаёт бакет `cards-images`, импортирует ключ `cards-backend` из `GARAGE_ACCESS_KEY`/`GARAGE_SECRET_KEY`, выдаёт `--read --write --owner`.
 5. Требуемые секреты: `HOST`, `USERNAME`, `SSH_KEY`, `PORT`, `SSH_PASSPHRASE` (если есть), `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `JWT_SECRET`, `GARAGE_RPC_SECRET`, `GARAGE_ACCESS_KEY`, `GARAGE_SECRET_KEY`. Переменная environment: `CORS_ALLOWED_ORIGINS`.
 

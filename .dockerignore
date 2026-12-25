@@ -2,7 +2,10 @@
 .github
 .gradle
 backend/.gradle
-backend/build
+backend/build/*
+!backend/build/libs/
+backend/build/libs/*
+!backend/build/libs/app.jar
 credentials.env
 redis_data
 docs

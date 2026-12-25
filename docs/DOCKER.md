@@ -243,9 +243,12 @@ docker compose --env-file credentials.env -f docker-compose.yml -f docker-compos
 После применения baseline файл не редактируется: изменения схемы оформляются
 новыми миграциями `V2__*.sql`, `V3__*.sql` и далее.
 
-Workflow запускается вручную из `main` в окружении GitHub `production`.
+Workflow запускается при push в `main` и вручную из этой ветки в окружении GitHub `production`.
 Укажите `JWT_SECRET` в секретах GitHub и сохраните текущее значение ключа
-при обновлении. Workflow проверяет Compose и собирает образ до обновления
+при обновлении. GitHub Runner выполняет `./gradlew clean bootJar` в `backend`
+и передаёт `backend/build/libs/app.jar` вместе с конфигурацией. В архиве
+[`deploy/Dockerfile.runtime`](../deploy/Dockerfile.runtime) получает имя `Dockerfile`.
+На VPS Compose упаковывает готовый JAR в образ с Java 25, cwebp и ffmpeg до обновления
 контейнеров. Flyway создаёт таблицу пользователей на чистой БД и заполняет
 отсутствующие имена существующих пользователей до установки `NOT NULL`.
 Перед первым обновлением существующей БД сделайте резервную копию.
