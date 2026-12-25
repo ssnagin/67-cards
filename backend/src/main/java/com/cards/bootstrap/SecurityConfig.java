@@ -65,7 +65,7 @@ public class SecurityConfig {
   }
 
   /**
-   * Адреса опубликованного фронтенда разрешены всегда. Свойство app.cors.allowed-origins добавляет другие источники.
+   * Домены приложения разрешены всегда. Свойство app.cors.allowed-origins добавляет другие источники.
    *
    * @param additionalOrigins дополнительные разрешённые CORS-origin
    * @return результат выполнения операции
@@ -76,7 +76,7 @@ public class SecurityConfig {
   ){
     CorsConfiguration configuration = new CorsConfiguration();
     configuration.setAllowedOrigins(Stream.concat(
-            Stream.of("https://ssnagin.ssngn.ru", "https://ssnagin.github.io"),
+            Stream.of("https://ssnagin.ssngn.ru", "https://ssnagin.github.io", "https://temp-backend-is.ssngn.ru"),
             Arrays.stream(additionalOrigins.split(",")))
         .map(String::strip)
         .filter(origin -> !origin.isEmpty())

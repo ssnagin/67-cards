@@ -196,15 +196,11 @@ Tuna даёт один HTTPS-туннель на локальный порт. П
 
 ### Frontend: `.github/workflows/frontend.yml`
 
-1. Node 24, `npm ci`, `npm run lint`.
-2. `npm run generate` с `NUXT_APP_BASE_URL=/67-cards/` и `NUXT_PUBLIC_API_BASE=https://backend-ssnagin.ssngn.ru/67-cards` (production API).
-3. Содержимое `frontend/.output/public` упаковывается и по SSH попадает на сервер в `~/67-cards`.
-4. На сервере распаковывается в новый релиз `/var/www/67-cards/releases/release.XXXXXXXX`, атомарно переключается symlink `current`, старые релизы старше 7 дней удаляются.
-5. Caddy раздаёт `/67-cards/` из `current` и делает fallback на `200.html` для SPA-роутов; статика проверяется curl-запросами после публикации.
-
-Секреты/переменные frontend workflow: `HOST`, `USERNAME`, `SSH_KEY`, `PORT`, `SSH_PASSPHRASE`, переменная `SSH_HOST_FINGERPRINT` (обязательна, формат `SHA256:...`).
-
-> Production-домен фронта по умолчанию — `https://ssnagin.ssngn.ru/67-cards/`, API — `https://backend-ssnagin.ssngn.ru/67-cards` (Caddy проксирует путь на backend `127.0.0.1:16768`). При изменении инфраструктуры проверь соответствие `NUXT_PUBLIC_API_BASE` и `CORS_ALLOWED_ORIGINS`.
+GitHub Actions собирает Nuxt командой `npm run generate` с `NUXT_APP_BASE_URL=/67-cards/`
+и `NUXT_PUBLIC_API_BASE=https://temp-backend-is.ssngn.ru/67-cards`. GitHub Pages публикует
+`frontend/.output/public` на https://ssnagin.github.io/67-cards/. В Settings → Pages выберите
+GitHub Actions. CORS разрешает `https://ssnagin.github.io` и `https://temp-backend-is.ssngn.ru`.
+Для обновления правил нужен деплой бэкенда.
 
 ## 7.6. Сброс и пересоздание окружения
 

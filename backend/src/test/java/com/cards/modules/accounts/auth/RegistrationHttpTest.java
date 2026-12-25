@@ -63,7 +63,7 @@ class RegistrationHttpTest {
 
     /** Проверяет сценарий: разрешает аутентификация preflight из опубликованный и настроенный origin. */
     @ParameterizedTest
-    @ValueSource(strings = {"https://ssnagin.ssngn.ru", "https://ssnagin.github.io", "http://localhost:3000"})
+    @ValueSource(strings = {"https://ssnagin.ssngn.ru", "https://ssnagin.github.io", "https://temp-backend-is.ssngn.ru", "http://localhost:3000"})
     void allowsAuthPreflightFromPublishedAndConfiguredOrigins(String origin) throws Exception {
         mvc.perform(options("/api/auth/refresh")
                 .header(HttpHeaders.ORIGIN, origin)

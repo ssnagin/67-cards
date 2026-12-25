@@ -1,4 +1,4 @@
-name: Deploy static Nuxt frontend
+name: Deploy static Nuxt frontend to GitHub Pages
 
 on:
   workflow_dispatch:
@@ -10,16 +10,16 @@ permissions:
   contents: read
 
 concurrency:
-  group: frontend-production
+  group: github-pages
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
+  build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment:
-      name: production
-      url: https://ssnagin.ssngn.ru/67-cards/
+    env:
+      NUXT_APP_BASE_URL: /67-cards/
+      NUXT_PUBLIC_API_BASE: https://temp-backend-is.ssngn.ru/67-cards
 
     steps:
       - uses: actions/checkout@v4
@@ -42,86 +42,30 @@ jobs:
 
       - name: Generate static frontend
         working-directory: frontend
-        env:
-          NUXT_APP_BASE_URL: /67-cards/
-          NUXT_PUBLIC_API_BASE: https://backend-ssnagin.ssngn.ru/67-cards
         run: npm run generate
 
-      - name: Package static files
+      - name: Verify static files and SPA fallback
+        working-directory: frontend/.output/public
         run: |
-          tar -czf "frontend-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.tar.gz" -C frontend/.output/public .
+          test -s index.html
+          test -s 404.html
+          test -d _nuxt
+          grep -Fq "$NUXT_PUBLIC_API_BASE" index.html
+          grep -Fq "${NUXT_APP_BASE_URL}_nuxt/" 404.html
 
-      - name: Upload static files
-        uses: appleboy/scp-action@v1.0.0
+      - uses: actions/upload-pages-artifact@v4
         with:
-          host: ${{ secrets.HOST }}
-          username: ${{ secrets.USERNAME }}
-          key: ${{ secrets.SSH_KEY }}
-          port: ${{ secrets.PORT }}
-          passphrase: ${{ secrets.SSH_PASSPHRASE }}
-          fingerprint: ${{ vars.SSH_HOST_FINGERPRINT }}
-          source: frontend-${{ github.run_id }}-${{ github.run_attempt }}.tar.gz
-          target: "~/67-cards"
+          path: frontend/.output/public
 
-      - name: Publish static files
-        uses: appleboy/ssh-action@v1.2.5
-        with:
-          host: ${{ secrets.HOST }}
-          username: ${{ secrets.USERNAME }}
-          key: ${{ secrets.SSH_KEY }}
-          port: ${{ secrets.PORT }}
-          passphrase: ${{ secrets.SSH_PASSPHRASE }}
-          fingerprint: ${{ vars.SSH_HOST_FINGERPRINT }}
-          script: |
-            set -eu
-            web_root=/var/www/67-cards
-            archive="$HOME/67-cards/frontend-${{ github.run_id }}-${{ github.run_attempt }}.tar.gz"
-            link="$web_root/.current-${{ github.run_id }}-${{ github.run_attempt }}"
-            release=
-            cleanup() {
-              rm -f -- "$archive"
-              if [ -n "$release" ]; then
-                rm -f -- "$link"
-                if [ "$(readlink "$web_root/current" || true)" != "$release" ]; then
-                  rm -rf -- "$release"
-                fi
-              fi
-            }
-            trap cleanup EXIT
-
-            if ! mkdir -p "$web_root/releases" || [ ! -w "$web_root" ] || [ ! -w "$web_root/releases" ]; then
-              printf 'The deploy user %s needs write access to %s and %s/releases.\n' \
-                "$(id -un)" "$web_root" "$web_root" >&2
-              exit 1
-            fi
-            release=$(mktemp -d "$web_root/releases/release.XXXXXXXX")
-
-            tar -xozf "$archive" -C "$release"
-            test -s "$release/index.html"
-            test -s "$release/200.html"
-            test -d "$release/_nuxt"
-            chmod -R a+rX "$release"
-
-            # Caddy opens either the old release or the complete new release.
-            previous=$(readlink -f "$web_root/current" || true)
-            ln -s "$release" "$link"
-            mv -Tf -- "$link" "$web_root/current"
-
-            find "$web_root/releases" -mindepth 1 -maxdepth 1 -type d \
-              -name 'release.????????' -mtime +7 ! -path "$release" \
-              ! -path "$previous" -exec rm -rf -- {} +
-
-      - name: Check public frontend
-        run: |
-          cd frontend/.output/public
-          base_url=https://ssnagin.ssngn.ru/67-cards/
-          response="$RUNNER_TEMP/67-cards-response"
-
-          curl --fail --silent --show-error --max-time 15 "$base_url" -o "$response"
-          cmp index.html "$response"
-          curl --fail --silent --show-error --max-time 15 "${base_url}decks/deploy-check" -o "$response"
-          cmp 200.html "$response"
-          bundle=$(find _nuxt -maxdepth 1 -type f -name '*.js' -print -quit)
-          test -n "$bundle"
-          curl --fail --silent --show-error --max-time 15 "$base_url$bundle" -o "$response"
-          cmp "$bundle" "$response"
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,4 +1,4 @@
-name: Build and deploy documentation to GitHub Pages
+name: Build versioned documentation
 
 on:
   workflow_dispatch:
@@ -9,11 +9,9 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: github-pages
+  group: documentation
   cancel-in-progress: false
 
 jobs:
@@ -73,18 +71,8 @@ jobs:
           HTML
           printf '{"current":"%s","versions":["%s"]}\n' "$VERSION" "$VERSION" > _site/versions.json
 
-      - uses: actions/configure-pages@v5
-
-      - uses: actions/upload-pages-artifact@v3
+      # The project Pages site belongs to the game. Keep versioned docs as a CI artifact.
+      - uses: actions/upload-artifact@v4
         with:
+          name: docs-${{ steps.version.outputs.version }}
           path: _site
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
