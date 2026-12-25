@@ -16,10 +16,12 @@ import { apiEndpoints } from '~/utils/apiEndpoints'
 import type { HostLobbySession, LobbyPlayer, GameView } from '~/utils/apiEndpoints'
 import auth from '~/middleware/auth/auth'
 
+// Лобби ведущего: создание и управление игровой сессией (код комнаты, игроки, запуск раундов).
+// Поллинг сессии: раз в 3 с в покое, раз в 1 с когда игра идёт (RUNNING).
 definePageMeta({ middleware: auth })
 useHead({ title: '67 Cards — Лобби ведущего' })
 const route = useRoute()
-// The display is a nested Nuxt route; render it without the host controls.
+// Экран — вложенный маршрут Nuxt; рисуем его без элементов управления ведущего.
 const isDisplay = computed(() => route.path.replace(/\/+$/, '').endsWith('/display'))
 const api = useApi()
 const session = ref<HostLobbySession>()
@@ -68,7 +70,7 @@ async function poll() {
   const current = ++generation
   const id = String(route.params.id)
   try {
-    // During play the game endpoint already carries the session status, so the lobby snapshot is skipped.
+    // Во время игры игровой эндпоинт уже несёт статус сессии, поэтому снимок лобби пропускаем.
     if (session.value && (session.value.status === 'RUNNING' || session.value.status === 'FINISHED')) {
       const state = await api.request(apiEndpoints.sessions.game(id))
       if (current !== generation) return

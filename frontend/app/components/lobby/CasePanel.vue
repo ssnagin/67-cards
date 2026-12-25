@@ -5,6 +5,9 @@ import PlayerAvatar from '~/components/ui/PlayerAvatar.vue'
 import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type CaseView, type CaseResultView, type CaseSectorView } from '~/utils/apiEndpoints'
 
+// Панель кейса в лобби: поллинг состояния (1 с), запуск ведущим, отложенное
+// раскрытие уже вычисленного сервером результата на время анимации ленты.
+// Баллы и баланс меняются на сервере сразу — клиент лишь откладывает показ.
 const props = defineProps<{ sessionId: string; host?: boolean; display?: boolean; token?: string; disconnected?: boolean }>()
 const emit = defineEmits<{ revealed: [value: boolean] }>()
 const api = useApi()
@@ -18,14 +21,18 @@ const clockOffset = ref(0)
 let revealTimer: ReturnType<typeof setTimeout> | undefined
 let timer: ReturnType<typeof setTimeout> | undefined
 let clock: ReturnType<typeof setInterval> | undefined
+// stopped — запрет применять ответы после размонтирования; generation обесценивает
+// летящие ответы поллинга и запуска, приехшие из прошлого раунда.
 let stopped = false
 let generation = 0
 
-// The server has already stored the roll; the client only delays showing it for the short reveal animation.
+// Сервер уже сохранил результат броска; клиент лишь откладывает его показ на время
+// короткой анимации ленты (CASE_REEL_DURATION_MS), чтобы «кручение» не подделывало исход.
 watch(() => state.value?.roundId && state.value.phase === 'RESULT' ? state.value.roundId : null, roundId => {
   clearTimeout(revealTimer)
   revealed.value = false
   if (!roundId) return
+  // При prefers-reduced-motion или когда показывать нечего (нет результатов) — раскрываем сразу.
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !(props.host ? state.value?.results.length : state.value?.myResult)) revealed.value = true
   else revealTimer = setTimeout(() => { revealed.value = true }, CASE_REEL_DURATION_MS)
 })

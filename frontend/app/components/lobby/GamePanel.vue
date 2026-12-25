@@ -18,12 +18,17 @@ import { useApi } from '~/composables/api/useApi'
 import { apiEndpoints, type GameView } from '~/utils/apiEndpoints'
 import type { ContentBlock } from '~/types/content/card'
 
+// Панель игрового этапа в лобби (викторина, рынок прогнозов + маршрутизация в
+// специализированные панели кейса/рулетки/аукциона/своей игры): действия игроков
+// и ведущего, отсчёты по серверным часам и рейтинг с отложенным раскрытием итогов.
 const props = defineProps<{ sessionId: string; game: GameView; host?: boolean; token?: string; disconnected?: boolean }>()
 const emit = defineEmits<{ updated: [game: GameView] }>()
 const api = useApi()
 const busy = ref(false)
 const error = ref('')
 const stageCaption = computed(() => {
+  // Если сервер прислал заголовок этапа, совпадающий с типом игры, не дублируем его
+  // («Викторина · Викторина») — показываем одну подпись.
   const label = props.game.type === 'QUIZ' ? 'Викторина' : 'Рынок прогнозов'
   const title = props.game.stageTitle?.trim()
   if (!title || label.toLowerCase() === title.toLowerCase()) {
@@ -53,7 +58,11 @@ let clock: ReturnType<typeof setInterval> | undefined
 let openTimer: ReturnType<typeof setTimeout> | undefined
 let fetchingOpen = false
 let disposed = false
+// generation растёт при смене раунда и размонтировании: ответы действий и поллинга,
+// приехавшие из прошлого раунда, отбрасываются и не переносят устаревшее состояние.
 let generation = 0
+// Отсчёты — по серверным часам (поправка clockOffset от serverNow): дедлайны
+// на клиенте не должны зависеть от точности локального времени.
 const seconds = computed(() => props.game.deadline ? Math.max(0, Math.ceil((Date.parse(props.game.deadline) - now.value - clockOffset.value) / 1000)) : 0)
 const countdown = computed(() => props.game.opensAt ? Math.max(0, Math.ceil((Date.parse(props.game.opensAt) - now.value - clockOffset.value) / 1000)) : 0)
 const accepting = computed(() => props.game.phase === 'OPEN' || (props.game.phase === 'PREPARING' && countdown.value === 0))
@@ -61,6 +70,9 @@ const accepting = computed(() => props.game.phase === 'OPEN' || (props.game.phas
 const rouletteRevealed = ref(false)
 const caseRevealed = ref(false)
 const revealPending = computed(() => props.game.phase === 'RESULT' && ((props.game.type === 'ROULETTE' && !rouletteRevealed.value) || (props.game.type === 'CASE' && !caseRevealed.value)))
+// До остановки колеса/ленты итог уже вычислен сервером, но баллы и места в рейтинге
+// показываем «как было»: balance - change — баланс до раунда. После раскрытия
+// серверные значения (balance уже включает change) применяются как есть.
 type ScoreRow = { id: string; name: string; avatar?: string | null; balance: number; change: number }
 function scoreBalance(score: Pick<ScoreRow, 'balance' | 'change'>) { return revealPending.value ? score.balance - score.change : score.balance }
 const visibleScores = computed<ScoreRow[]>(() => revealPending.value ? [...props.game.scores].sort((a, b) => scoreBalance(b) - scoreBalance(a)) : props.game.scores)
@@ -72,7 +84,13 @@ function marketMaxBet(position: number) {
 }
 watch(() => props.game.serverNow, value => { clockOffset.value = Date.parse(value) - Date.now() }, { immediate: true })
 const blocks = computed(() => Array.isArray(props.game.question) ? props.game.question as ContentBlock[] : [])
+// При смене раунда сбрасываем всё локальное состояние и обнуляем generation:
+// незавершённые ответы прошлого раунда станут устаревшими и будут отброшены.
 watch(() => props.game.roundId, () => { selectedAnswers.value = []; pendingAnswer.value = null; generation++; error.value = ''; confirmation.value = null; confirmPreset.value = false; confirmSkipVideo.value = false; confirmRoundEnd.value = false; rouletteRevealed.value = false; caseRevealed.value = false; betA.value = props.game.betA; betB.value = props.game.betB }, { immediate: true })
+// Опрос открытия вопроса: в фазе PREPARING с истёкшим отсчётом дёргаем сервер
+// каждые 150 мс — так вопрос появляется у всех почти одновременно с его открытием,
+// даже в коротких раундах. Stale-проверка не даёт запоздалому ответу вернуть
+// фазу PREPARING, если вопрос уже открыт.
 async function fetchAtStart() {
   if (fetchingOpen || disposed || props.game.phase !== 'PREPARING' || countdown.value > 0 || props.disconnected) return
   const roundId = props.game.roundId
@@ -82,7 +100,8 @@ async function fetchAtStart() {
       ? await api.request(apiEndpoints.sessions.game(props.sessionId))
       : await api.request(apiEndpoints.lobby.game(props.sessionId), { headers: { 'X-Player-Token': props.token ?? '' } })
     if (disposed || props.game.roundId !== roundId) return
-    // A periodic poll can return an older PREPARING snapshot after another request already opened the question.
+    // Периодический опрос может вернуть старый снимок PREPARING после того,
+    // как другой запрос уже открыл вопрос — такой снимок не применяем.
     const stale = result.phase === 'PREPARING' && props.game.phase !== 'PREPARING'
     if (!stale) {
       error.value = ''
@@ -96,9 +115,14 @@ async function fetchAtStart() {
 watch([() => props.game.phase, countdown, () => props.disconnected], () => {
   if (props.game.phase === 'PREPARING' && countdown.value === 0 && !props.disconnected) void fetchAtStart()
 }, { immediate: true })
-// Sub-second refresh prevents a one-second round from ending before controls unlock.
+// Часы тикают каждые 50 мс: субсекундный тик не даёт короткому раунду (1 с)
+// закончиться раньше, чем отсчёт дойдёт до нуля и контролы разблокируются.
 onMounted(() => { clock = setInterval(() => { now.value = Date.now() }, 50) })
+// Размонтирование: гасим тик и опрос открытия, generation обесценивает летящие ответы.
 onBeforeUnmount(() => { disposed = true; generation++; clearInterval(clock); clearTimeout(openTimer) })
+// Все действия игрока/ведущего: ответ применяется только если раунд не сменился
+// (current === generation). Ставка рынка уходит с expectedRevision — оптимистичная
+// блокировка от конкурентного изменения ставки другим запросом.
 async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'reveal-preset' | 'start-video' | 'skip-video', option = 0, amount = 0) {
   const roundId = props.game.roundId
   if (!roundId || busy.value || props.disconnected) return
@@ -280,7 +304,8 @@ async function action(kind: 'answer' | 'bet' | 'next' | 'close' | 'resolve' | 'r
 </template>
 
 <style scoped>
-/* A confirmed change appears once when the result panel enters the page. */
+/* Подтверждённое изменение баллов появляется один раз, когда панель результата
+   входит на страницу; анимации отключаются при prefers-reduced-motion. */
 .draw-result { animation: score-appear 450ms ease-out both; }
 .score-change { display: inline-block; animation: score-appear 450ms ease-out 500ms both; }
 @keyframes score-appear { from { opacity: 0; transform: translateY(0.35rem); } to { opacity: 1; transform: translateY(0); } }

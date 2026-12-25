@@ -1,4 +1,7 @@
 <script setup lang="ts">
+// Лента «рулетки кейса»: результат уже определён сервером, компонент лишь строит ленту
+// (caseReelStrip ставит выигрыш на фиксированную позицию CASE_REEL_WINNER_INDEX) и прокручивает
+// её к этой позиции. При prefers-reduced-motion пропуск анимации — сразу к результату.
 import { CASE_REEL_DURATION_MS, CASE_REEL_WINNER_INDEX, caseReelStrip } from '~/utils/content/case-reel.mjs'
 import spriteUrl from '~/assets/case/skins-sprite.png'
 type SkinReelItem = { id: string; title: string; spriteIndex: number; effect: string }
@@ -7,12 +10,16 @@ const position = ref(0)
 const animating = ref(false)
 const imageFailed = ref(false)
 const trackTransform = computed(() => {
+  // Шаг прокрутки = ширина плитки + зазор; на экране презентации (display) плитки крупнее.
   const width = props.display ? 12 : 8
   return `rotateX(7deg) translateX(-${position.value * (width + 0.5) + width / 2}rem)`
 })
 let frame = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 const items = computed(() => caseReelStrip(props.items, props.resultId))
+// Прокрутка к результату: двойной requestAnimationFrame нужен, чтобы браузер успел отрисовать
+// стартовое положение (position = 0) и затем включил CSS-transition — иначе анимация не проигнётся.
+// По окончании анимации (CASE_REEL_DURATION_MS) transition выключается, чтобы лента «застыла».
 watch(() => props.resultId, async result => {
   clearTimeout(timer)
   cancelAnimationFrame(frame)
@@ -24,6 +31,7 @@ watch(() => props.resultId, async result => {
   frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => { animating.value = true; position.value = CASE_REEL_WINNER_INDEX }) })
   timer = setTimeout(() => { animating.value = false }, CASE_REEL_DURATION_MS)
 }, { immediate: true })
+// Зондируем спрайт отдельным Image: если он не загрузится, показываем плейсхолдеры «?» вместо битых фонов.
 let imageProbe: HTMLImageElement | undefined
 onMounted(() => { imageProbe = new Image(); imageProbe.onerror = () => { imageFailed.value = true }; imageProbe.src = spriteUrl })
 onBeforeUnmount(() => { cancelAnimationFrame(frame); clearTimeout(timer); if (imageProbe) imageProbe.onerror = null })

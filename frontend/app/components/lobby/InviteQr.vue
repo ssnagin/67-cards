@@ -2,7 +2,7 @@
 import QRCode from 'qrcode'
 
 const props = defineProps<{ url: string }>()
-// Generate locally: invitation URLs are never sent to a QR-code service.
+// Генерируем QR локально: URL приглашения никуда не отправляется (в отличие от внешних QR-сервисов).
 const qr = computed(() => {
   if (!props.url) return null
   try { return QRCode.create(props.url, { errorCorrectionLevel: 'M' }).modules }

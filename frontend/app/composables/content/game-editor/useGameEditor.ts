@@ -18,6 +18,12 @@ import { useGameNavigationGuard } from '~/composables/content/game-editor/useGam
 import { useGameTitle } from '~/composables/content/game-editor/useGameTitle'
 import { useGameSettings } from '~/composables/content/game-editor/useGameSettings'
 
+/**
+ * Корневой composable редактора игры: собирает документ, автосохранение и все
+ * вложенные composable'ы (этапы, настройки, коллекции, переименование) в единое
+ * состояние страницы и отдаёт его редакторскому UI.
+ * Возвращает состояние и действия для шаблона страницы редактирования игры.
+ */
 export function useGameEditor() {
 
   const route = useRoute()
@@ -110,6 +116,10 @@ export function useGameEditor() {
   })
   const { dragging, dropTarget, startDrag, dragOver, endDrag, drop, moveStage } = stageOrder
 
+  // Готовность PreparedSave: prepare() снимок формы и валидацию выполняет сразу,
+  // а build() вызывается позже — уже на самом свежем подтверждённом документе.
+  // revisionAtPrepare позволяет в onSaved понять, не менял ли пользователь форму,
+  // пока шёл запрос: если менял — состояние формы не трогаем.
   function prepareStageSave(close: boolean): PreparedSave | null {
     const form = stageForm.value
     if (!form || !stageDirty.value) {
@@ -135,17 +145,20 @@ export function useGameEditor() {
     }
   }
 
+  /** Сохраняет открытый этап немедленно (кнопка «Сохранить»); false — не сохранено. */
   async function saveStageSettings(close = true): Promise<boolean> {
     if (!gameDocument.serverGame.value || !stageForm.value) return false
     return await autosave.saveNow('stage', () => prepareStageSave(close))
   }
 
+  /** Сбрасывает форму этапа к серверному состоянию и отменяет отложенное автосохранение. */
   function resetStageForm(stage: GameStage) {
     autosave.cancelScheduled('stage')
     resetEditorStageForm(stage)
     validationError.value = ''
   }
 
+  /** Сохраняет изменения этапа перед закрытием настроек; при неудаче форма остаётся открытой. */
   async function closeStageSettings() {
     if (!stageForm.value) return
     if (stageDirty.value) {
@@ -155,6 +168,7 @@ export function useGameEditor() {
     closeEditorStage()
   }
 
+  /** Удаляет этап из игры; несохранённые правки других этапов сначала доавтосохраняются. */
   async function removeStage(id: string) {
     if (!gameDocument.serverGame.value || pending.value) return
     // Удаляемый этап можно не сохранять: его несохранённые правки отбрасываются вместе с ним.
@@ -171,6 +185,7 @@ export function useGameEditor() {
     if (ok) clearForRemovedStage(id)
   }
 
+  /** Меняет привязку этапа к коллекции; если этот этап открыт в форме — обновляет и её. */
   async function changeCollection(stageId: string, deckId: string) {
     if (!gameDocument.serverGame.value || !deckId) return
     const revisionAtPrepare = editRevision.value
@@ -186,6 +201,9 @@ export function useGameEditor() {
     }))
   }
 
+  // Порядок стадий хранится сервером: перемещение применяется к самому свежему
+  // подтверждённому документу (base), а не к устаревшему снимку на момент drag.
+  /** Перемещает этап в списке; новый порядок сохраняется на сервере. */
   async function reorderStage(id: string, targetId: string) {
     if (!gameDocument.serverGame.value || id === targetId) return
     await autosave.saveNow('stages', () => ({
@@ -198,6 +216,7 @@ export function useGameEditor() {
     }))
   }
 
+  /** Добавляет новый этап в игру; при успехе (fresh) синхронизирует форму с сохранённой копией. */
   async function addNewStage(stage: GameStage, openEditor: boolean, fromCollection = false): Promise<boolean> {
     if (!gameDocument.serverGame.value) return false
     return await autosave.saveNow('stages', () => ({
@@ -235,6 +254,9 @@ export function useGameEditor() {
     await addNewStage(createAuctionStage(), true)
   }
 
+  // Сводный flush перед выходом: заголовок, этап и общие настройки сохраняются
+  // последовательно через автосейв; false означает, что что-то не сохранено или не валидно.
+  /** Сохраняет все несохранённые части игры; для выхода (forExit) строже сообщения об ошибках. */
   async function flushAll(forExit = false): Promise<boolean> {
     validationError.value = ''
     if (!await flushTitleIfNeeded(forExit)) return false
@@ -249,14 +271,18 @@ export function useGameEditor() {
     return true
   }
 
+  /** Открывает лобби для текущей игры; навигация на экран сессии после успеха. */
   async function openLobby() {
     if (!gameDocument.serverGame.value || pending.value) return
     lobbyError.value = ''
     if (!await flushAll()) return
+    // Контекст ловит смену игры/пользователя во время долгого запроса: если пользователь
+    // ушёл, результат лобби и ошибки уже не относятся к текущему экрану.
     const context = gameDocument.captureContext()
     lobbyPending.value = true
     try {
       const session = await openLobbyWithConfirmation(gameDocument.serverGame.value.id)
+      // Переход в обход guard: flush уже выполнен, а сам переход сам по себе «уход» со страницы.
       if (session && gameDocument.isCurrent(context)) {
         await guard.runWithoutGuard(async () => { await navigateTo(`/sessions/${session.id}`) })
       }
@@ -267,6 +293,7 @@ export function useGameEditor() {
     }
   }
 
+  /** Сбрасывает все локальные правки и перечитывает игру с сервера (или из черновика). */
   function discardAndReload() {
     autosave.reset()
     renaming.value = false
@@ -279,12 +306,16 @@ export function useGameEditor() {
     void gameDocument.loadGame()
   }
 
+  // Если серверная копия пропала (404), но локальный черновик ещё жив — возвращаем
+  // пользователя в локальный режим (?local=1), чтобы не потерять работу.
   async function recoverLegacyNavigation() {
     await guard.runWithoutGuard(async () => {
       await navigateTo({ path: route.path, query: { local: '1' } }, { replace: true })
     })
   }
 
+  // Любая правка формы этапа запускает дебаунс-сохранение; пустая форма или
+  // отсутствие изменений — отменяют отложенную задачу, чтобы не писать зря.
   watch(stageForm, () => {
     if (!stageForm.value) { autosave.cancelScheduled('stage'); return }
     if (!stageDirty.value) { autosave.cancelScheduled('stage'); return }
@@ -300,6 +331,8 @@ export function useGameEditor() {
   watch(dynamicBalance, scheduleSettingsSave, { deep: true })
 
   onMounted(() => {
+    // flush: 'sync' обязателен: при смене id игры сброс состояния должен выполниться
+    // раньше загрузочного watch ниже, иначе старый документ «прилипнет» к новому.
     watch([() => route.params.id, storageKey], () => {
       autosave.reset()
       renaming.value = false
@@ -316,10 +349,13 @@ export function useGameEditor() {
     watch([() => route.fullPath, storageKey, legacyLoaded], () => { void gameDocument.loadGame() }, { immediate: true, flush: 'sync' })
   })
 
+  // Размонтирование: останавливаем автосейв — таймеры и очередь задач больше не пишут.
   onBeforeUnmount(() => {
     autosave.dispose()
   })
 
+  // Статус-строка для пользователя: приоритет — локальный режим, затем прогресс,
+  // затем несохранённые правки, ошибки и, наконец, «всё сохранено».
   const saveStatus = computed(() => {
     if (localMode.value) return { text: 'Локальный черновик — доступен только в этом браузере', tone: 'warning' as const }
     if (pending.value) return { text: 'Сохраняем изменения…', tone: 'info' as const }

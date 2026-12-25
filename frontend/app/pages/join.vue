@@ -1,4 +1,8 @@
 <script setup lang="ts">
+// Страница входа игрока в лобби по шестизначному коду (или инвайту):
+// восстановление сохранённой сессии, вход-команда с X-Join-Request-Id/Secret (идемпотентность),
+// поллинг состояния лобби и игры. Учётные данные живут в sessionStorage (вкладка)
+// и localStorage (запомненные комнаты, ключ 67cards:lobby:rooms).
 import LobbyPlayers from '~/components/lobby/LobbyPlayers.vue'
 import GamePanel from '~/components/lobby/GamePanel.vue'
 import BrandLogo from '~/components/brand/BrandLogo.vue'
@@ -62,11 +66,11 @@ function rememberedSessions(): SavedSession[] {
 }
 function remember(saved: SavedSession) {
   try { localStorage.setItem(rememberedKey, JSON.stringify([...rememberedSessions().filter(item => item.id !== saved.id || (item.accountId ?? null) !== (saved.accountId ?? null)), saved])) }
-  catch { /* The current tab can still reconnect using sessionStorage. */ }
+  catch { /* Текущая вкладка может переподключиться и без localStorage — через sessionStorage. */ }
 }
 function forget(id: string) {
   try { localStorage.setItem(rememberedKey, JSON.stringify(rememberedSessions().filter(item => item.id !== id || (item.accountId ?? null) !== accountId.value))) }
-  catch { /* The server has already invalidated the credential. */ }
+  catch { /* Сервер уже отозвал учётные данные — чистить локальную копию не обязательно. */ }
 }
 
 function makeSecret() {
@@ -101,7 +105,7 @@ async function join() {
   pending.value = true
   error.value = ''
   try {
-    // Reuse the credential for this room after a tab was closed or reopened.
+    // Переиспользуем учётные данные этой комнаты, если вкладку закрыли и открыли заново.
     const saved = !attempt.value ? rememberedSessions().find(item => (item.accountId ?? null) === accountId.value && item.code === code.value && (!inviteId || code.value !== initialCode || item.inviteId === inviteId)) : undefined
     if (saved) {
       try {
@@ -145,11 +149,16 @@ async function join() {
     error.value = e.data?.message || 'Не удалось подтвердить вход. Повторите запрос с теми же данными.'
   } finally { pending.value = false }
 }
+/**
+ * Поллинг лобби: раз в 3 с в ожидании, раз в 1 с во время игры. generation отбрасывает
+ * устаревшие ответы; 401/410 означают, что доступ истёк (лотерейный вход закрыт),
+ * прочие ошибки — временная потеря связи, продолжаем поллить.
+ */
 async function poll() {
   if (!session.value || !token.value) return
   const current = ++generation
   try {
-    // During play the game endpoint already validates the token and reports session status.
+    // Во время игры игрок ходит через игровой эндпоинт: он и токен проверяет, и статус сессии сообщает.
     const result = session.value.status === 'RUNNING' ? session.value : await api.request(apiEndpoints.lobby.get(session.value.id), { headers: { 'X-Player-Token': token.value } })
     if (current !== generation) return
     session.value = result
@@ -168,7 +177,7 @@ async function poll() {
     expired.value = status === 401 || status === 410
     error.value = expired.value ? 'Доступ к лобби истёк. Вернитесь ко входу и получите новый код у ведущего.' : 'Связь с лобби потеряна. Повторяем подключение; данные могут устареть.'
   } finally {
-    // Poll more frequently than the shortest result interval so connected players can see it.
+    // Поллим чаще, чем минимальный интервал результата, чтобы подключённые игроки успели его увидеть.
     if (current === generation && !expired.value) timer = setTimeout(poll, resultPollInterval())
   }
 }
@@ -209,7 +218,8 @@ async function resetAttempt() {
   pending.value = true
   const request = attempt.value
   try {
-    // Resolve an uncertain join before abandoning its receipt, then leave that seat.
+    // Сначала выясняем судьбу непройденного входа (иначе будет два игрока в одной комнате),
+    // затем освобождаем занятое им место.
     try {
       const headers = { 'X-Join-Request-Id': request.joinId, 'X-Join-Request-Secret': request.token }
       const result = signedIn.value

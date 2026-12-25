@@ -1,4 +1,7 @@
 <script setup lang="ts">
+// Панель рулетки для ведущего и игроков: поллинг состояния раунда раз в секунду,
+// ставка-команда с commandId (переживает перезагрузку вкладки через sessionStorage)
+// и отложенный показ результата — сервер уже решил исход, клиент лишь ждёт конца анимации колеса.
 import RouletteWheel from '~/components/lobby/RouletteWheel.vue'
 import StatusBadge from '~/components/ui/StatusBadge.vue'
 import NumberInput from '~/components/ui/NumberInput.vue'
@@ -30,14 +33,18 @@ const number = ref<number | null>(null)
 const amount = ref(1)
 const now = ref(Date.now())
 const clockOffset = ref(0)
+// Красные номера европейской рулетки (зеро — зелёное, в этот набор не входит).
 const red = new Set([1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36])
 const resultLabel = computed(() => state.value?.result == null ? '' : `${state.value.result} · ${state.value.result === 0 ? 'зеро' : red.has(state.value.result) ? 'красное' : 'чёрное'}`)
 const pendingKey = `67cards:roulette:pending:${props.sessionId}`
 type Bet = { roundId: string; commandId: string; kind: string; number: number | null; amount: number }
 const pending = ref<Bet | null>(null)
 let timer: ReturnType<typeof setTimeout> | undefined, clock: ReturnType<typeof setInterval> | undefined
+// stopped — панель размонтирована; generation — счётчик поколений запросов:
+// ответ, вернувшийся после нового refresh() или submit(), игнорируется как устаревший.
 let stopped = false, generation = 0
 const seconds = computed(() => state.value ? Math.max(0, Math.ceil((Date.parse(state.value.deadline) - now.value - clockOffset.value) / 1000)) : 0)
+/** Опрос состояния рулетки; сам себя перепланирует раз в секунду. Смена раунда сбрасывает сумму ставки на минимальную. */
 async function refresh() {
   const request = ++generation
   try {
@@ -49,6 +56,13 @@ async function refresh() {
   } catch { if (!stopped && request === generation) error.value = 'Не удалось обновить рулетку. Проверяем соединение…' }
   finally { if (!stopped && request === generation) timer = setTimeout(refresh, 1000) }
 }
+/**
+ * Отправка ставки. Ставка — это команда с commandId: она сохраняется в sessionStorage
+ * до подтверждения сервером и переживает перезагрузку вкладки, поэтому повторная отправка
+ * не удваивает ставку (сервер дедуплицирует по commandId). 4xx кроме 408/429 — окончательный
+ * отказ (ставке места нет), команду сбрасываем; 408/429 и сетевые ошибки — исход неясен,
+ * команду храним для повтора.
+ */
 async function submit() {
   if (!state.value || busy.value || props.disconnected) return
   const bet = pending.value ?? { roundId: state.value.roundId, commandId: crypto.randomUUID(), kind: kind.value, number: kind.value === 'NUMBER' ? number.value : null, amount: amount.value }
@@ -58,6 +72,7 @@ async function submit() {
   catch (failure) { const status = (failure as { statusCode?: number }).statusCode; if (status && status >= 400 && status < 500 && status !== 408 && status !== 429) { pending.value = null; sessionStorage.removeItem(pendingKey) }; error.value = (failure as { data?: { message?: string } }).data?.message || 'Ставка не подтверждена. Повторите запрос.' }
   finally { busy.value = false; clearTimeout(timer); void refresh() }
 }
+/** Ведущий закрывает приём ставок: поллинг гасится (clearTimeout), состояние перечитывается сразу. */
 async function closeBetting() {
   if (!state.value || busy.value || props.disconnected) return
   busy.value = true
@@ -65,7 +80,10 @@ async function closeBetting() {
   catch { error.value = 'Не удалось закрыть приём ставок.' }
   finally { busy.value = false }
 }
+// Восстанавливаем неподтверждённую ставку-команду из sessionStorage (пережила перезагрузку вкладки);
+// битый JSON молча выбрасываем. Часы на 500 мс нужны только для локального отсчёта до deadline.
 onMounted(() => { try { pending.value = JSON.parse(sessionStorage.getItem(pendingKey) ?? 'null') } catch { sessionStorage.removeItem(pendingKey) }; clock = setInterval(() => { now.value = Date.now() }, 500); void refresh() })
+// emit('revealed', false) — сообщаем родителю, что анимация не завершена, чтобы он не держал устаревшее состояние раскрытия.
 onBeforeUnmount(() => { stopped = true; generation++; clearTimeout(timer); clearTimeout(revealTimer); clearInterval(clock); emit('revealed', false) })
 </script>
 <template>
