@@ -21,3 +21,32 @@ redis_data/*
 /.idea/modules/
 /.idea/libraries/
 /.idea/*.iml
+
+### Gradle (корневой кэш) ###
+/.gradle/
+
+### Логи ###
+logs/
+*.log
+
+### Python (load-tests) ###
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+### Агенты и локальные утилиты ###
+.agents/
+.codex/
+.opencode/
+.aws/
+.fleet/
+
+### ОС ###
+.DS_Store
+Thumbs.db
+
+### Переменные окружения ###
+.env
+.env.*
+!.env.example
