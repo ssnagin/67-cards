@@ -175,10 +175,14 @@ export function generateVueDocs({ repoRoot, docsDir }) {
   const index = ['# Vue-компоненты и страницы', '', 'Справочник сгенерирован из комментариев `.vue`-файлов `frontend/app/**`.', '']
   for (const file of files) {
     const relative = path.relative(appDir, file)
-    const target = path.join(outputDir, relative.replace(/\.vue$/, '.md'))
+    // VitePress treats any .md with [param] in its path as a dynamic route
+    // and demands a sibling [param].paths.ts; strip brackets so generated
+    // pages stay plain static pages (the source file name is kept in the page body).
+    const slug = (text) => text.replace(/\[(\w+)\]/g, '$1').split(path.sep).join('/')
+    const target = path.join(outputDir, slug(relative.replace(/\.vue$/, '.md')))
     fs.mkdirSync(path.dirname(target), { recursive: true })
     fs.writeFileSync(target, renderPage(file, relative) + '\n')
-    const link = relative.replace(/\.vue$/, '').split(path.sep).join('/')
+    const link = slug(relative.replace(/\.vue$/, ''))
     index.push(`- [${path.basename(file, '.vue')}](/frontend/vue/${link}) — \`${relative.split(path.sep).join('/')}\``)
   }
   fs.writeFileSync(path.join(outputDir, 'index.md'), index.join('\n') + '\n')

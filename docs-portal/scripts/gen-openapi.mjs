@@ -33,13 +33,13 @@ export function generateOpenApiPages({ openApiPath, outputDir, base = '/' }) {
     const file = `${slugify(tag.name)}.md`
     pages.push({ text: tag.name, link: `/api/${slugify(tag.name)}` })
     const lines = [`# ${tag.name}`, '']
-    if (tag.description) lines.push(tag.description, '')
+    if (tag.description) lines.push(escapeText(tag.description), '')
     for (const { route, method, operation } of tag.operations) {
       const title = operation.summary || 'Операция'
       const signature = `${method.toUpperCase()} ${route}`
       lines.push(`## ${signature} — ${title}`, '')
       if (operation.operationId) lines.push(`**operationId:** \`${operation.operationId}\``, '')
-      if (operation.description) lines.push(operation.description, '')
+      if (operation.description) lines.push(escapeText(operation.description), '')
       if (operation.security?.length) {
         const schemes = operation.security.flatMap((item) => Object.keys(item))
         lines.push(`**Авторизация:** ${schemes.includes('bearerAuth') ? 'JWT Bearer (ведущий)' : ''}${schemes.includes('playerToken') ? ' X-Player-Token (игрок)' : ''}`.trim(), '')
@@ -57,7 +57,7 @@ export function generateOpenApiPages({ openApiPath, outputDir, base = '/' }) {
       const body = operation.requestBody
       if (body?.content) {
         lines.push('### Тело запроса', '')
-        if (body.description) lines.push(body.description, '')
+        if (body.description) lines.push(escapeText(body.description), '')
         for (const [type, media] of Object.entries(body.content)) {
           const schema = media.schema
           lines.push(`- \`${type}\`${schema?.$ref ? ` — \`${schema.$ref.split('/').pop()}\`` : ''}`)
@@ -100,7 +100,7 @@ export function generateOpenApiPages({ openApiPath, outputDir, base = '/' }) {
   const schemaLines = ['# Схемы данных', '']
   for (const [name, schema] of Object.entries(spec.components?.schemas ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
     schemaLines.push(`## ${name}`, '')
-    if (schema.description) schemaLines.push(schema.description, '')
+    if (schema.description) schemaLines.push(escapeText(schema.description), '')
     const props = schema.properties ?? {}
     if (Object.keys(props).length) {
       schemaLines.push('| Поле | Тип | Описание | Пример |', '|---|---|---|---|')
@@ -116,8 +116,14 @@ export function generateOpenApiPages({ openApiPath, outputDir, base = '/' }) {
   return { version: spec.info?.version ?? '', pages }
 }
 
+// VitePress compiles markdown as Vue SFC, so raw <placeholders> like <UUID>
+// in descriptions would be parsed as unclosed HTML/Vue tags. Escape them.
+function escapeText(value) {
+  return String(value).replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
 function escapeCell(value) {
-  return String(value).replace(/\|/g, '\\|').replace(/\n/g, ' ')
+  return escapeText(value).replace(/\|/g, '\\|').replace(/\n/g, ' ')
 }
 
 function stringifyExample(value) {
